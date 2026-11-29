@@ -1565,4 +1565,68 @@ let () =
         \  walk_generic(tree.children, walk_tree)\n\
          }\n"
       in
-      expect_fails_termination text [ "walk_tree" ])
+      expect_fails_termination text [ "walk_tree" ]);
+  Harness.test "guarded blocks keep condition temporaries alive for mutable indexed pattern aliases"
+    (fun () ->
+      List.iter
+        (fun source -> ignore (lower_graph source))
+        [
+          "fn g(cells: mut List[Option[Int64]], i: UInt64) {\n\
+          \  if mut cells[i] is Some(x) {\n\
+          \    x = 42\n\
+          \  } else {\n\
+          \    cells[i] = Some(0)\n\
+          \  }\n\
+           }\n";
+          "fn g(cells: mut List[Option[Int64]], i: UInt64) uses RunForever {\n\
+          \  var step: Int64 = 0\n\
+          \  while mut cells[i] is Some(x) {\n\
+          \    if step == 0 {\n\
+          \      step = 1\n\
+          \      x = 10\n\
+          \      continue\n\
+          \    }\n\
+          \    x = 42\n\
+          \    break\n\
+          \  }\n\
+           }\n";
+          "fn g(\n\
+          \  first: mut List[Option[Int64]],\n\
+          \  second: mut List[Option[Int64]],\n\
+          \  i: UInt64,\n\
+          \  j: UInt64,\n\
+          \ ) {\n\
+          \  if mut first[i] is Some(x) && mut second[j] is Some(y) {\n\
+          \    x = 1\n\
+          \    y = 2\n\
+          \  }\n\
+           }\n";
+          "fn g(nested: mut List[Option[List[Option[Int64]]]], i: UInt64, j: UInt64) {\n\
+          \  if mut nested[i] is Some(inner) && j < inner.length() && mut inner[j] is Some(x) {\n\
+          \    x = 42\n\
+          \  }\n\
+           }\n";
+          "fn g(nested: mut List[Option[List[Option[Int64]]]], i: UInt64, j: UInt64) {\n\
+          \  if mut nested[i] is Some(inner) {\n\
+          \    if j < inner.length() {\n\
+          \      if mut inner[j] is Some(x) {\n\
+          \        x = 42\n\
+          \      }\n\
+          \    }\n\
+          \  }\n\
+           }\n";
+          "fn g(flag: Bool, cells: mut List[Option[Int64]], i: UInt64) {\n\
+          \  match flag {\n\
+          \    true if mut cells[i] is Some(x) => {\n\
+          \      x = 42\n\
+          \    }\n\
+          \    _ => {}\n\
+          \  }\n\
+           }\n";
+          "fn g(counts: Map[String, Int64], word: String, cells: mut List[Option[Int64]], i: \
+           UInt64) {\n\
+          \  if counts.get(word) is Some(count) && mut cells[i] is Some(x) {\n\
+          \    x = count\n\
+          \  }\n\
+           }\n";
+        ])

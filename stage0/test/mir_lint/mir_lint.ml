@@ -201,6 +201,7 @@ let check definition (body : Mir.Graph.body) =
       0 body.blocks
   in
   let bindings = Array.make locals 0 in
+  let mut_alias_places = Array.make locals [] in
   Array.iter
     (fun (basic : Mir.Graph.basic_block) ->
       List.iter
@@ -210,10 +211,12 @@ let check definition (body : Mir.Graph.body) =
               (Assign
                  {
                    target = { root = Local bound; projections = [] };
-                   value = Operand (Borrow _);
+                   value = Operand (Borrow { place; mode; _ });
                    _;
                  }) -> (
               bindings.(bound) <- bindings.(bound) + 1;
+              if mode = Mut then
+                mut_alias_places.(bound) <- list_place_locals place @ mut_alias_places.(bound);
               match body.locals.(bound).kind with
               | Lent _ | Source { mode = Read | Mut; _ } -> ()
               | Temporary | Source { mode = Own; _ } ->
@@ -340,13 +343,30 @@ let check definition (body : Mir.Graph.body) =
   let entered = Hashtbl.create 4 in
   let run ~report node =
     let state = Array.copy locals_in.(node) and open_loans = Array.copy loans_in.(node) in
+    let rec check_mut_alias at visited local =
+      if not (List.mem local visited) then
+        List.iter
+          (fun aliased ->
+            if report && state.(aliased) land ended <> 0 then
+              raise_problem "block %d accesses _%d through _%d where a path has ended it" at local
+                aliased;
+            check_mut_alias at (local :: visited) aliased)
+          mut_alias_places.(local)
+    in
     let read at local =
       if report && state.(local) land ended <> 0 then
-        raise_problem "block %d reads _%d where a path has ended it" at local
+        raise_problem "block %d reads _%d where a path has ended it" at local;
+      check_mut_alias at [] local
     in
     let apply at (statement : Mir.Graph.statement) =
       let read_locals, given, ends = collect_graph_effects statement.kind in
       List.iter (read at) read_locals;
+      (match statement.kind with
+      | Basic (Assign { target = { root = Local local; projections = [] }; value; _ }) -> (
+          match value with Operand (Borrow _) -> () | _ -> check_mut_alias at [] local)
+      | Basic (Call { destination = Some { root = Local local; projections = [] }; _ }) ->
+          check_mut_alias at [] local
+      | _ -> ());
       List.iter (fun local -> state.(local) <- alive) given;
       List.iter (fun local -> state.(local) <- ended) ends;
       match statement.kind with

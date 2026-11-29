@@ -325,18 +325,19 @@ let run_in_guarded_block builder scope origin build =
         | Source { local; _ } -> local
         | Temporary | Lent _ -> raise_bug "a name that may alias a lent part and is no source local"
       in
-      run_in_block_scope builder { scope with loans = []; temporaries = lent_parts } origin
-        (fun () ->
+      run_in_block_scope builder { scope with loans = [] } origin (fun () ->
           List.iter
             (fun loan ->
               let borrowed, mode = Hashtbl.find builder.loan_starts loan in
               ignore (start_loan builder borrowed mode (Alias_scope name) origin))
             (List.rev scope.loans);
-          end_scope builder { scope with bound = []; temporaries = others } origin;
+          end_scope builder { (make_block_scope ()) with loans = scope.loans } origin;
           build ())
   | _ ->
-      end_scope builder { scope with bound = [] } origin;
-      run_in_block_scope builder { scope with loans = []; temporaries = [] } origin build
+      end_scope builder
+        { (make_block_scope ()) with loans = scope.loans; temporaries = lent_parts }
+        origin;
+      run_in_block_scope builder { scope with loans = []; temporaries = others } origin build
 
 let run_in_value_scope builder origin (build : unit -> Tree.operand option) =
   run_in_scope builder origin (fun () ->

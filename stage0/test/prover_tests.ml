@@ -4752,4 +4752,64 @@ let () =
       let source =
         "type Token =\n" ^ String.concat "\n" variants ^ "\n  derives Equal, Hash, Ordered\n"
       in
-      expect_proven source)
+      expect_proven source);
+  Harness.test "mutable indexed `is` bindings prove in `if`, `while`, `&&`, and match guards"
+    (fun () ->
+      expect_proven
+        "fn set_if(cells: mut List[Option[Int64]], i: UInt64)\n\
+        \  requires i < cells.length()\n\
+        \  ensures cells.length() == old(cells.length())\n\
+        \  ensures old(cells[i]) is Some(_) ==> cells[i] == Some(42)\n\
+         {\n\
+        \  if mut cells[i] is Some(x) {\n\
+        \    x = 42\n\
+        \  }\n\
+         }\n\n\
+         fn set_while(cells: mut List[Option[Int64]], i: UInt64)\n\
+        \  requires i < cells.length()\n\
+        \  ensures cells.length() == old(cells.length())\n\
+        \  uses RunForever\n\
+         {\n\
+        \  while mut cells[i] is Some(x)\n\
+        \    invariant cells.length() == old(cells.length())\n\
+        \  {\n\
+        \    x = 42\n\
+        \    break\n\
+        \  }\n\
+         }\n\n\
+         fn set_chained(\n\
+        \  first: mut List[Option[Int64]],\n\
+        \  second: mut List[Option[Int64]],\n\
+        \  i: UInt64,\n\
+        \  j: UInt64,\n\
+         )\n\
+        \  requires i < first.length() && j < second.length()\n\
+        \  ensures first.length() == old(first.length()) && second.length() == old(second.length())\n\
+        \  ensures (old(first[i]) is Some(_) && old(second[j]) is Some(_)) ==> (first[i] == \
+         Some(1) && second[j] == Some(2))\n\
+         {\n\
+        \  if mut first[i] is Some(x) && mut second[j] is Some(y) {\n\
+        \    x = 1\n\
+        \    y = 2\n\
+        \  }\n\
+         }\n\n\
+         fn set_dependent(nested: mut List[Option[List[Option[Int64]]]], i: UInt64, j: UInt64)\n\
+        \  requires i < nested.length()\n\
+        \  ensures nested.length() == old(nested.length())\n\
+         {\n\
+        \  if mut nested[i] is Some(inner) && j < inner.length() && mut inner[j] is Some(x) {\n\
+        \    x = 42\n\
+        \  }\n\
+         }\n\n\
+         fn set_guard(flag: Bool, cells: mut List[Option[Int64]], i: UInt64)\n\
+        \  requires i < cells.length()\n\
+        \  ensures cells.length() == old(cells.length())\n\
+        \  ensures (flag && old(cells[i]) is Some(_)) ==> cells[i] == Some(42)\n\
+         {\n\
+        \  match flag {\n\
+        \    true if mut cells[i] is Some(x) => {\n\
+        \      x = 42\n\
+        \    }\n\
+        \    _ => {}\n\
+        \  }\n\
+         }\n")
