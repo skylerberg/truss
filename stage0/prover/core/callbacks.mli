@@ -1,81 +1,87 @@
-val bind_own :
-  State.frame ->
-  (Core.local * string * Mir.callback * State.callback_context option) list ->
-  State.frame
+type expected = Contracts.clauses * Types.substitution * (int * Logic.term) list * Mir.callback
 
-val apply_function : Types.function_type -> Logic.term -> Logic.term list -> Logic.term
-val returns_value : Types.function_type -> bool
-val is_in_the_logic : Types.function_type -> bool
-val declare_arguments : State.frame -> (Language.Mode.t * Types.ty) list -> Logic.term list
-
-val make_input_variables :
-  Types.function_type -> label:string -> numbers:int list -> (Logic.symbol * Logic.sort) list
-
-type relation_variables = {
-  inputs : (Logic.symbol * Logic.sort) list;
-  changed : (int * (Logic.symbol * Logic.sort)) list;
-  returned : (Logic.symbol * Logic.sort) list;
-  entries : Logic.term list;
-  exits : Logic.term list;
-  result : Logic.term;
+type relation_binders = {
+  inputs : (int * Language.Mode.t * Types.ty * Logic.symbol) list;
+  muts : (int * (Logic.symbol * Logic.sort)) list;
+  result_binder : (Logic.symbol * Logic.sort) option;
+  entries : (int * Logic.term) list;
+  exits : (int * Logic.term) list;
+  result_term : Logic.term;
+  all_binders : (Logic.symbol * Logic.sort) list;
 }
 
-val make_relation_variables :
-  Types.function_type -> label:string -> numbers:int list -> relation_variables
+val is_in_the_logic : Types.function_type -> bool
+val apply_function : Types.function_type -> Logic.term -> Logic.term list -> Logic.term
+val make_relation_binders : Symbols.t -> string -> Types.function_type -> relation_binders
 
-val make_callback_ensures :
+val make_callback_ensures_term :
   Types.function_type ->
   Logic.term ->
-  entries:Logic.term list ->
-  exits:Logic.term list ->
-  result:Logic.term ->
+  Logic.sort ->
+  (Language.Mode.t * Types.ty * Logic.term * Logic.term option) list ->
+  Logic.term ->
   Logic.term
 
-val apply_callback_ensures : Types.function_type -> Logic.term list -> Logic.term
-val find_logic_link : Types.function_type -> Logic.term -> Logic.term option
+val emit_logic_link :
+  Vc.builder -> Symbols.t -> Types.function_type -> Types.ty -> Logic.term -> unit
 
-type parameter_contract = (State.source * State.frame * Mir.callback) option
+val bind_expected :
+  Spec.runner ->
+  ?result:Logic.term ->
+  expected ->
+  (Types.ty * Logic.term * Logic.term option) list ->
+  use_exit:bool ->
+  Spec.context
 
-val read_requires :
-  parameter_contract -> Logic.term list -> (Catalog.Prover.quoted * Logic.term) list
+val assume_formulas : Vc.builder -> Spec.context -> Mir.formula list -> unit
 
-val read_ensures :
-  parameter_contract ->
-  entries:Logic.term list ->
-  exits:Logic.term list ->
-  result:Logic.term ->
-  (Catalog.Prover.quoted * Logic.term) list
-
-val read_named_function :
-  State.frame -> Invocation.site -> Path.t -> Types.instantiation -> is_argument:bool -> Logic.term
-
-val check_read : State.frame -> Logic.term -> unit
-
-val check_passed :
-  State.frame ->
-  at:Core.origin ->
-  havoc_modified:(State.frame -> Types.ty -> Logic.term -> Types.modified list -> Logic.term option) ->
-  Callee.t ->
-  State.passed ->
-  arguments:(int * Logic.term) list ->
-  unit
+val fresh_valid_term :
+  Vc.builder -> Env.t -> Symbols.t -> string -> Types.ty -> Types.ty * Logic.term
 
 val check_impl_contract :
-  State.frame ->
-  havoc_modified:(State.frame -> Types.ty -> Logic.term -> Types.modified list -> Logic.term option) ->
+  Vc.builder ->
+  Spec.runner ->
+  source:Env.source ->
+  substitution:Types.substitution ->
+  store:Store.t ->
   parameter:string ->
   function_type:Types.function_type ->
   own:Mir.callback ->
-  trait:parameter_contract ->
+  trait:(Store.callback_context * Mir.callback) option ->
   unit
 
-val oblige_requires : State.frame -> Invocation.site -> Logic.term -> Logic.term list -> Logic.term
+val check_escaping_callback :
+  Vc.builder -> Places.context -> Store.t -> term:Logic.term -> fn_ty:Types.ty -> unit
 
-val assume_returned :
-  State.frame ->
-  Types.function_type ->
-  Logic.term ->
-  entries:Logic.term list ->
-  exits:Logic.term list ->
-  result:Logic.term ->
+val verify_callable_argument :
+  Vc.builder ->
+  Places.context ->
+  Store.t ->
+  arg:Store.passed_arg ->
+  cb_opt:expected option ->
+  origin:Core.origin ->
   unit
+
+val lower_function_value_assign :
+  Vc.builder ->
+  Places.context ->
+  Store.t ->
+  target:Mir.place ->
+  path:Path.t ->
+  instantiation:Types.instantiation ->
+  is_argument:bool ->
+  rvalue:Mir.rvalue ->
+  origin:Core.origin ->
+  Places.outcome
+
+val apply_indirect :
+  Vc.builder ->
+  Places.context ->
+  Store.t ->
+  callee_term:Logic.term ->
+  fn_ty:Types.ty ->
+  values:Store.passed_arg list ->
+  origin:Core.origin ->
+  result_type:Types.ty ->
+  declared_result_type:Types.ty ->
+  Store.t * Logic.term

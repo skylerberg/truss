@@ -1,56 +1,25 @@
-val keeps_potential : Intrinsic.operation -> bool
-val make_buffer_slack : Types.ty -> Logic.term -> Logic.term
-
-val havoc_modified_parts :
-  State.frame -> Types.ty -> Logic.term -> Types.modified list -> Logic.term option
-
-val find_sequence_element : State.frame -> Types.ty -> Types.ty
-
-val read_sequence_element :
-  State.frame ->
-  Types.ty ->
-  Logic.term ->
-  Logic.term ->
-  node:Core.id ->
+val eval_call :
+  Env.t ->
+  Symbols.t ->
+  source:Env.source ->
+  is_spec:bool ->
   origin:Core.origin ->
-  Logic.term
-
-val write_sequence_element :
-  State.frame -> Types.ty -> Logic.term -> Logic.term -> Logic.term -> Logic.term
-
-val write_sequence_range :
-  State.frame ->
-  Types.ty ->
-  Logic.term ->
-  start:Logic.term ->
-  stop:Logic.term ->
-  range_type:Types.ty ->
-  Logic.term ->
-  Logic.term
-
-val apply_range :
-  State.frame ->
-  node:Core.id ->
-  Invocation.site ->
-  base_type:Types.ty ->
-  collection:Logic.term ->
-  low:Logic.term ->
-  high:Logic.term option ->
-  State.frame * Logic.term * Logic.term * Logic.term
-
-val make_buffer_capacity : Types.ty -> Logic.term -> Logic.term
-val make_buffer_model : Language.Builtin_type.t -> Types.ty -> Logic.term -> Logic.term
-val measure_type : Types.ty -> Types.function_type
-val make_sequence_sum : Types.ty -> Logic.term -> Logic.term -> Logic.term
-val make_empty_sequence : State.frame -> Types.ty -> Logic.term
-val append_element : State.frame -> Types.ty -> Logic.term -> Logic.term -> Logic.term
-
-val translate_intrinsic :
-  State.frame ->
-  site:Invocation.site ->
+  result_type:Types.ty ->
   Intrinsic.operation ->
-  Types.ty list ->
-  State.passed list ->
-  changed:Logic.term list ->
+  type_arguments:Types.argument list ->
+  arg_types:Types.ty list ->
+  arg_origins:Core.origin option list ->
+  arg_terms:Logic.term list ->
+  Vc.evaluated
+
+val eval_libc_call :
+  Env.t ->
+  Symbols.t ->
+  source:Env.source ->
+  origin:Core.origin ->
+  is_ghost:bool ->
+  Libc.function_ ->
   Types.ty ->
-  Logic.term
+  Logic.term list ->
+  changed:Logic.term list ->
+  Vc.evaluated

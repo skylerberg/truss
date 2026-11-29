@@ -1,26 +1,61 @@
-let make_source (key : Resolve.Names.key) = { State.key; definition = key.path }
+type clauses = {
+  callee : Env.source;
+  parameters : Mir.parameter list;
+  conditional_uses : Mir.conditional_use list;
+  requires : Mir.requirement list;
+  ensures : Mir.formula list;
+  decreases : Mir.formula list;
+  costs : Mir.cost list;
+  callbacks : (int * Mir.callback) list;
+  inherited : bool;
+  bindings : Types.substitution;
+}
 
-let read_source_at_key (lookups : Lookups.t) key =
-  ignore (lookups.mir.read_body_part key);
-  make_source key
-
-let find_source (lookups : Lookups.t) (path : Path.t) =
-  Option.map
-    (fun ((origin : Interface.form_origin), substitution) ->
-      let source = match origin with Written key | Inherited key -> make_source key in
-      (source, substitution, origin))
-    (lookups.mir.find_form_origin path)
+type contract = {
+  callee_clauses : clauses;
+  trait_clauses : clauses option;
+  restated_clauses : clauses list;
+  is_logic_function : bool;
+  result_kind : [ `Returns | `Lends ];
+}
 
 let make_trait_substitution (lookups : Lookups.t) (trait : Types.trait_reference) (ty : Types.ty) =
   Types.make_trait_substitution
     (Interface.Definition.read_trait_interface lookups.interface trait.trait).trait_generics
     ~self:ty trait
 
+let keep_holding (env : Env.t) ~substitution (clauses : clauses) =
+  let decide holds_when =
+    match Conditions.decide env ~substitution holds_when with
+    | Always -> Some []
+    | In_run condition -> Some condition
+    | Elsewhere (Some _) -> Some holds_when
+    | Elsewhere None -> None
+  in
+  let keep (clause : Mir.formula) =
+    Option.map (fun holds_when -> { clause with holds_when }) (decide clause.holds_when)
+  in
+  {
+    clauses with
+    requires =
+      List.filter_map
+        (fun (requirement : Mir.requirement) ->
+          Option.map (fun clause -> { requirement with clause }) (keep requirement.clause))
+        clauses.requires;
+    ensures = List.filter_map keep clauses.ensures;
+    decreases = List.filter_map keep clauses.decreases;
+    costs =
+      List.filter_map
+        (fun (cost : Mir.cost) ->
+          Option.map (fun holds_when -> { cost with holds_when }) (decide cost.holds_when))
+        clauses.costs;
+  }
+
 let find_clauses (lookups : Lookups.t) path callee =
   Option.map
-    (fun (contract : Mir.contract) ->
+    (fun ({ form = contract; _ } : Mir.contract Mir.sourced) ->
       {
-        State.callee;
+        callee;
         parameters = contract.parameters;
         conditional_uses = contract.conditional_uses;
         requires = contract.requires;
@@ -31,96 +66,18 @@ let find_clauses (lookups : Lookups.t) path callee =
         inherited = false;
         bindings = Types.no_substitution;
       })
-    (Option.map
-       (fun ({ form; _ } : Mir.contract Mir.sourced) -> form)
-       (Mir.read_contract lookups.mir path))
+    (Mir.read_contract lookups.mir path)
 
-let list_todo_origins (lookups : Lookups.t) (key : Resolve.Names.key) =
-  match Mir.find_code (lookups.mir.read_body_part key) with
-  | Some code ->
-      let origins = ref [] in
-      Mir.iter_code
-        (fun (statement : Mir.statement) ->
-          match statement.kind with Jump Todo -> origins := statement.origin :: !origins | _ -> ())
-        code;
-      List.rev !origins
-  | None -> []
-
-let list_law_proofs (lookups : Lookups.t) package (trait : Types.trait_reference)
-    (for_type : Types.ty) =
-  List.map
-    (fun (law, key, renaming) -> (law, (read_source_at_key lookups key, renaming)))
-    (Mir.Call_edges.list_law_proofs
-       { interface = lookups.interface; mir = lookups.mir }
-       package trait for_type)
-
-let list_impl_holes (lookups : Lookups.t) (key : Resolve.Names.key) =
-  List.concat_map
-    (fun contained ->
-      List.map
-        (fun origin -> (contained, Obligation.Node origin))
-        (list_todo_origins lookups contained))
-    (lookups.list_contained key)
-
-let has_impl_obligations (lookups : Lookups.t) trait =
-  match Interface.Definition.find_trait_interface lookups.interface trait with
-  | Some trait -> trait.laws <> []
-  | None -> false
-
-let list_law_holes (lookups : Lookups.t) (impl : Path.t) (trait : Types.trait_reference) for_type
-    name =
-  match lookups.interface.find_key impl with
-  | Some key ->
-      list_impl_holes lookups key
-      @ List.concat_map
-          (fun (law, ((proof : State.source), _)) ->
-            if law = name then
-              List.map
-                (fun origin -> (proof.key, Obligation.Node origin))
-                (list_todo_origins lookups proof.key)
-            else [])
-          (list_law_proofs lookups (Path.locate_package impl) trait for_type)
-  | None -> []
-
-type known_callee = {
-  known_signature : Types.signature option Lazy.t;
-  known_clauses : (Interface.form_origin * State.clauses option) option Lazy.t;
-}
-
-let callees : known_callee Tables.Path_table.t Private_state.key =
-  Private_state.make_key (fun () -> Tables.Path_table.create 16)
-
-let find_callee (environment : State.environment) path =
-  let callees = Private_state.read environment.memos callees in
-  match Tables.Path_table.find_opt callees path with
-  | Some callee -> callee
-  | None ->
-      let lookups = environment.lookups in
-      let callee =
-        {
-          known_signature = lazy (Interface.Impls.read_signature lookups.interface path);
-          known_clauses =
-            lazy
-              (Option.map
-                 (fun (source, _, origin) -> (origin, find_clauses lookups path source))
-                 (find_source lookups path));
-        }
-      in
-      Tables.Path_table.replace callees path callee;
-      callee
-
-let read_signature (environment : State.environment) path =
-  Lazy.force (find_callee environment path).known_signature
-
-let list_modified_parts (environment : State.environment) path position =
-  Option.bind (read_signature environment path) (fun signature ->
+let list_modified_parts (env : Env.t) path position =
+  Option.bind (Env.read_signature env path) (fun signature ->
       Types.list_modified_parts signature position)
 
-let find_callee_clauses (environment : State.environment) path =
-  Option.bind (Lazy.force (find_callee environment path).known_clauses) snd
+let find_callee_clauses (env : Env.t) path =
+  Option.bind (Env.find_source env.lookups path) (fun (source, _, _) ->
+      find_clauses env.lookups path source)
 
-let make_contract ?trait_clauses (environment : State.environment) path callee_clauses =
-  let signature = read_signature environment path in
+let make_contract ?trait_clauses (env : Env.t) path callee_clauses =
+  let signature = Env.read_signature env path in
   let is_logic_function =
     match signature with
     | Some (signature : Types.signature) -> (
@@ -132,8 +89,8 @@ let make_contract ?trait_clauses (environment : State.environment) path callee_c
                 | Types.Capability_variable _ | Types.Capability_error _ ->
                     true
                 | Types.Capability_unless _ | Types.Capability_unless_values _ ->
-                    Compiler_bug.raise_bug ~stage:"Prover" "a capability's base has a condition")
-              (Facts.remove_panic signature.uses)))
+                    Env.raise_bug "a capability's base has a condition")
+              (Env.remove_panic signature.uses)))
         && List.for_all
              (fun (info : Types.parameter_info) -> info.mode <> Language.Mode.Mut)
              signature.parameters
@@ -141,60 +98,72 @@ let make_contract ?trait_clauses (environment : State.environment) path callee_c
     | None -> false
   in
   let result_kind = match signature with Some { output = Lends _; _ } -> `Lends | _ -> `Returns in
-  { State.callee_clauses; trait_clauses; restated_clauses = []; is_logic_function; result_kind }
+  { callee_clauses; trait_clauses; restated_clauses = []; is_logic_function; result_kind }
 
-let select_precondition_clauses (contract : State.contract) =
+let select_precondition_clauses (contract : contract) =
   match contract.trait_clauses with
   | Some trait_clauses when contract.callee_clauses.requires = [] -> trait_clauses
   | Some _ | None -> contract.callee_clauses
 
-let list_clause_sets (contract : State.contract) =
+let list_clause_sets (contract : contract) =
   (contract.callee_clauses :: Option.to_list contract.trait_clauses) @ contract.restated_clauses
 
-let bind_method_parameters (environment : State.environment) ~declared ~written substitution =
-  let lookups = environment.lookups.interface in
-  match
-    ( Interface.Definition.find_declared_signature lookups declared,
-      Interface.Definition.find_declared_signature lookups written )
-  with
-  | Some declared, Some written ->
-      let capability_renaming =
-        Types.make_capability_substitution declared.capability_parameters
-          (Types.list_capability_arguments written.capability_parameters)
-      in
-      let renaming =
-        if List.length declared.generics = List.length written.generics then
-          Types.combine_substitutions
-            (Types.make_substitution declared.generics
-               (Types.list_generic_arguments written.generics))
-            capability_renaming
-        else capability_renaming
-      in
-      Types.combine_substitutions substitution renaming
-  | _ -> substitution
-
-let find_inherited_clauses (environment : State.environment) (path : Path.t) =
-  Option.bind (Interface.Impls.find_implemented_method environment.lookups.interface path)
+let find_inherited_clauses (env : Env.t) (path : Path.t) =
+  Option.bind (Interface.Impls.find_implemented_method env.lookups.interface path)
     (fun (implemented : Interface.Impls.implemented_method) ->
       Option.map
-        (fun (clauses : State.clauses) ->
-          ( { clauses with inherited = true },
-            bind_method_parameters environment ~declared:implemented.declaration ~written:path
-              implemented.implementation.substitution ))
-        (find_callee_clauses environment implemented.declaration))
+        (fun (clauses : clauses) ->
+          let method_substitution =
+            match (Env.read_signature env path, Env.read_signature env implemented.declaration) with
+            | Some impl_sig, Some trait_sig ->
+                let impl_generic_count =
+                  List.length implemented.implementation.impl.impl_generics
+                in
+                let impl_method_generics =
+                  List.filteri (fun i _ -> i >= impl_generic_count) impl_sig.generics
+                in
+                let trait_generic_count =
+                  List.length implemented.implementation.trait.trait_generics
+                in
+                let trait_method_generics =
+                  List.filteri (fun i _ -> i >= trait_generic_count) trait_sig.generics
+                in
+                let type_sub =
+                  if List.length trait_method_generics = List.length impl_method_generics then
+                    Types.make_substitution trait_method_generics
+                      (Types.list_generic_arguments impl_method_generics)
+                  else Types.no_substitution
+                in
+                let impl_cap_params = impl_sig.capability_parameters in
+                let trait_cap_params = trait_sig.capability_parameters in
+                let cap_sub =
+                  if List.length trait_cap_params = List.length impl_cap_params then
+                    Types.make_capability_substitution trait_cap_params
+                      (List.map
+                         (fun (p : Types.parameter) ->
+                           (p.name, Types.make_capability_set [ Types.Capability_parameter p ]))
+                         impl_cap_params)
+                  else Types.no_substitution
+                in
+                Types.combine_substitutions type_sub cap_sub
+            | _ -> Types.no_substitution
+          in
+          let substitution =
+            Types.combine_substitutions implemented.implementation.substitution method_substitution
+          in
+          ({ clauses with inherited = true }, substitution))
+        (find_callee_clauses env implemented.declaration))
 
-let find_function_contract (environment : State.environment) (path : Path.t) =
+let find_function_contract (env : Env.t) (path : Path.t) =
   Option.map
-    (make_contract
-       ?trait_clauses:(Option.map fst (find_inherited_clauses environment path))
-       environment path)
-    (find_callee_clauses environment path)
+    (make_contract ?trait_clauses:(Option.map fst (find_inherited_clauses env path)) env path)
+    (find_callee_clauses env path)
 
-let list_added_clauses (environment : State.environment) (path : Path.t) =
+let list_added_clauses (env : Env.t) (path : Path.t) =
   List.filter_map
     (fun ({ restating_method; substitution; holds_when } : Interface.Impls.added_clauses) ->
       Option.map
-        (fun (clauses : State.clauses) ->
+        (fun (clauses : clauses) ->
           ( {
               clauses with
               inherited = true;
@@ -208,10 +177,9 @@ let list_added_clauses (environment : State.environment) (path : Path.t) =
                   (fun (cost : Mir.cost) -> { cost with holds_when = cost.holds_when @ holds_when })
                   clauses.costs;
             },
-            bind_method_parameters environment ~declared:restating_method ~written:path substitution
-          ))
-        (find_callee_clauses environment restating_method))
-    (Interface.Impls.list_added_clauses environment.lookups.interface path)
+            substitution ))
+        (find_callee_clauses env restating_method))
+    (Interface.Impls.list_added_clauses env.lookups.interface path)
 
 let restates (lookups : Lookups.t) ~self_type (subtrait : Types.trait_reference)
     (trait : Types.trait_reference) ~name =
@@ -259,113 +227,175 @@ let list_implemented_traits (lookups : Lookups.t) ~list_bounds (self_type : Type
         (fun (bound : Types.trait_reference) -> is_wanted bound.trait)
         (Interface.Properties.list_known_bounds lookups.interface ~list_bounds self_type)
 
-let list_restated_clauses (environment : State.environment) ~packages ~self_type
-    (trait : Types.trait_reference) name =
+let list_restated_clauses (env : Env.t) ~packages ~self_type (trait : Types.trait_reference) name =
   let restates_a_method subtrait =
-    match Interface.Definition.find_trait_interface environment.lookups.interface subtrait with
+    match Interface.Definition.find_trait_interface env.lookups.interface subtrait with
     | Some interface -> interface.restated <> []
     | None -> false
   in
   List.filter_map
     (fun (subtrait : Types.trait_reference) ->
-      if restates environment.lookups ~self_type subtrait trait ~name then
+      if restates env.lookups ~self_type subtrait trait ~name then
         Option.map
           (fun clauses -> (subtrait, clauses))
-          (find_callee_clauses environment (Path.Method { owner = subtrait.trait; name }))
+          (find_callee_clauses env (Path.Method { owner = subtrait.trait; name }))
       else None)
     (List.sort_uniq compare
-       (list_implemented_traits environment.lookups ~list_bounds:environment.bounds self_type
-          ~packages ~is_wanted:restates_a_method))
+       (list_implemented_traits env.lookups ~list_bounds:env.bounds self_type ~packages
+          ~is_wanted:restates_a_method))
 
-let find_capability_contract (environment : State.environment) (capability : Path.t) name =
-  let path : Path.t = Method { owner = capability; name } in
+let find_capability_contract (env : Env.t) (capability : Path.t) name =
+  let path = Path.Method { owner = capability; name } in
   Option.map
     (fun callee_clauses ->
-      { (make_contract environment path callee_clauses) with is_logic_function = false })
-    (find_callee_clauses environment path)
+      { (make_contract env path callee_clauses) with is_logic_function = false })
+    (find_callee_clauses env path)
 
-let find_method_contract (environment : State.environment) (trait : Types.trait_reference) name
+let find_method_contract (env : Env.t) (trait : Types.trait_reference) name
     (evidence : Types.evidence) =
   let declaration = Path.Method { owner = trait.trait; name } in
   let find_declared_contract path =
     Option.map
-      (fun (clauses : State.clauses) ->
-        make_contract environment path { clauses with inherited = true })
-      (find_callee_clauses environment declaration)
+      (fun (clauses : clauses) -> make_contract env path { clauses with inherited = true })
+      (find_callee_clauses env declaration)
   in
   match evidence with
   | Impl { impl; _ } | Derived_for_view { viewed = impl; _ } -> (
       let path = Path.Method { owner = impl; name } in
-      match Lazy.force (find_callee environment path).known_clauses with
-      | Some (Written _, _) -> find_function_contract environment path
-      | Some (Inherited _, _) | None -> find_declared_contract path)
+      match Env.find_source env.lookups path with
+      | Some (_, _, Written _) -> find_function_contract env path
+      | Some (_, _, Inherited _) | None -> find_declared_contract path)
   | Bound -> find_declared_contract declaration
 
-let find_integer_literal (formula : Mir.formula) =
-  match formula.value with
-  | { statements = []; value = Some (Immediate { value = Integer number; _ }) } -> Some number
+let find_promiser (source : Env.source) =
+  match source.definition with Method { owner; _ } -> owner | path -> path
+
+let list_impl_packages (env : Env.t) (ty : Types.ty) =
+  List.sort_uniq compare
+    ((match ty with Types.Named { path; _ } -> [ Path.locate_package path ] | _ -> [])
+    @ [ Path.locate_package env.current; Path.standard_package ])
+
+let list_type_clauses (env : Env.t) (ty : Types.ty) =
+  match ty with
+  | Types.Named { path; _ } when Types.find_builtin ty = None -> (
+      let entry =
+        match Tables.Path_table.find_opt env.type_clauses path with
+        | Some entry -> entry
+        | None ->
+            let entry =
+              Option.map
+                (fun (source, _, _) ->
+                  ( source,
+                    lazy
+                      (Option.map
+                         (fun ({ form; _ } : Mir.type_clauses Mir.sourced) -> form)
+                         (Mir.read_type_clauses env.lookups.mir path)) ))
+                (Env.find_source env.lookups path)
+            in
+            Tables.Path_table.replace env.type_clauses path entry;
+            entry
+      in
+      match entry with
+      | Some (source, (lazy (Some clauses))) -> Some (source, clauses)
+      | Some (_, (lazy None)) | None -> None)
   | _ -> None
 
-let mentions_specification (formula : Mir.formula) is_one =
-  let mentions = ref false in
-  let visit (statement : Mir.statement) =
-    match statement.kind with
-    | Basic (Assign { value = Specification value; _ }) when is_one value -> mentions := true
-    | _ -> ()
-  in
-  Mir.iter_formula visit formula;
-  !mentions
+let list_todo_origins (lookups : Lookups.t) (key : Resolve.Names.key) =
+  match Mir.find_code (lookups.mir.read_body_part key) with
+  | Some code ->
+      let origins = ref [] in
+      Mir.iter_code
+        (fun (statement : Mir.statement) ->
+          match statement.kind with Jump Todo -> origins := statement.origin :: !origins | _ -> ())
+        code;
+      List.rev !origins
+  | None -> []
 
-let mentions_result (clause : Mir.formula) =
-  mentions_specification clause (function Result -> true | _ -> false)
+let list_law_proofs (lookups : Lookups.t) package (trait : Types.trait_reference)
+    (for_type : Types.ty) =
+  List.map
+    (fun (law, key, renaming) -> (law, (Env.read_source_at_key lookups key, renaming)))
+    (Mir.Call_edges.list_law_proofs
+       { interface = lookups.interface; mir = lookups.mir }
+       package trait for_type)
 
-let mentions_visited (clause : Mir.formula) =
-  mentions_specification clause (function Visited -> true | _ -> false)
+let list_impl_holes (lookups : Lookups.t) (key : Resolve.Names.key) =
+  List.concat_map
+    (fun contained ->
+      List.map
+        (fun origin -> (contained, Obligation.Node origin))
+        (list_todo_origins lookups contained))
+    (lookups.list_contained key)
 
-let mentions_final_result (clause : Mir.formula) =
-  mentions_specification clause (function Final_result -> true | _ -> false)
+let list_law_holes (lookups : Lookups.t) (impl : Path.t) (trait : Types.trait_reference) for_type
+    name =
+  match lookups.interface.find_key impl with
+  | Some key ->
+      list_impl_holes lookups key
+      @ List.concat_map
+          (fun (law, ((proof : Env.source), _)) ->
+            if law = name then
+              List.map
+                (fun origin -> (proof.key, Obligation.Node origin))
+                (list_todo_origins lookups proof.key)
+            else [])
+          (list_law_proofs lookups (Path.locate_package impl) trait for_type)
+  | None -> []
 
-let find_promiser (source : State.source) =
-  match source.key.path with
-  | Method { owner; _ } -> owner
-  | path -> Facts.raise_bug "`%s` promises a clause to an `impl` and is no method" (Path.show path)
+let rec has_invariants_in (env : Env.t) ~seen (ty : Types.ty) =
+  let ty = Types.erase_views ty in
+  if List.exists (Types.equal ty) seen then false
+  else
+    let seen = ty :: seen in
+    let has_own =
+      Option.is_some (Encoding.find_visible_type env ty)
+      &&
+      match list_type_clauses env ty with
+      | Some (_, { invariants = _ :: _; _ }) -> true
+      | Some _ | None -> false
+    in
+    has_own
+    ||
+    match Encoding.find_array_shape ty with
+    | Some (element, _) -> has_invariants_in env ~seen element
+    | None -> (
+        match Encoding.find_storage_element ty with
+        | Some element -> has_invariants_in env ~seen element
+        | None -> (
+            match Encoding.find_sequence_type_element ty with
+            | Some element -> has_invariants_in env ~seen element
+            | None -> (
+                match Encoding.find_constructors env ty with
+                | Some shape ->
+                    List.exists
+                      (fun (_, fields) ->
+                        List.exists
+                          (fun (_, field_type) -> has_invariants_in env ~seen field_type)
+                          fields)
+                      shape
+                | None -> false)))
 
-let make_entry_frame frame (clauses : State.clauses) ~arguments ~substitution =
-  let locals, types, self =
-    List.fold_left
-      (fun (locals, types, self) (position, (parameter : Mir.parameter)) ->
-        match (parameter.local, List.assoc_opt position arguments) with
-        | Self, Some term -> (locals, types, Some (term, parameter.type_))
-        | local, Some term ->
-            ( Locals.add (Core_local local) term locals,
-              Locals.add (Core_local local) parameter.type_ types,
-              self )
-        | _, None -> (locals, types, self))
-      (Locals.empty, Locals.empty, None)
-      (List.mapi (fun position parameter -> (position, parameter)) clauses.parameters)
-  in
-  let callbacks =
-    List.filter_map
-      (fun (position, callback) ->
-        match (List.nth_opt clauses.parameters position, List.assoc_opt position arguments) with
-        | Some (parameter : Mir.parameter), Some term -> (
-            match Types.substitute_erased substitution parameter.type_ with
-            | Types.Function function_type ->
-                Some
-                  ( term,
-                    ( function_type,
-                      State.Own
-                        { name = Facts.read_parameter_name parameter; callback; inherited = None }
-                    ) )
-            | _ -> None)
-        | _ -> None)
-      clauses.callbacks
-  in
-  Facts.make_clause_frame frame clauses.callee ~locals ~types ~self:(Option.map fst self)
-    ~self_type:(Option.map (fun (_, ty) -> Types.substitute_erased substitution ty) self)
-    ~substitution ~callbacks
+let has_invariants env ty = has_invariants_in env ~seen:[] ty
 
-let make_exit_frame frame (clauses : State.clauses) ~entries ~exits ~result ~substitution =
-  let entry = make_entry_frame frame clauses ~arguments:entries ~substitution in
-  let exit_ = make_entry_frame frame clauses ~arguments:exits ~substitution in
-  { exit_ with old_locals = entry.locals; old_self = entry.self; result }
+let has_own_invariants (env : Env.t) (ty : Types.ty) =
+  Option.is_some (Encoding.find_visible_type env ty)
+  &&
+  match list_type_clauses env ty with
+  | Some (_, { invariants = _ :: _; _ }) -> true
+  | Some _ | None -> false
+
+let rec has_deep_validity_in (env : Env.t) ~seen (ty : Types.ty) =
+  let ty = Types.erase_views ty in
+  if Encoding.find_bounds ty <> None || has_own_invariants env ty then true
+  else if List.exists (Types.equal ty) seen then false
+  else
+    let seen = ty :: seen in
+    match Encoding.find_constructors env ty with
+    | Some shape ->
+        List.exists
+          (fun (_, fields) ->
+            List.exists (fun (_, field_type) -> has_deep_validity_in env ~seen field_type) fields)
+          shape
+    | None -> false
+
+let has_deep_validity env ty = has_deep_validity_in env ~seen:[] ty

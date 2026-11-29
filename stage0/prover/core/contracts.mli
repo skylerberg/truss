@@ -1,21 +1,62 @@
-val read_source_at_key : Lookups.t -> Resolve.Names.key -> State.source
+type clauses = {
+  callee : Env.source;
+  parameters : Mir.parameter list;
+  conditional_uses : Mir.conditional_use list;
+  requires : Mir.requirement list;
+  ensures : Mir.formula list;
+  decreases : Mir.formula list;
+  costs : Mir.cost list;
+  callbacks : (int * Mir.callback) list;
+  inherited : bool;
+  bindings : Types.substitution;
+}
 
-val find_source :
-  Lookups.t -> Path.t -> (State.source * Types.substitution * Interface.form_origin) option
+type contract = {
+  callee_clauses : clauses;
+  trait_clauses : clauses option;
+  restated_clauses : clauses list;
+  is_logic_function : bool;
+  result_kind : [ `Returns | `Lends ];
+}
 
 val make_trait_substitution : Lookups.t -> Types.trait_reference -> Types.ty -> Types.substitution
+val keep_holding : Env.t -> substitution:Types.substitution -> clauses -> clauses
+val list_modified_parts : Env.t -> Path.t -> int -> Types.modified list option
+val find_callee_clauses : Env.t -> Path.t -> clauses option
+val select_precondition_clauses : contract -> clauses
+val list_clause_sets : contract -> clauses list
+val find_inherited_clauses : Env.t -> Path.t -> (clauses * Types.substitution) option
+val find_function_contract : Env.t -> Path.t -> contract option
+val list_added_clauses : Env.t -> Path.t -> (clauses * Types.substitution) list
+
+val list_restated_clauses :
+  Env.t ->
+  packages:Path.package list ->
+  self_type:Types.ty ->
+  Types.trait_reference ->
+  string ->
+  (Types.trait_reference * clauses) list
+
+val find_capability_contract : Env.t -> Path.t -> string -> contract option
+
+val find_method_contract :
+  Env.t -> Types.trait_reference -> string -> Types.evidence -> contract option
+
+val find_promiser : Env.source -> Path.t
+val list_impl_packages : Env.t -> Types.ty -> Path.package list
+val list_type_clauses : Env.t -> Types.ty -> (Env.source * Mir.type_clauses) option
+val has_invariants : Env.t -> Types.ty -> bool
+val has_deep_validity : Env.t -> Types.ty -> bool
 
 val list_law_proofs :
   Lookups.t ->
   Path.package ->
   Types.trait_reference ->
   Types.ty ->
-  (string * (State.source * Types.substitution)) list
+  (string * (Env.source * Types.substitution)) list
 
 val list_impl_holes :
   Lookups.t -> Resolve.Names.key -> (Resolve.Names.key * Obligation.location) list
-
-val has_impl_obligations : Lookups.t -> Path.t -> bool
 
 val list_law_holes :
   Lookups.t ->
@@ -24,50 +65,3 @@ val list_law_holes :
   Types.ty ->
   string ->
   (Resolve.Names.key * Obligation.location) list
-
-val select_precondition_clauses : State.contract -> State.clauses
-val list_clause_sets : State.contract -> State.clauses list
-val read_signature : State.environment -> Path.t -> Types.signature option
-val find_callee_clauses : State.environment -> Path.t -> State.clauses option
-val list_modified_parts : State.environment -> Path.t -> int -> Types.modified list option
-
-val find_inherited_clauses :
-  State.environment -> Path.t -> (State.clauses * Types.substitution) option
-
-val list_added_clauses : State.environment -> Path.t -> (State.clauses * Types.substitution) list
-val find_function_contract : State.environment -> Path.t -> State.contract option
-val find_capability_contract : State.environment -> Path.t -> string -> State.contract option
-
-val list_restated_clauses :
-  State.environment ->
-  packages:Path.package list ->
-  self_type:Types.ty ->
-  Types.trait_reference ->
-  string ->
-  (Types.trait_reference * State.clauses) list
-
-val find_method_contract :
-  State.environment -> Types.trait_reference -> string -> Types.evidence -> State.contract option
-
-val find_integer_literal : Mir.formula -> Z.t option
-val mentions_specification : Mir.formula -> (Mir.specification -> bool) -> bool
-val mentions_result : Mir.formula -> bool
-val mentions_visited : Mir.formula -> bool
-val mentions_final_result : Mir.formula -> bool
-val find_promiser : State.source -> Path.t
-
-val make_entry_frame :
-  State.frame ->
-  State.clauses ->
-  arguments:(int * Logic.term) list ->
-  substitution:Types.substitution ->
-  State.frame
-
-val make_exit_frame :
-  State.frame ->
-  State.clauses ->
-  entries:(int * Logic.term) list ->
-  exits:(int * Logic.term) list ->
-  result:Logic.term option ->
-  substitution:Types.substitution ->
-  State.frame

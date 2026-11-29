@@ -1,43 +1,75 @@
+type changed_part = {
+  root_key : Locals.local;
+  declared_root_type : Types.ty;
+  root_description : Catalog.Prover.value;
+  fields : string list;
+}
+
 type t
+type resolved
 
 val enter :
-  State.frame ->
-  entry:State.frame ->
+  Vc.builder ->
+  Charges.tracker ->
+  source:Env.source ->
+  substitution:Types.substitution ->
+  Store.t ->
+  entry:Store.t ->
   Mir.loop_clause list ->
-  holds:State.changed_part list ->
-  changed:State.changed_part list ->
+  holds:changed_part list ->
+  changed:changed_part list ->
   t
 
-val declare_iterations : State.frame -> t -> Logic.term option
-val enter_head : State.frame -> t -> iterations:Logic.term option -> State.frame
-val spend_step : State.frame -> State.frame
+val declare_iterations : Vc.builder -> Spec.runner -> t -> Logic.term option
+
+val enter_head :
+  Vc.builder ->
+  Spec.runner ->
+  source:Env.source ->
+  substitution:Types.substitution ->
+  Store.t ->
+  t ->
+  iterations:Logic.term option ->
+  Store.t
 
 val check_iterations :
+  head_vc:Vc.builder ->
+  checks_vc:Vc.builder ->
+  Charges.tracker ->
+  source:Env.source ->
+  substitution:Types.substitution ->
   Core.origin ->
-  State.frame ->
+  Store.t ->
   t ->
   iterations:Logic.term option ->
   iteration_bounds:Logic.term list ->
-  inside:State.frame ->
-  ends:State.frame list ->
-  breaks:State.frame list ->
-  unit
+  facts:Logic.term list ->
+  ends:(Logic.term * Store.t) list ->
+  breaks:(Logic.term * Store.t) list ->
+  resolved
 
 val leave :
-  clause_at:State.frame ->
-  State.frame ->
-  t ->
+  Vc.builder ->
+  Charges.tracker ->
+  source:Env.source ->
+  substitution:Types.substitution ->
+  clause_at:Store.t ->
+  Store.t ->
+  resolved ->
   iterations:Logic.term option ->
   most:Logic.term list ->
-  State.frame
+  Store.t
 
 val leave_counted :
-  Query.t ->
-  clause_at:State.frame ->
-  State.frame ->
-  t ->
+  Vc.builder ->
+  Charges.tracker ->
+  source:Env.source ->
+  substitution:Types.substitution ->
+  clause_at:Store.t ->
+  Store.t ->
+  resolved ->
   iterations:Logic.term option ->
   most:Logic.term list ->
   count:Logic.term ->
-  since:Query.mark ->
-  State.frame
+  facts:Logic.term list ->
+  Store.t

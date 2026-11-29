@@ -54,7 +54,8 @@ let () =
   Harness.test
     "a cost bound that the solver cannot decide may be too small, and its message says so"
     (fun () ->
-      let actual = read_message Fixtures.Prover.quadratic_work_under_a_linear_bound in
+      expect_not_proven Fixtures.Prover.quadratic_work_under_a_linear_bound "prover.cost";
+      let actual = read_message Fixtures.Prover.undecidable_cost_bound in
       if not (String.includes ~affix:"A bound that is too small ends this way too" actual) then
         Harness.fail "message %S" actual);
   Harness.test "code generic over an integer trait is proven for each type that implements it"

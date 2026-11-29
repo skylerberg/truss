@@ -14,35 +14,23 @@ type proof =
     }
   | Not_proven_here
 
-let translate_impl (lookups : Lookups.t) (key : Resolve.Names.key) source =
-  let interface = Interface.Definition.read_impl_interface lookups.interface key.path in
-  match Contracts.list_impl_holes lookups key with
-  | _ :: _ as holes ->
-      if Contracts.has_impl_obligations lookups interface.implements.trait then
-        [ { Obligation.obligations = []; holes; evaluated_constants = [] } ]
-      else []
-  | [] ->
-      [
-        Translate.translate_laws lookups source ~impl:key.path ~trait:interface.implements
-          ~for_type:interface.for_type
-          ~proofs:
-            (Contracts.list_law_proofs lookups (Path.locate_package key.path) interface.implements
-               interface.for_type)
-          ~at:Whole_definition;
-      ]
-
 let list_integer_instances (lookups : Lookups.t) (path : Path.t) =
-  let generics =
+  let raw_generics =
     match Interface.Impls.read_signature lookups.interface path with
-    | Some signature ->
-        List.filter_map
-          (fun (generic : Types.generic) ->
-            match generic.kind with
-            | Type_generic bounds ->
-                Some (generic.generic, Types.find_bound_integer_implementors bounds)
-            | Value_generic -> None)
-          signature.generics
-    | None -> []
+    | Some signature -> signature.generics
+    | None -> (
+        match Interface.Definition.find_interface lookups.interface path with
+        | Some (Impl_interface iface) -> iface.impl_generics
+        | Some (Type_interface iface) -> iface.type_generics
+        | _ -> [])
+  in
+  let generics =
+    List.filter_map
+      (fun (generic : Types.generic) ->
+        match generic.kind with
+        | Type_generic bounds -> Some (generic.generic, Types.find_bound_integer_implementors bounds)
+        | Value_generic -> None)
+      raw_generics
   in
   let self =
     match path with
@@ -69,64 +57,84 @@ let list_integer_instances (lookups : Lookups.t) (path : Path.t) =
     (self @ generics)
   |> List.filter (fun (shown, _) -> shown <> [])
 
+let prove_for_instances lookups path prove_with =
+  match list_integer_instances lookups path with
+  | [] -> prove_with Types.no_substitution
+  | instances ->
+      let outcomes =
+        List.map
+          (fun (builtins, substitution) ->
+            let outcome : Obligation.outcome = prove_with substitution in
+            {
+              outcome with
+              obligations =
+                List.map
+                  (fun (obligation : Obligation.t) ->
+                    { obligation with instance = { obligation.instance with builtins } })
+                  outcome.obligations;
+            })
+          instances
+      in
+      Verify_items.merge_outcomes outcomes
+
 let prove (lookups : Lookups.t) (key : Resolve.Names.key) =
-  let interface = lookups.interface.read_interface key
-  and source = Contracts.read_source_at_key lookups key in
   try
-    match (interface, lazy (Translate.find_circular_proof lookups source ~path:key.path)) with
-    | (Function_interface _ | Test_interface _), _
-      when Mir.find_code (lookups.mir.read_body_part key) = None -> (
-        match Mir.read_defaults lookups.mir key.path with
-        | Some { form = _ :: _; _ } ->
-            Obligations (Translate.translate_defaults lookups source ~path:key.path)
-        | Some { form = []; _ } | None -> Not_proven_here)
-    | Trait_interface _, _ -> Not_proven_here
-    | _, (lazy (Some circular)) -> Obligations circular
-    | Theorem_interface _, _ ->
-        Obligations (Translate.translate_function lookups source ~path:key.path)
-    | (Function_interface _ | Test_interface _), _ -> (
-        let prove_with substitution =
-          Translate.translate_function ~substitution lookups source ~path:key.path
-        in
-        let defaults = Translate.translate_defaults lookups source ~path:key.path in
-        match list_integer_instances lookups key.path with
-        | [] ->
-            Obligations (Translate.merge_outcomes [ prove_with Types.no_substitution; defaults ])
-        | instances ->
-            let outcomes =
-              List.map
-                (fun (builtins, substitution) ->
-                  let outcome = prove_with substitution in
+    let interface = lookups.interface.read_interface key
+    and source = Env.read_source_at_key lookups key in
+    match interface with
+    | (Function_interface _ | Test_interface _)
+      when Mir.find_code (lookups.mir.read_body_part key) = None ->
+        Not_proven_here
+    | Trait_interface _ | Error_interface _ -> Not_proven_here
+    | Law_proof_interface _ -> (
+        match Verify_items.verify_law_proof lookups source ~path:key.path with
+        | Some outcome -> Obligations outcome
+        | None -> Not_proven_here)
+    | Impl_interface _ -> (
+        let outcomes =
+          List.filter_map
+            (fun (builtins, substitution) ->
+              Option.map
+                (fun (outcome : Obligation.outcome) ->
                   {
                     outcome with
-                    Obligation.obligations =
+                    obligations =
                       List.map
                         (fun (obligation : Obligation.t) ->
                           { obligation with instance = { obligation.instance with builtins } })
                         outcome.obligations;
                   })
-                instances
-            in
-            Obligations (Translate.merge_outcomes (outcomes @ [ defaults ])))
-    | Constant_interface _, _ ->
-        Obligations (Translate.translate_constant lookups source ~path:key.path)
-    | Impl_interface _, _ ->
-        let outcomes = translate_impl lookups key source in
-        Obligations (Translate.merge_outcomes outcomes)
-    | (Law_proof_interface _ | Error_interface _), _ -> Not_proven_here
-    | Type_interface _, _ -> (
-        let has_defaults () =
+                (Verify_items.verify_impl ~substitution lookups source ~path:key.path))
+            (match list_integer_instances lookups key.path with
+            | [] -> [ ([], Types.no_substitution) ]
+            | instances -> instances)
+        in
+        match outcomes with
+        | [] -> Not_proven_here
+        | _ -> Obligations (Verify_items.merge_outcomes outcomes))
+    | Function_interface _ | Test_interface _ | Theorem_interface _ ->
+        Obligations
+          (prove_for_instances lookups key.path (fun substitution ->
+               Verify.verify_function ~substitution lookups source ~path:key.path))
+    | Constant_interface _ ->
+        Obligations (Verify_items.verify_constant lookups source ~path:key.path)
+    | Type_interface _ ->
+        let has_clauses =
+          match Mir.read_type_clauses lookups.mir key.path with
+          | Some { form = { invariants = _ :: _; _ }; _ }
+          | Some { form = { potential = Some _; _ }; _ } ->
+              true
+          | Some _ | None -> false
+        in
+        let has_defaults =
           match Mir.read_defaults lookups.mir key.path with
           | Some { form = _ :: _; _ } -> true
-          | Some { form = []; _ } | None -> false
+          | Some _ | None -> false
         in
-        match Mir.read_type_clauses lookups.mir key.path with
-        | Some { form = { invariants = _ :: _; _ }; _ } ->
-            Obligations (Translate.translate_type lookups source ~path:key.path)
-        | Some { form = { potential; _ }; _ } when Option.is_some potential || has_defaults () ->
-            Obligations (Translate.translate_type lookups source ~path:key.path)
-        | Some _ | None -> Not_proven_here)
-  with Facts.Unsupported { location; construct; foreign_definition } ->
+        if has_clauses || has_defaults then
+          Obligations (Verify_items.verify_type lookups source ~path:key.path)
+        else Not_proven_here
+  with Env.Unsupported { location; construct; foreign_definition } ->
     Unsupported { location; construct; foreign = foreign_definition }
 
 type state = {
@@ -160,13 +168,54 @@ type posed_obligation = {
 
 let rec state_value (declarations : Logic.declaration list) (term : Logic.term) (sort : Logic.sort)
     (value : Obligation.value) : Logic.term list =
-  let raise_bug format = Compiler_bug.raise_bug ~stage:"Prover" format in
   match (sort, value) with
   | Bool, Boolean holds -> [ Logic.equal term (Boolean holds) ]
   | Int, Integer number -> [ Logic.equal term (Integer number) ]
   | Float (exponent, significand), Float number ->
       [ Logic.equal term (Operations.make_float_literal (exponent, significand) number) ]
-  | Type_sort _, Elements _ -> []
+  | Type_sort ty, Elements items -> (
+      let ty = Types.erase_views ty in
+      let storage_model elem =
+        let storage_ty =
+          Types.Named
+            { path = Well_known.make_builtin_type_path Storage; arguments = [ Types.Type elem ] }
+        in
+        let storage =
+          Logic.Apply
+            (Logic.Symbol.Field { type_ = ty; variant = None; field = "storage" }, [ term ])
+        in
+        Some (elem, Logic.Apply (Logic.Symbol.Model storage_ty, [ storage ]))
+      in
+      let sequence_parts =
+        match (Encoding.find_array_shape ty, Encoding.find_storage_element ty, ty) with
+        | Some (elem, _), _, _ | _, Some elem, _ ->
+            Some (elem, Logic.Apply (Logic.Symbol.Model ty, [ term ]))
+        | _, _, Types.Named { path; arguments = [ Types.Type elem ] } when Well_known.is List path
+          ->
+            storage_model elem
+        | _, _, Types.Named { path; arguments = [] } when Well_known.is String path ->
+            storage_model (Types.make_builtin UInt8)
+        | _ -> None
+      in
+      match sequence_parts with
+      | None -> []
+      | Some (elem, model) ->
+          let elem = Types.erase_views elem in
+          let elem_sort = Encoding.sort_of elem in
+          let method_sym method_ =
+            Logic.Symbol.Function
+              { callee = Well_known.make_method_path method_; type_arguments = [ Types.Type elem ] }
+          in
+          Logic.equal
+            (Logic.Apply (method_sym Sequence_length, [ model ]))
+            (Logic.int (List.length items))
+          :: List.concat
+               (List.mapi
+                  (fun index item ->
+                    state_value declarations
+                      (Logic.Apply (method_sym Index_at, [ model; Logic.int index ]))
+                      elem_sort item)
+                  items))
   | Type_sort ty, Constructed { variant; fields } -> (
       match
         List.find_map
@@ -197,13 +246,14 @@ let rec state_value (declarations : Logic.declaration list) (term : Logic.term) 
                              state_value declarations
                                (Logic.Apply (selector, [ term ]))
                                field_sort field_value
-                         | None -> raise_bug "an evaluation gave no value for the field %s" field)
-                     | _ -> raise_bug "a datatype's selector is not a field")
+                         | None ->
+                             Env.raise_bug "an evaluation gave no value for the field %s" field)
+                     | _ -> Env.raise_bug "a datatype's selector is not a field")
                    selectors
-          | None -> raise_bug "an evaluation gave a variant that `%s` does not have" (Types.show ty)
-          ))
+          | None ->
+              Env.raise_bug "an evaluation gave a variant that `%s` does not have" (Types.show ty)))
   | (Int | Bool | Float _ | Type_sort _ | Function_sort _), _ ->
-      raise_bug "an evaluation gave a value of another sort"
+      Env.raise_bug "an evaluation gave a value of another sort"
 
 let pose_obligation runs site (obligation : Obligation.t) =
   List.fold_left

@@ -1,21 +1,22 @@
-val remove_temporaries : 'a Locals.t -> 'a Locals.t
+val lower_assign :
+  lower_statements:(Vc.builder -> Places.context -> Store.t -> Mir.statement list -> Places.outcome) ->
+  Vc.builder ->
+  Places.context ->
+  Store.t ->
+  target:Mir.place ->
+  body_index:int ->
+  captures:Mir.capture list ->
+  is_argument:bool ->
+  origin:Core.origin ->
+  Places.outcome
 
-val run_lambda_body :
-  ?enter:(State.frame -> State.frame) ->
-  State.frame ->
-  lambdas:Mir.body array ->
-  Mir.body ->
-  type_:Types.ty ->
-  (State.frame * Logic.term) option
-
-val run_code : State.frame -> Mir.t -> type_:Types.ty -> State.frame * Logic.term
-
-val translate_lambda :
-  State.frame ->
-  site:Invocation.site ->
-  State.lambda_code ->
-  stated:Callbacks.parameter_contract ->
-  State.frame * Logic.term
-
-val make_passed_values :
-  State.frame -> at:Core.origin -> Callee.t -> State.call_argument list -> State.passed list
+val verify_callback_arguments :
+  lower_statements:(Vc.builder -> Places.context -> Store.t -> Mir.statement list -> Places.outcome) ->
+  Vc.builder ->
+  Places.context ->
+  Store.t ->
+  Callee.t ->
+  Store.passed_arg list ->
+  arg_origins:Core.origin option list ->
+  call_origin:Core.origin ->
+  unit

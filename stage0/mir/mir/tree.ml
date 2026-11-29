@@ -215,10 +215,15 @@ and statement_kind =
       elements : elements option;
       bindings : block;
       body : block;
+      exits : (local * early_exit list) option;
     }
-  | Fork of { fork : Core.id; concurrent : bool; branches : block list }
+  | Fork of {
+      fork : Core.id;
+      concurrent : bool;
+      branches : block list;
+      exits : (local * early_exit list) option;
+    }
   | Provide of { target : place; provided : provided list; can_use_tasks : bool; body : block }
-  | Resume of { winner : local; exits : early_exit list }
   | Yield of { mode : Language.Mode.t; part : yielded }
   | Jump of jump
 

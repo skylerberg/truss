@@ -69,7 +69,7 @@ val compound_target : t -> Tree.place option
 val run_in_loop : t -> (unit -> unit) -> unit
 val run_in_task : t -> Tree.task -> (unit -> 'a) -> 'a
 val start_group : t -> Core.id -> Core.origin -> unit
-val resume_group : t -> Core.id -> Core.origin -> unit
+val take_group_exits : t -> Core.id -> (Tree.local * Tree.early_exit list) option
 val return_ : t -> Tree.operand option -> Core.origin -> unit
 val break_ : t -> Core.origin -> unit
 val continue_ : t -> Core.origin -> unit

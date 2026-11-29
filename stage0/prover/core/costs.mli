@@ -1,5 +1,5 @@
 val zero : Logic.term
-val credit_symbol : Logic.symbol
+val whole_values : string
 
 type target = Through of Logic.term | Capability of Path.t | Capability_method of Path.t * string
 type resource = Metric of Language.Metric.t | Calls of target
@@ -40,6 +40,14 @@ val list_upper_bounds :
 val mentions_potential : Logic.term -> bool
 val list_potentials : Logic.term -> Logic.term list
 val take_potential_as_zero : Logic.term -> Logic.term
+val credit_symbol : Logic.symbol
+val make_potential_credit : Logic.term -> Logic.term
+val list_reached_types : Env.t -> ?entered:Path.t list -> Types.ty -> string list
+
+val count_declared_potential :
+  blocked_holders:string list -> of_:Types.ty -> Logic.term -> Logic.term
+
+val count_whole_potential : blocked_holders:string list -> Logic.term -> Logic.term
 
 val join_spent :
   (counter * Logic.term) list ->

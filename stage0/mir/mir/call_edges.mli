@@ -56,6 +56,7 @@ type dependency = {
 }
 
 val list_dependencies : lookups -> Types.substitution -> Tree.t -> dependency list
+val list_formula_dependencies : lookups -> Types.substitution -> Tree.formula -> dependency list
 val list_contract_dependencies : lookups -> Path.t -> dependency list
 val list_inherited_contract_dependencies : lookups -> Path.t -> dependency list
 val list_invariant_dependencies : lookups -> Path.t -> dependency list

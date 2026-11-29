@@ -1,53 +1,61 @@
-val has_potential : State.environment -> Query.t -> ?seen:Types.ty list -> Types.ty -> bool
-val compute_potential : State.frame -> ?seen:Types.ty list -> Types.ty -> Logic.term -> Logic.term
-
-val compute_arguments_potential_change :
-  before:State.frame ->
-  after:State.frame ->
-  State.passed list ->
-  changed:(int * Logic.term) list ->
-  Logic.term
-
-val compute_call_potential_change :
-  before:State.frame ->
-  after:State.frame ->
-  State.passed list ->
-  changed:(int * Logic.term) list ->
-  result_type:Types.ty ->
-  result:Logic.term ->
-  Logic.term
-
-val compute_elements_potential :
-  State.environment -> Query.t -> Types.ty -> Logic.term -> Logic.term
-
-val assume_element_potential_change :
-  State.frame ->
-  Types.ty ->
-  before:Logic.term ->
-  after:Logic.term ->
-  replaced:Logic.term ->
-  written:Logic.term ->
-  unit
-
 type buffer = {
   kind : Language.Builtin_type.t;
   element : Types.ty;
   model_of : Logic.term -> Logic.term;
 }
 
-val find_buffer : State.environment -> Query.t -> Types.ty -> buffer option
+val find_buffer : Env.t -> Symbols.t -> Types.ty -> buffer option
 val find_declared_element : Types.ty -> erased:Types.ty -> Types.ty
-val spend_declared_potential : State.frame -> Types.ty -> Logic.term -> State.frame
+val has_declared_potential : Env.t -> Types.ty -> bool
+val has_potential : Env.t -> Symbols.t -> ?seen:Types.ty list -> Types.ty -> bool
+val may_hold_potential : Env.t -> Symbols.t -> Types.ty -> bool
 
-val spend_enclosing_change :
-  before:State.frame ->
-  after:State.frame ->
-  (Logic.term * Mir.place) list ->
-  place_type:(State.frame -> Mir.place -> Types.ty) ->
-  read:(State.frame -> Mir.place -> Logic.term) ->
-  State.frame
+val compute_declared_potential :
+  Env.t ->
+  eval_formula:Validity_theory.formula_evaluator ->
+  Types.ty ->
+  Logic.term ->
+  Logic.term * Logic.term list
 
-val spend_forgotten :
-  (Locals.local * Types.ty) list -> before:State.frame -> after:State.frame -> State.frame
+val compute_potential :
+  Env.t -> Symbols.t -> ?seen:Types.ty list -> Types.ty -> Logic.term -> Logic.term
 
-val spend_provided : State.frame -> Logic.term Lazy.t -> State.frame
+val compute_elements_potential : Env.t -> Symbols.t -> Types.ty -> Logic.term -> Logic.term
+
+val compute_arguments_potential_change :
+  Env.t ->
+  Symbols.t ->
+  (int * Language.Mode.t * Types.ty * Logic.term) list ->
+  changed:(int * Logic.term) list ->
+  Logic.term
+
+val compute_call_potential_change :
+  Env.t ->
+  Symbols.t ->
+  (int * Language.Mode.t * Types.ty * Logic.term) list ->
+  changed:(int * Logic.term) list ->
+  result_type:Types.ty ->
+  result:Logic.term ->
+  Logic.term
+
+val assume_element_potential_change :
+  Env.t ->
+  Symbols.t ->
+  Types.ty ->
+  before:Logic.term ->
+  after:Logic.term ->
+  replaced:Logic.term ->
+  written:Logic.term ->
+  Vc.block
+
+val axioms_for_potential_measure : Env.t -> Symbols.t -> Types.ty -> Logic.term list
+
+val axioms_for_potential :
+  Env.t ->
+  Symbols.t ->
+  eval_formula:Validity_theory.formula_evaluator ->
+  Types.ty ->
+  Logic.term ->
+  Logic.term list
+
+val keeps_potential : Intrinsic.operation -> bool

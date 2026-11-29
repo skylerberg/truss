@@ -1,4 +1,6 @@
 let zero = Logic.Integer Z.zero
+let credit_symbol = Symbols.make_variable "cost.credit"
+let whole_values = "*"
 
 type target = Through of Logic.term | Capability of Path.t | Capability_method of Path.t * string
 type resource = Metric of Language.Metric.t | Calls of target
@@ -97,17 +99,23 @@ let rec since ~start total =
       Logic.ite condition (since ~start left) (since ~start right)
   | _ -> Logic.normalize_linear (Logic.subtract total start)
 
-let credit_symbol = Logic.Symbol.Variable { label = "cost.credit"; numbers = [] }
-
 type polarity = Grows | Shrinks | Both
 
 let flip = function Grows -> Shrinks | Shrinks -> Grows | Both -> Both
 
-let rewrite_choices_as_most =
-  Logic.map_bottom_up (function
-    | Logic.Operation (Ite, [ _; left; right ]) ->
-        Logic.Apply (Logic.Symbol.Cost_most, [ left; right ])
-    | other -> other)
+let rec rewrite_choices_as_most = function
+  | Logic.Operation (Ite, [ _; left; right ]) ->
+      Logic.Apply
+        (Logic.Symbol.Cost_most, [ rewrite_choices_as_most left; rewrite_choices_as_most right ])
+  | Logic.Operation (((Add | Subtract | Negate | Multiply) as op), arguments) ->
+      Logic.Operation (op, List.map rewrite_choices_as_most arguments)
+  | Logic.Apply
+      ( ((Logic.Symbol.Cost_most | Logic.Symbol.Integer_log | Logic.Symbol.Integer_power) as symbol),
+        arguments ) ->
+      Logic.Apply (symbol, List.map rewrite_choices_as_most arguments)
+  | Logic.Apply (symbol, arguments) when symbol = credit_symbol ->
+      Logic.Apply (symbol, List.map rewrite_choices_as_most arguments)
+  | other -> other
 
 let rewrite_most_as_choices =
   Logic.map_bottom_up (function
@@ -180,14 +188,20 @@ let is_type_end = function
   | _ -> false
 
 let find_part_bound ~varies ~facts part polarity =
+  let intrinsic_bounds =
+    match (polarity, part) with
+    | Shrinks, Logic.Apply ((Logic.Symbol.Potential _ | Logic.Symbol.Slack _), _) -> [ zero ]
+    | _ -> []
+  in
   let candidates =
-    List.filter_map
-      (fun (smaller, larger) ->
-        match polarity with
-        | Grows when smaller = part && larger <> part -> Some larger
-        | Shrinks when larger = part && smaller <> part -> Some smaller
-        | _ -> None)
-      (List.concat_map list_comparisons facts)
+    intrinsic_bounds
+    @ List.filter_map
+        (fun (smaller, larger) ->
+          match polarity with
+          | Grows when smaller = part && larger <> part -> Some larger
+          | Shrinks when larger = part && smaller <> part -> Some smaller
+          | _ -> None)
+        (List.concat_map list_comparisons facts)
   in
   let rank candidate = if varies candidate then 2 else if is_type_end candidate then 1 else 0 in
   match List.stable_sort (fun left right -> compare (rank left) (rank right)) candidates with
@@ -195,7 +209,7 @@ let find_part_bound ~varies ~facts part polarity =
   | [] -> None
 
 let find_cost_bound ~varies ~facts cost =
-  let rec find_bound_within_depth depth cost =
+  let rec find_bound_at_depth depth cost =
     if not (varies cost) then Some cost
     else if depth = 0 then None
     else
@@ -214,14 +228,14 @@ let find_cost_bound ~varies ~facts cost =
           parts
       in
       match replaced with
-      | Some next when next <> cost -> find_bound_within_depth (depth - 1) next
+      | Some next when next <> cost -> find_bound_at_depth (depth - 1) next
       | _ -> None
   in
   Option.map rewrite_most_as_choices
-    (find_bound_within_depth 12 (Logic.normalize_linear (rewrite_choices_as_most cost)))
+    (find_bound_at_depth 12 (Logic.normalize_linear (rewrite_choices_as_most cost)))
 
 let list_unbounded_parts ~varies ~facts cost =
-  let rec list_within_depth depth cost =
+  let rec list_at_depth depth cost =
     List.concat_map
       (fun (part, polarity) ->
         let bound =
@@ -235,7 +249,7 @@ let list_unbounded_parts ~varies ~facts cost =
         | None -> [ part ]
         | Some bound -> (
             match
-              list_within_depth (depth - 1) (Logic.normalize_linear (rewrite_choices_as_most bound))
+              list_at_depth (depth - 1) (Logic.normalize_linear (rewrite_choices_as_most bound))
             with
             | [] -> []
             | parts -> part :: parts))
@@ -244,7 +258,7 @@ let list_unbounded_parts ~varies ~facts cost =
   List.fold_left
     (fun parts part -> if List.mem part parts then parts else parts @ [ part ])
     []
-    (list_within_depth 12 (Logic.normalize_linear (rewrite_choices_as_most cost)))
+    (list_at_depth 12 (Logic.normalize_linear (rewrite_choices_as_most cost)))
 
 let mentions_part ~part amount =
   Logic.exists_subterm
@@ -272,6 +286,34 @@ let rec list_potentials term =
 
 let rec take_potential_as_zero term =
   if is_potential term then Logic.Integer Z.zero else Logic.map_children take_potential_as_zero term
+
+let make_potential_credit change =
+  let sums, constant = Logic.linearize change in
+  let credit part = Logic.Apply (credit_symbol, [ part ]) in
+  Logic.add
+    (Logic.combine_linear (List.map (fun (part, factor) -> (credit part, factor)) sums, Z.zero))
+    (if Z.equal constant Z.zero then zero else credit (Logic.Integer constant))
+
+let rec list_reached_types (env : Env.t) ?(entered = []) (ty : Types.ty) =
+  match Types.erase_views ty with
+  | Named { path; arguments } when not (List.exists (Path.equal path) entered) ->
+      Path.show path
+      :: List.concat_map
+           (list_reached_types env ~entered:(path :: entered))
+           (Mir.Call_edges.list_instance_field_types env.lookups.interface ty
+           @ List.filter_map (function Types.Type argument -> Some argument | _ -> None) arguments)
+  | _ -> []
+
+let count_held_potential ~blocked_holders ~holder change =
+  if List.mem holder blocked_holders then Logic.at_least_zero change else change
+
+let count_declared_potential ~blocked_holders ~(of_ : Types.ty) change =
+  match Types.erase_views of_ with
+  | Named { path; _ } -> count_held_potential ~blocked_holders ~holder:(Path.show path) change
+  | _ -> count_held_potential ~blocked_holders ~holder:whole_values change
+
+let count_whole_potential ~blocked_holders change =
+  count_held_potential ~blocked_holders ~holder:whole_values change
 
 let find_shared_potential_summands
     (values : (Logic.term * (Logic.term * Logic.term) list * Logic.term) list) =

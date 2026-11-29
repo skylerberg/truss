@@ -6,7 +6,7 @@ let rec holds_break (block : Tree.block) =
       match statement.kind with
       | Jump Break -> true
       | While _ | For _ -> false
-      | Basic _ | Choose _ | Assert_by_bit_vector _ | Fork _ | Provide _ | Resume _ | Yield _
+      | Basic _ | Choose _ | Assert_by_bit_vector _ | Fork _ | Provide _ | Yield _
       | Jump (Return _ | Continue | Cancel _ | Unreachable | Written_unreachable | Todo) ->
           List.exists holds_break (Walk.list_nested_blocks statement))
     block.statements
@@ -1333,8 +1333,8 @@ and lower_statement builder (node : Core.statement) =
               branches
           in
           Emitter.start_group builder node.id origin;
-          Emitter.emit builder (Fork { fork = node.id; concurrent; branches }) origin;
-          Emitter.resume_group builder node.id origin;
+          let exits = Emitter.take_group_exits builder node.id in
+          Emitter.emit builder (Fork { fork = node.id; concurrent; branches; exits }) origin;
           if List.exists (fun (branch : Tree.block) -> branch.value = None) branches then
             Emitter.jump builder Unreachable origin
       | Proof proof ->
@@ -1420,8 +1420,10 @@ and lower_for_loop ?cursor_type ?(elements = ref None) ?matched builder ~origin
   in
   let (loop : Tree.loop) = loop () in
   Emitter.start_group builder loop.node origin;
-  Emitter.emit builder (For { loop; iteration; part; elements = !elements; bindings; body }) origin;
-  Emitter.resume_group builder loop.node origin
+  let exits = Emitter.take_group_exits builder loop.node in
+  Emitter.emit builder
+    (For { loop; iteration; part; elements = !elements; bindings; body; exits })
+    origin
 
 and lower_range_loop ?matched builder ~origin ~pattern ~start:low ~stop:high ~inclusive ~loop ~each
     =

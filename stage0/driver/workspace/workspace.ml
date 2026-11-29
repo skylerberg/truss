@@ -44,7 +44,7 @@ let make_package_database_key ~hash ~visible =
   Cbor.encode
     (Cbor.Array
        [
-         Cbor.Text Compiler_version.digest;
+         Cbor.Text Compiler_version.package_digest;
          Cbor.Text hash;
          Cbor.Array
            (List.map

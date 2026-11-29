@@ -85,7 +85,7 @@ and collect_tree_effects : Mir.statement_kind -> Mir.local list * Mir.local list
       let read, given = list_written target in
       (list_choice_locals choice @ read, given, [])
   | Assert_by_bit_vector { condition; _ } -> (list_operand_locals condition, [], [])
-  | While _ | For _ | Fork _ | Provide _ | Resume _ | Yield _ | Jump _ ->
+  | While _ | For _ | Fork _ | Provide _ | Yield _ | Jump _ ->
       failwith "a statement that holds blocks or jumps, where a formula holds none"
 
 and collect_effects : Mir.basic -> Mir.local list * Mir.local list * Mir.local list = function

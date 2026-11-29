@@ -16,6 +16,7 @@ type changed = { origin : Core.origin; place : Tree.place; is_elements : bool }
 val classify_changed_part : changed -> string list * bool
 
 val list_changed_places :
+  ?include_borrows:bool ->
   list_modified:(Tree.callee -> int -> Types.modified list option) ->
   Tree.block list ->
   changed list

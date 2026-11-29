@@ -123,7 +123,7 @@ let expand_body (body : Tree.body) : Graph.body =
             | None -> ());
             close (expand_block targets (failing, []) failed) (Goto after) origin;
             emit_rest after
-        | For { loop; iteration; part; elements; bindings; body } ->
+        | For { loop; iteration; part; elements; bindings; body; exits } ->
             let index, emitted =
               match elements with
               | Some elements -> expand_block targets current elements.count.statements
@@ -184,8 +184,8 @@ let expand_body (body : Tree.body) : Graph.body =
                    loop;
                  })
               origin;
-            emit_rest after
-        | Fork { fork; concurrent; branches } ->
+            emit_rest (expand_exits targets after exits origin)
+        | Fork { fork; concurrent; branches; exits } ->
             let join = take_fresh_number () in
             let entries = List.map (fun _ -> take_fresh_number ()) branches in
             let branches =
@@ -219,7 +219,7 @@ let expand_body (body : Tree.body) : Graph.body =
                 branches
             in
             close current (Fork { fork; concurrent; branches; join = Some join }) origin;
-            emit_rest join
+            emit_rest (expand_exits targets join exits origin)
         | Provide { target; provided; can_use_tasks; body } -> (
             let index, emitted = current in
             let started =
@@ -238,20 +238,6 @@ let expand_body (body : Tree.body) : Graph.body =
             | None, None -> None
             | Some _, None | None, Some _ ->
                 raise_bug "a `provide` block whose value and whose end disagree")
-        | Resume { winner; exits } ->
-            let next = take_fresh_number () in
-            let exits =
-              List.map
-                (fun (exit : Tree.early_exit) ->
-                  let entry = take_fresh_number () in
-                  (match emit targets (entry, []) exit.resumed.statements with
-                  | Some ended -> close ended (Goto next) origin
-                  | None -> ());
-                  { Graph.resume = entry; returned = exit.returned })
-                exits
-            in
-            close current (Resume { winner; exits; next }) origin;
-            emit_rest next
         | Yield { mode; part } ->
             let resume = take_fresh_number () in
             close current (Yield { mode; part; resume }) origin;
@@ -295,6 +281,23 @@ let expand_body (body : Tree.body) : Graph.body =
         | Basic basic ->
             let index, emitted = current in
             emit targets (index, { kind = Basic basic; origin } :: emitted) rest)
+  and expand_exits targets current exits origin =
+    match exits with
+    | None -> current
+    | Some (winner, exits) ->
+        let next = take_fresh_number () in
+        let exits =
+          List.map
+            (fun (exit : Tree.early_exit) ->
+              let entry = take_fresh_number () in
+              (match emit targets (entry, []) exit.resumed.statements with
+              | Some ended -> close ended (Goto next) origin
+              | None -> ());
+              { Graph.resume = entry; returned = exit.returned })
+            exits
+        in
+        close (current, []) (Resume { winner; exits; next }) origin;
+        next
   and expand_block targets current (statements : Tree.statement list) =
     match emit targets current statements with
     | Some current -> current

@@ -1,0 +1,11 @@
+fn f(x: Int64, y: Int64, z: Int64) -> Int64
+  requires x > 0 && y > 0 && z > 0
+  requires x * x * x + y * y * y == z * z * z
+  cost time O(1)
+{
+  var total: Int64 = 0
+  for _ in 0..x {
+    total = total.saturating_add(1)
+  }
+  total
+}

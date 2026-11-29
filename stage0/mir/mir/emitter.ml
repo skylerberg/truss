@@ -454,7 +454,7 @@ let start_group builder key origin =
         origin
   | _ -> ()
 
-let resume_group builder key origin =
+let take_group_exits builder key =
   match Hashtbl.find_opt builder.groups key with
   | Some { winner; exits = _ :: _ as exits } ->
       let exits =
@@ -462,8 +462,8 @@ let resume_group builder key origin =
           (fun (returned, build_resumed) -> { Tree.resumed = build_resumed (); returned })
           exits
       in
-      emit builder (Resume { winner; exits }) origin
-  | _ -> ()
+      Some (winner, exits)
+  | _ -> None
 
 let reaches builder = builder.reaches
 let mark_unreachable builder = builder.reaches <- false

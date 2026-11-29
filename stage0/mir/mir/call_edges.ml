@@ -353,7 +353,7 @@ let list_statement_edges interface instance (statement : Tree.statement) =
       | Ghost_assert _ | Proof _ | Evaluated_assert _ )
   | For _
   | Jump (Return _ | Break | Continue | Cancel _ | Unreachable | Written_unreachable | Todo)
-  | Choose _ | Assert_by_bit_vector _ | While _ | Fork _ | Resume _ | Yield _ ->
+  | Choose _ | Assert_by_bit_vector _ | While _ | Fork _ | Yield _ ->
       []
 
 type dependency_kind = Read | Direct_call | Passed of higher_order_argument
@@ -420,12 +420,21 @@ let list_laws_of_generics (interface : Interface.Lookups.t) instance path
         signature.generics
   | None -> []
 
-let list_laws_assumed_at (interface : Interface.Lookups.t) instance (statement : Tree.statement) =
+let list_laws_assumed_at (lookups : lookups) instance (statement : Tree.statement) =
+  let interface = lookups.interface in
   (match Walk.find_callee statement with
-    | Some { target = Trait_method { trait; self_type; name; instantiation; _ }; _ } ->
+    | Some { target = Trait_method { trait; self_type; name; instantiation; _ } as target; _ } ->
+        let is_inherited =
+          match (resolve_callee interface instance target).target with
+          | Some resolved -> (
+              match lookups.mir.find_form_origin resolved with
+              | Some (Inherited _, _) -> true
+              | Some (Written _, _) | None -> false)
+          | None -> false
+        in
         list_laws_of_bound interface
           ~self_type:(substitute_type interface instance self_type)
-          ~is_assumed_by_the_callee:false
+          ~is_assumed_by_the_callee:is_inherited
           (substitute_trait interface instance trait)
         @ list_laws_of_generics interface instance
             (Path.Method { owner = trait.trait; name })
@@ -485,7 +494,7 @@ let collect (lookups : lookups) instance visit_roots =
       (fun (assumed : assumed_laws) ->
         let origin = match through with Some (origin, _) -> origin | None -> statement.origin in
         laws := { assumed with origin = Some origin } :: !laws)
-      (list_laws_assumed_at lookups.interface instance statement)
+      (list_laws_assumed_at lookups instance statement)
   in
   visit_roots
     ~code:(visit_code ~through:None ~instance)
@@ -929,12 +938,18 @@ let list_assumed_paths (lookups : lookups) path =
         Some head
     | _ -> None
   in
+  let of_law_proof_body =
+    match Interface.Definition.find_interface lookups.interface path with
+    | Some (Interface.Environment.Law_proof_interface _) -> list_path_edges lookups path
+    | _ -> []
+  in
   List.sort_uniq Path.compare
     (list_paths (list_contract_dependencies lookups path)
     @ list_paths (list_law_dependencies lookups path)
     @ list_paths (list_inherited_contract_dependencies lookups path)
     @ list_paths (list_invariant_dependencies lookups path)
     @ list_paths (list_potential_dependencies lookups path)
+    @ of_law_proof_body
     @ List.filter_map is_type_of_package (list_type_uses lookups path)
     @ List.concat_map
         (fun (instance : instance_use) -> instance.dependencies)

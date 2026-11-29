@@ -131,7 +131,7 @@ let list_written_places (statement : Tree.statement) : Tree.place list =
   | Basic
       ( Live _ | Dead _ | Assert _ | Echo _ | Loan_start _ | Loan_end _ | Ghost_assert _ | Proof _
       | Evaluated_assert _ )
-  | For _ | Assert_by_bit_vector _ | While _ | Fork _ | Resume _ | Yield _ | Jump _ ->
+  | For _ | Assert_by_bit_vector _ | While _ | Fork _ | Yield _ | Jump _ ->
       []
 
 let rec list_written_locals (block : Tree.block) =
@@ -750,18 +750,27 @@ and walk_choice walk state (choice : Tree.choice) =
   let ends =
     match choice with
     | Cases cases ->
-        List.map
-          (fun (case : Tree.case) ->
-            let tested, _ = walk_block walk state case.tests in
-            let guarded =
-              match (tested, case.guard) with
-              | Some tested, Some guard -> fst (walk_block walk tested guard)
-              | _ -> tested
-            in
-            match guarded with
-            | Some guarded -> walk_block walk guarded case.value
-            | None -> (None, []))
-          cases
+        let _, ends =
+          List.fold_left
+            (fun (incoming, ends) (case : Tree.case) ->
+              match incoming with
+              | None -> (None, ends)
+              | Some current -> (
+                  let tested, _ = walk_block walk current case.tests in
+                  match (tested, case.guard) with
+                  | Some tested, Some guard ->
+                      let guarded, _ = walk_block walk tested guard in
+                      let arm_end =
+                        match guarded with
+                        | Some guarded -> walk_block walk guarded case.value
+                        | None -> (None, [])
+                      in
+                      (join (Some tested) guarded, arm_end :: ends)
+                  | Some tested, None -> (Some tested, walk_block walk tested case.value :: ends)
+                  | None, _ -> (None, ends)))
+            (Some state, []) cases
+        in
+        List.rev ends
     | Conditional { condition; then_; else_ } -> (
         match fst (walk_block walk state condition) with
         | Some tested -> [ walk_block walk tested then_; walk_block walk tested else_ ]
@@ -868,7 +877,7 @@ and walk_statement walk state (statement : Tree.statement) =
   | Basic (Call { call; _ } | Lend { call; _ }) ->
       record_call walk ~origin call.callee (relate_arguments call) (Some call);
       Some (forget_written state)
-  | For { iteration; bindings; body; elements; _ } ->
+  | For { iteration; bindings; body; elements; exits; _ } ->
       (match iteration with
       | Pull { cursor; next; _ } -> record_call walk ~origin next [ relate_place state cursor ] None
       | Range _ -> ());
@@ -885,6 +894,12 @@ and walk_statement walk state (statement : Tree.statement) =
       (match fst (walk_block walk looping bindings) with
       | Some bound -> ignore (walk_block walk bound body)
       | None -> ());
+      Option.iter
+        (fun (_, exits) ->
+          List.iter
+            (fun (exit : Tree.early_exit) -> ignore (walk_block walk looping exit.resumed))
+            exits)
+        exits;
       Some looping
   | While { condition; body; failed; _ } ->
       let looping =
@@ -906,16 +921,20 @@ and walk_statement walk state (statement : Tree.statement) =
             | Local local, [] -> assign joined local value
             | _ -> forget_written joined)
       | None -> None)
-  | Fork { branches; _ } ->
-      List.fold_left
-        (fun joined branch -> join joined (fst (walk_block walk state branch)))
-        None branches
+  | Fork { branches; exits; _ } -> (
+      let joined =
+        List.fold_left
+          (fun joined branch -> join joined (fst (walk_block walk state branch)))
+          None branches
+      in
+      match exits with
+      | None -> joined
+      | Some (_, exits) ->
+          List.fold_left
+            (fun joined (exit : Tree.early_exit) ->
+              join joined (fst (walk_block walk state exit.resumed)))
+            joined exits)
   | Provide { body; _ } -> Option.map forget_written (fst (walk_block walk state body))
-  | Resume { exits; _ } ->
-      List.fold_left
-        (fun joined (exit : Tree.early_exit) ->
-          join joined (fst (walk_block walk state exit.resumed)))
-        None exits
   | Assert_by_bit_vector { code; _ } -> fst (walk_block walk state code)
   | Basic (Proof code | Evaluated_assert code) ->
       walk_nested_code walk state code;
@@ -986,8 +1005,15 @@ let rec iter_called_statements visit (code : Tree.t) =
     code
 
 let states_decreases (lookups : Call_edges.lookups) path =
-  match Parts.read_contract lookups.mir path with
-  | Some { form; _ } -> form.decreases <> []
+  let has_own target =
+    match Parts.read_contract lookups.mir target with
+    | Some { form; _ } -> form.decreases <> []
+    | None -> false
+  in
+  has_own path
+  ||
+  match Interface.Impls.find_implemented_method lookups.interface path with
+  | Some { declaration; _ } -> has_own declaration
   | None -> false
 
 let list_sites (lookups : Call_edges.lookups) ~instance (code : Tree.t) =
