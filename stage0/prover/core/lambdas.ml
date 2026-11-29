@@ -360,6 +360,7 @@ let read_lambda ?(capture_free = false) (frame : State.frame) ~(site : Invocatio
         (fun (_, required) -> Facts.assume inside required)
         (Callbacks.read_requires stated arguments);
       let counters, inside = Counters.enter_lambda inside function_type written.code in
+      let inside = Potentials.block_holders_in_body inside written.code in
       let mut_parameters =
         List.filter_map Fun.id
           (List.mapi

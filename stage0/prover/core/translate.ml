@@ -1,6 +1,5 @@
 let make_environment ?node ?(condition = []) ?(keeps = State.Every_capability) ?ruled_out
-    ?blocked_holders ?proven_laws (lookups : Lookups.t) ~home ~current ~terminates ~measures
-    ~inherits_precondition =
+    ?proven_laws (lookups : Lookups.t) ~home ~current ~terminates ~measures ~inherits_precondition =
   let node = Option.value node ~default:current in
   let inductive_heads = Cycles.list_inductive_heads lookups node in
   {
@@ -18,7 +17,6 @@ let make_environment ?node ?(condition = []) ?(keeps = State.Every_capability) ?
     terminates;
     measures;
     termination = lazy (lookups.find_termination node);
-    blocked_holders = Option.value blocked_holders ~default:[];
     proven_laws;
     inductive_heads;
     policy = { keeps; ruled_out };
@@ -50,11 +48,10 @@ let note_entry (frame : State.frame) term ~name =
   | Logic.Symbol symbol -> { frame with entry = (symbol, name) :: frame.entry }
   | _ -> frame
 
-let start_proof ?blocked_holders ?proven_laws (lookups : Lookups.t) (source : State.source) ~current
-    =
+let start_proof ?proven_laws (lookups : Lookups.t) (source : State.source) ~current =
   Facts.make_empty_frame
-    (make_environment lookups ?blocked_holders ?proven_laws ~home:source.key ~current
-       ~terminates:false ~measures:[] ~inherits_precondition:false)
+    (make_environment lookups ?proven_laws ~home:source.key ~current ~terminates:false ~measures:[]
+       ~inherits_precondition:false)
     (Query.create ()) source
 
 let is_capability_implementation (lookups : Lookups.t) (path : Path.t) =
@@ -74,11 +71,6 @@ let read_requires (frame : State.frame) (requirement : Mir.formula) =
       requirement
   in
   ({ after with reading = frame.reading }, term)
-
-let rec run_blocking ?blocked_holders translate =
-  try translate ?blocked_holders ()
-  with Counters.Blocks_credited_potential blocked_holders ->
-    run_blocking ~blocked_holders translate
 
 let bind_parameters (empty : State.frame) (parameters : Mir.parameter list) ~is_update_step =
   let bound =
@@ -240,8 +232,8 @@ type run = {
   declared_uses : Types.capability_set;
 }
 
-let make_run ~substitution ~condition ?ruled_out ?blocked_holders (lookups : Lookups.t)
-    (source : State.source) ~path (contract : Mir.contract) =
+let make_run ~substitution ~condition ?ruled_out (lookups : Lookups.t) (source : State.source) ~path
+    (contract : Mir.contract) =
   let signature =
     Option.map
       (Types.map_signature (Types.substitute_erased substitution))
@@ -298,7 +290,7 @@ let make_run ~substitution ~condition ?ruled_out ?blocked_holders (lookups : Loo
       contract.decreases
   in
   let environment =
-    make_environment lookups ~condition ~keeps ?ruled_out ?blocked_holders ~home ~current:path
+    make_environment lookups ~condition ~keeps ?ruled_out ~home ~current:path
       ~node:
         (Mir.Call_edges.resolve_node
            { interface = lookups.interface; mir = lookups.mir }
@@ -394,17 +386,15 @@ let bind_entry (run : run) (query : Query.t) (source : State.source) ~path ~subs
   in
   (start, output)
 
-let enter_function ~substitution ~condition ?ruled_out ?blocked_holders (lookups : Lookups.t)
-    (source : State.source) ~path (query : Query.t) =
+let enter_function ~substitution ~condition ?ruled_out (lookups : Lookups.t) (source : State.source)
+    ~path (query : Query.t) =
   let contract =
     match Mir.read_contract lookups.mir path with
     | Some { form; _ } -> form
     | None -> Facts.raise_bug "`%s` has no MIR of its contract" (Resolve.Names.show_key source.key)
   in
   let parameters = contract.parameters in
-  let run =
-    make_run ~substitution ~condition ?ruled_out ?blocked_holders lookups source ~path contract
-  in
+  let run = make_run ~substitution ~condition ?ruled_out lookups source ~path contract in
   let environment = run.environment in
   let own, inherited, added, clause_sets =
     resolve_clause_sets environment query source ~path contract
@@ -576,11 +566,8 @@ let check_return entered ({ frame; returned; return_origin } : State.function_ex
 
 let translate_run ~substitution ~condition ?ruled_out (lookups : Lookups.t) (source : State.source)
     ~path =
-  run_blocking @@ fun ?blocked_holders () ->
   let query = Query.create () in
-  let entered =
-    enter_function ~substitution ~condition ?ruled_out ?blocked_holders lookups source ~path query
-  in
+  let entered = enter_function ~substitution ~condition ?ruled_out lookups source ~path query in
   let exits = Reader.read_body entered.start ~lambdas:entered.code.lambdas entered.code.body in
   Termination.reject_unreached_calls_without_decrease entered.start;
   List.iter (check_lent_part entered) (List.rev exits.lends);

@@ -214,6 +214,15 @@ let resolve (frame : State.frame) written ~lends ~uses =
     uses;
   }
 
+let has_method_cost (environment : State.environment) (definition : definition) =
+  match definition.trait_method with
+  | Some { evidence = Bound; _ } -> true
+  | Some { evidence = Impl _ | Derived_for_view _; _ } -> (
+      match Contracts.read_signature environment definition.path with
+      | Some (signature : Types.signature) -> Types.terminates signature.uses
+      | None -> true)
+  | None -> false
+
 let may_abort (environment : State.environment) (definition : definition) =
   environment.lookups.may_abort definition.path
   || Option.is_some definition.trait_method

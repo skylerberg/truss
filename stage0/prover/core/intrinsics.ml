@@ -502,6 +502,36 @@ let find_sequence_element (frame : State.frame) (sequence : Types.ty) =
   | text when Types.is_well_known String text -> Types.make_builtin UInt8
   | _ -> Facts.raise_bug "an element of `%s`, which is no sequence" (Types.show sequence)
 
+let rec compute_place_type (frame : State.frame) (locals : Mir.local_info array) (place : Mir.place)
+    =
+  match place.Mir.projections with
+  | [] -> (
+      match place.Mir.root with
+      | Local local -> Encoding.substitute_type frame locals.(local).type_
+      | Constant { path; substitution } ->
+          Encoding.substitute_type frame
+            (Types.substitute substitution
+               (Interface.Definition.read_constant_type frame.environment.lookups.interface path))
+      | Literal { type_; _ } -> Encoding.substitute_type frame type_)
+  | _ -> (
+      let base =
+        { place with Mir.projections = List.rev (List.tl (List.rev place.Mir.projections)) }
+      in
+      let base_type = compute_place_type frame locals base in
+      let find_field_type variant field =
+        match Encoding.find_field_type frame.environment base_type variant field with
+        | Some field_type -> Encoding.substitute_type frame field_type
+        | None -> Facts.raise_unsupported Whole_definition (Field field)
+      in
+      match List.nth place.Mir.projections (List.length place.Mir.projections - 1) with
+      | Field field -> find_field_type None field
+      | Variant_field { variant; field } -> find_field_type (Some variant) field
+      | Element _ -> find_sequence_element frame base_type
+      | Range _ ->
+          if Types.is_well_known String base_type then base_type
+          else
+            Types.make_named (Well_known.make_path List) [ find_sequence_element frame base_type ])
+
 let find_sequence_model (frame : State.frame) (sequence : Types.ty) term =
   match sequence with
   | Types.Named { path; _ } when Well_known.find_builtin_type path = Some Array ->

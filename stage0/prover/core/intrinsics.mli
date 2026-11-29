@@ -2,6 +2,7 @@ val keeps_potential : Intrinsic.operation -> bool
 val make_buffer_slack : Types.ty -> Logic.term -> Logic.term
 val replace_elements : State.frame -> Types.ty -> Logic.term -> Logic.term
 val find_sequence_element : State.frame -> Types.ty -> Types.ty
+val compute_place_type : State.frame -> Mir.local_info array -> Mir.place -> Types.ty
 
 val read_sequence_element :
   State.frame ->

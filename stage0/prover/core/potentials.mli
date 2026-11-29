@@ -1,4 +1,8 @@
 val has_potential : State.environment -> Query.t -> ?seen:Types.ty list -> Types.ty -> bool
+val is_plain : State.environment -> Types.ty -> bool
+val may_hold_potential : State.environment -> Query.t -> Types.ty -> bool
+val find_copy_literal : State.environment -> Mir.operand -> Types.ty -> Language.Literal.t option
+val block_holders_in_body : State.frame -> Mir.body -> State.frame
 val compute_potential : State.frame -> ?seen:Types.ty list -> Types.ty -> Logic.term -> Logic.term
 
 val compute_arguments_potential_change :

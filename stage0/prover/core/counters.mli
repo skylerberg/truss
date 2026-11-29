@@ -1,5 +1,3 @@
-exception Blocks_credited_potential of string list
-
 type lambda_bound
 
 val count_recursive_costs_assumed : Query.t -> int
@@ -15,16 +13,13 @@ val read_condition : State.frame -> Costs.counter -> Types.condition
 val spend : State.frame -> (Costs.counter -> Logic.term) -> State.frame
 val declare_unknown_amount : State.frame -> Costs.counter -> Logic.term
 val make_potential_credit : Query.t -> Logic.term -> Logic.term
-
-val count_declared_potential :
-  State.environment -> Query.t -> of_:Types.ty -> Logic.term -> Logic.term
-
-val count_whole_potential : State.environment -> Query.t -> Logic.term -> Logic.term
+val count_declared_potential : State.frame -> of_:Types.ty -> Logic.term -> Logic.term
+val count_whole_potential : State.frame -> Logic.term -> Logic.term
+val block_holders : State.frame -> Types.ty list -> State.frame
 
 val spend_operation :
   State.frame ->
   potential_change:(unit -> Logic.term) option ->
-  held:(unit -> Types.ty list) ->
   ?note:(Costs.counter -> Logic.term -> unit) ->
   (Costs.counter -> Costs.charge) ->
   State.frame

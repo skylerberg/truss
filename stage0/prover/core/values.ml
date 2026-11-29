@@ -14,8 +14,9 @@ let run_ghost_code (frame : State.frame) (code : Mir.t) =
     ~finally:(fun () -> state.unfinished <- unfinished)
     (fun () ->
       ignore
-        (Lambdas.run_lambda_body { frame with is_ghost = true } ~lambdas:code.lambdas code.body
-           ~type_:Types.unit);
+        (Lambdas.run_lambda_body
+           { (Counters.stop_counting frame) with is_ghost = true }
+           ~lambdas:code.lambdas code.body ~type_:Types.unit);
       Logic.disjunction state.unfinished)
 
 let assume_extensional (frame : State.frame) (ty : Types.ty) left right =

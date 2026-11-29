@@ -12,12 +12,6 @@ type state = { mutable call_amounts : call_amount list }
 let state = Private_state.make_key (fun () -> { call_amounts = [] })
 let list_call_amounts query = List.rev (Query.read_state query state).call_amounts
 
-let is_plain (environment : State.environment) ty =
-  Interface.Impls.is_plain environment.lookups.interface ~list_bounds:environment.bounds ty
-
-let may_hold_potential (environment : State.environment) (query : Query.t) ty =
-  try Potentials.has_potential environment query ty with Facts.Unsupported _ -> true
-
 let declare_bounded_amount (frame : State.frame) bound =
   let amount = Facts.declare_fresh frame "spent" Logic.Int in
   Facts.assume frame Logic.(less_equal (int 0) amount &&& less_equal amount bound);
@@ -181,10 +175,7 @@ let compute_callee_amount ?(method_cost : (Language.Metric.t -> Logic.term) opti
           | Calls (Capability _), Calls (Capability_method _) -> false
           | _ -> true
         in
-        let counts_potential =
-          cost.amortized
-          || (counts_provider_potential && match cost.bound with Order_of _ -> true | _ -> false)
-        in
+        let counts_potential = Costs.counts_clause_potential ~counts_provider_potential cost in
         {
           Costs.amount =
             compute_promised_amount after counter cost.bound
@@ -470,12 +461,12 @@ let find_body_cost (frame : State.frame) (metric : Language.Metric.t) path ~subs
 
 let find_method_cost_bound (frame : State.frame) (metric : Language.Metric.t) (method_ : Path.t)
     ~trait_arguments self_type =
-  let holds ty = may_hold_potential frame.environment frame.query ty in
+  let holds ty = Potentials.may_hold_potential frame.environment frame.query ty in
   let includes_created_potential = metric = Time in
   match method_ with
   | Method { owner = trait; name; receiver } -> (
       if Well_known.is Copyable trait then
-        if is_plain frame.environment self_type && not (holds self_type) then
+        if Potentials.is_plain frame.environment self_type && not (holds self_type) then
           Some (Costs.least_amount (Metric metric))
         else None
       else
@@ -567,47 +558,13 @@ let compute_method_cost (frame : State.frame) (metric : Language.Metric.t) (call
   | Definition _ | Function_value | Intrinsic _ ->
       Facts.raise_unsupported Whole_definition (Metric_of_non_trait_method metric)
 
-let has_method_cost (environment : State.environment) (definition : Callee.definition) =
-  match definition.trait_method with
-  | Some { evidence = Bound; _ } -> true
-  | Some { evidence = Impl _ | Derived_for_view _; _ } -> (
-      match Contracts.read_signature environment definition.path with
-      | Some (signature : Types.signature) -> Types.terminates signature.uses
-      | None -> true)
-  | None -> false
-
-let list_held_types (environment : State.environment) (query : Query.t) (values : State.passed list)
-    ~result_type =
-  List.filter
-    (may_hold_potential environment query)
-    (result_type
-    :: List.filter_map
-         (fun (passed : State.passed) ->
-           match passed.mode with
-           | Language.Mode.Mut | Own -> Some passed.declared_type
-           | Read -> None)
-         values)
-
-let spend_operation ?before ~(after : State.frame) ?(values = []) ?(result_type = Types.unit) ?note
-    ~potential_change charge_of =
-  let before = Option.value before ~default:after in
-  Counters.spend_operation after ~potential_change
-    ~held:(fun () -> list_held_types before.environment before.query values ~result_type)
-    ?note charge_of
-
-let spend_copy ?literal (frame : State.frame) ~(declared : Types.ty) term =
+let spend_copy ?(literal : Language.Literal.t option) (frame : State.frame) ~(declared : Types.ty)
+    term =
   let ty = Types.erase_views declared in
-  let literal =
-    match (literal, ty) with
-    | Some (Language.Literal.Elements _), Types.Named { arguments = [ Types.Type element ]; _ }
-      when not (is_plain frame.environment element) ->
-        None
-    | literal, _ -> literal
-  in
   if
     frame.costs.spent = []
-    || is_plain frame.environment ty
-       && not (may_hold_potential frame.environment frame.query declared)
+    || Potentials.is_plain frame.environment ty
+       && not (Potentials.may_hold_potential frame.environment frame.query declared)
   then frame
   else
     let declare_copy_cost_of metric copied =
@@ -621,7 +578,7 @@ let spend_copy ?literal (frame : State.frame) ~(declared : Types.ty) term =
         (fun ({ element; model_of; _ } : Potentials.buffer) ->
           let per_element =
             if
-              is_plain frame.environment
+              Potentials.is_plain frame.environment
                 (Potentials.find_declared_element (Types.strip_view declared) ~erased:element)
             then Costs.least_amount (Metric metric)
             else declare_copy_cost_of metric element
@@ -629,7 +586,7 @@ let spend_copy ?literal (frame : State.frame) ~(declared : Types.ty) term =
           Logic.multiply (Models.make_sequence_length element (model_of term)) per_element)
         (Potentials.find_buffer frame.environment frame.query ty)
     in
-    spend_operation ~after:frame ~result_type:declared
+    Counters.spend_operation frame
       ~potential_change:(Some (fun () -> Potentials.compute_potential frame declared term))
       (fun (counter : Costs.counter) ->
         let make_plain amount = { Costs.amount; counted = No_potential } in
@@ -691,7 +648,7 @@ let spend_contract_call ~(before : State.frame) ~(after : State.frame) (site : I
   let declared_clauses = Contracts.list_clause_sets contract in
   let method_cost =
     lazy
-      (if has_method_cost before.environment definition then
+      (if Callee.has_method_cost before.environment definition then
          Some (fun metric -> compute_method_cost before metric callee)
        else None)
   in
@@ -721,8 +678,8 @@ let spend_contract_call ~(before : State.frame) ~(after : State.frame) (site : I
           :: state.call_amounts
     | Metric _ | Calls _ -> ()
   in
-  spend_operation ~before ~after ~values ~result_type ~note:note_amount
-    ~potential_change:(Some compute_potential_change) (fun counter ->
+  Counters.spend_operation after ~note:note_amount ~potential_change:(Some compute_potential_change)
+    (fun counter ->
       compute_callee_amount ?method_cost:(Lazy.force method_cost)
         ?capability_method:definition.capability_method ~is_recursive ~clauses:declared_clauses
         ~bind_frame ~counts_provider_potential before.query after ~uses:callee.uses ~values counter)
@@ -733,11 +690,11 @@ let spend_call_without_a_contract (frame : State.frame) (callee : Callee.t) valu
     | Definition { capability_method; _ } -> capability_method
     | Function_value | Intrinsic _ -> None
   in
-  spend_operation ~after:frame ~values ~potential_change:None
+  Counters.spend_operation frame ~potential_change:None
     (compute_callee_amount ?capability_method frame.query frame ~uses:callee.uses ~values)
 
 let spend_derived_equality (frame : State.frame) (callee : Callee.t) values ~result_type ~result =
-  spend_operation ~after:frame ~values ~result_type
+  Counters.spend_operation frame
     ~potential_change:
       (Some
          (fun () ->
@@ -749,7 +706,7 @@ let spend_derived_equality (frame : State.frame) (callee : Callee.t) values ~res
 
 let spend_indirect_call ~before ~(after : State.frame) ~location function_type called values
     ~changed ~result_type ~result =
-  spend_operation ~before ~after ~values ~result_type
+  Counters.spend_operation after
     ~potential_change:
       (Some
          (fun () ->
@@ -758,7 +715,7 @@ let spend_indirect_call ~before ~(after : State.frame) ~location function_type c
     (compute_function_value_amount after ~location function_type called ~values)
 
 let spend_intrinsic (frame : State.frame) operation values ~changed ~result_type ~result =
-  spend_operation ~after:frame ~values ~result_type
+  Counters.spend_operation frame
     ~potential_change:
       (Some
          (fun () ->

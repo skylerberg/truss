@@ -50,6 +50,22 @@ let is_same_resource (cost : Mir.cost) ~locals (counter : counter) =
       | _ -> false)
   | _ -> false
 
+let counts_clause_potential ~counts_provider_potential (cost : Mir.cost) =
+  cost.amortized
+  || (counts_provider_potential && match cost.bound with Order_of _ -> true | _ -> false)
+
+let find_first_metric_cost ~amortized_first (clause_costs : Mir.cost list list) metric =
+  List.find_map
+    (fun costs ->
+      match List.filter (fun (cost : Mir.cost) -> cost.resource = Core.Metric metric) costs with
+      | [] -> None
+      | matching ->
+          let amortized, plain =
+            List.partition (fun (cost : Mir.cost) -> cost.amortized) matching
+          in
+          List.nth_opt (if amortized_first then amortized @ plain else plain @ amortized) 0)
+    clause_costs
+
 let make_conditional_amount condition amount =
   match condition with
   | Logic.Boolean true -> amount

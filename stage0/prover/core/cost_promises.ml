@@ -47,9 +47,12 @@ let list_promises (environment : State.environment) (query : Query.t) (source : 
     costs
 
 let enter_definition (frame : State.frame) promises ~body =
-  Counters.enter_body frame
-    (List.map (fun promise -> (promise.counter, promise.clause.holds_when)) promises)
-    ~body
+  let frame =
+    Counters.enter_body frame
+      (List.map (fun promise -> (promise.counter, promise.clause.holds_when)) promises)
+      ~body
+  in
+  Option.fold ~none:frame ~some:(Potentials.block_holders_in_body frame) body
 
 let check_promise_amounts (start : State.frame) promises ~output =
   List.iter

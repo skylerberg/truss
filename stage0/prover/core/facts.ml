@@ -95,7 +95,7 @@ let remove_panic (uses : Types.capability_set) =
     uses
 
 let quote (source : State.source) origin : Catalog.Prover.quoted = { key = source.key; origin }
-let empty_costs : State.cost_state = { spent = []; conditional_counters = [] }
+let empty_costs : State.cost_state = { spent = []; conditional_counters = []; blocked_holders = [] }
 
 let empty_capabilities : State.capability_state =
   { available = Types.no_capabilities; declared_uses = None; provided = [] }

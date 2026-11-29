@@ -49,35 +49,8 @@ let read_iteration run ~loop read =
 let resolve_callee (frame : State.frame) (callee : Mir.callee) ~lends =
   Callee.resolve frame callee.target ~lends ~uses:callee.uses
 
-let rec compute_place_type (frame : State.frame) run (place : Mir.place) =
-  match place.Mir.projections with
-  | [] -> (
-      match place.Mir.root with
-      | Local local -> Encoding.substitute_type frame run.infos.(local).type_
-      | Constant { path; substitution } ->
-          Encoding.substitute_type frame
-            (Types.substitute substitution
-               (Interface.Definition.read_constant_type frame.environment.lookups.interface path))
-      | Literal { type_; _ } -> Encoding.substitute_type frame type_)
-  | _ -> (
-      let base =
-        { place with Mir.projections = List.rev (List.tl (List.rev place.Mir.projections)) }
-      in
-      let base_type = compute_place_type frame run base in
-      let find_field_type variant field =
-        match Encoding.find_field_type frame.environment base_type variant field with
-        | Some field_type -> Encoding.substitute_type frame field_type
-        | None -> Facts.raise_unsupported Whole_definition (Field field)
-      in
-      match List.nth place.Mir.projections (List.length place.Mir.projections - 1) with
-      | Field field -> find_field_type None field
-      | Variant_field { variant; field } -> find_field_type (Some variant) field
-      | Element _ -> Intrinsics.find_sequence_element frame base_type
-      | Range _ ->
-          if Types.is_well_known String base_type then base_type
-          else
-            Types.make_named (Well_known.make_path List)
-              [ Intrinsics.find_sequence_element frame base_type ])
+let compute_place_type (frame : State.frame) run (place : Mir.place) =
+  Intrinsics.compute_place_type frame run.infos place
 
 let rec resolve_aliases (frame : State.frame) run (place : Mir.place) :
     (Logic.term * Mir.place) list =
@@ -571,9 +544,7 @@ let rec read_rvalue (frame : State.frame) run (value : Mir.rvalue) ~(site : Invo
       in
       let term = translate_operand copied_operand in
       let literal =
-        match copied_operand with
-        | Borrow { place = { root = Literal { value; _ }; projections = [] }; _ } -> Some value
-        | _ -> None
+        Potentials.find_copy_literal frame.environment copied_operand (Types.erase_views declared)
       in
       (Amounts.spend_copy ?literal frame ~declared term, term)
   | Convert { conversion = Widen; value; converts_function_expression } ->

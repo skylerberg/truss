@@ -171,12 +171,11 @@ develop as well as make it easier to bootstrap the compiler in parts.
   largest unit of a function that takes credit for releasing it, so a
   function whose callee's amortized bound covers a change in that type's
   potential cannot also take that credit at one unit each.
-  `Counters.spend_operation` blocks the types that such a callee reaches,
-  and `Counters.count_held_potential` counts a decrease in a blocked class
-  as zero. A callee that blocks a class which the body already took credit
-  for raises `Counters.Blocks_credited_potential`, and
-  `Translate.run_blocking` translates the definition again with the class
-  blocked from the start, so no term in a query depends on a later call.
+  `Potentials.block_holders_in_body` pre-scans a function or lambda body
+  before symbolic execution, records the types reachable from every
+  operation whose amortized charge covers a potential change in
+  `frame.costs.blocked_holders`, and `Counters.count_held_potential`
+  counts a decrease in a blocked holder as zero.
 
   | Rate | Account of a callee with an amortized bound | Rejects |
   |---|---|---|

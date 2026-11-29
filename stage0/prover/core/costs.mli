@@ -15,6 +15,10 @@ val make_operand_counter : Language.Metric.t -> counter
 val classify_counting : Mir.cost -> counting
 val find_resource : Mir.cost -> locals:Logic.term Locals.t -> resource option
 val is_same_resource : Mir.cost -> locals:Logic.term Locals.t -> counter -> bool
+val counts_clause_potential : counts_provider_potential:bool -> Mir.cost -> bool
+
+val find_first_metric_cost :
+  amortized_first:bool -> Mir.cost list list -> Language.Metric.t -> Mir.cost option
 
 val list_stated_bounds :
   Types.cost list -> Language.Metric.t -> amortized:bool -> Types.cost_bound list

@@ -49,7 +49,6 @@ type environment = {
   terminates : bool;
   measures : Mir.formula list;
   termination : Mir.Size_change.verdict Lazy.t;
-  blocked_holders : string list;
   proven_laws : (Types.trait_reference * Types.ty) option;
   inductive_heads : Path.t list;
   policy : obligation_policy;
@@ -61,6 +60,7 @@ type environment = {
 and cost_state = {
   spent : (Costs.counter * Logic.term) list;
   conditional_counters : Costs.counter list;
+  blocked_holders : string list;
 }
 
 and capability_state = {

@@ -4895,4 +4895,9 @@ let () =
       expect_codes Fixtures.Prover.bit_vector_assertion_under_conditional_capability
         [ "prover.assertion" ]);
   Harness.test "a failing bit-vector assertion in a parallel branch is reported once" (fun () ->
-      expect_codes Fixtures.Prover.bit_vector_assertion_in_parallel_branch [ "prover.assertion" ])
+      expect_codes Fixtures.Prover.bit_vector_assertion_in_parallel_branch [ "prover.assertion" ]);
+  Harness.test
+    "an amortized callee blocks potential credit across earlier branches and inside amortized \
+     lambdas" (fun () ->
+      expect_codes Fixtures.Prover.amortized_potential_blocked_across_branches_and_lambdas
+        [ "prover.cost"; "prover.cost" ])

@@ -1,5 +1,3 @@
-exception Blocks_credited_potential of string list
-
 type lambda_bound = {
   bound : Logic.term;
   mutable obligations : Obligations.deferred list;
@@ -17,8 +15,6 @@ type state = {
   mutable recursive_costs_assumed : int;
   mutable unbounded_method_costs : (Logic.symbol * (Path.t * Types.ty)) list;
   lambdas : lambda_record Tables.Term_table.t;
-  mutable credited_holders : string list;
-  mutable newly_blocked_holders : string list;
 }
 
 let state =
@@ -27,8 +23,6 @@ let state =
         recursive_costs_assumed = 0;
         unbounded_method_costs = [];
         lambdas = Tables.Term_table.create 8;
-        credited_holders = [];
-        newly_blocked_holders = [];
       })
 
 let read_state query = Query.read_state query state
@@ -136,6 +130,7 @@ let count (frame : State.frame) (sources : (Costs.counter * Types.condition) lis
         spent = List.map (fun counter -> (counter, Costs.zero)) counters;
         conditional_counters =
           List.filter (fun counter -> not (List.mem (counter, []) sources)) counters;
+        blocked_holders = [];
       };
   }
 
@@ -178,26 +173,16 @@ let make_potential_credit (query : Query.t) change =
 
 let whole_values = "*"
 
-let list_blocked_holders (environment : State.environment) (query : Query.t) =
-  (read_state query).newly_blocked_holders @ environment.blocked_holders
+let count_held_potential (frame : State.frame) ~holder change =
+  if List.mem holder frame.costs.blocked_holders then Logic.at_least_zero change else change
 
-let count_held_potential (environment : State.environment) (query : Query.t) ~holder change =
-  if List.mem holder (list_blocked_holders environment query) then Logic.at_least_zero change
-  else begin
-    let state = read_state query in
-    if change <> Costs.zero && not (List.mem holder state.credited_holders) then
-      state.credited_holders <- holder :: state.credited_holders;
-    change
-  end
-
-let count_declared_potential (environment : State.environment) (query : Query.t) ~(of_ : Types.ty)
-    change =
+let count_declared_potential (frame : State.frame) ~(of_ : Types.ty) change =
   match Types.erase_views of_ with
-  | Named { path; _ } -> count_held_potential environment query ~holder:(Path.show path) change
-  | _ -> count_held_potential environment query ~holder:whole_values change
+  | Named { path; _ } -> count_held_potential frame ~holder:(Path.show path) change
+  | _ -> count_held_potential frame ~holder:whole_values change
 
-let count_whole_potential (environment : State.environment) (query : Query.t) change =
-  count_held_potential environment query ~holder:whole_values change
+let count_whole_potential (frame : State.frame) change =
+  count_held_potential frame ~holder:whole_values change
 
 let rec list_reached_types (environment : State.environment) ?(entered = []) (ty : Types.ty) =
   match Types.erase_views ty with
@@ -209,25 +194,17 @@ let rec list_reached_types (environment : State.environment) ?(entered = []) (ty
            @ List.filter_map (function Types.Type argument -> Some argument | _ -> None) arguments)
   | _ -> []
 
-let block_saved_potential (environment : State.environment) (query : Query.t) (held : Types.ty list)
-    =
-  let state = read_state query in
-  let blocked = list_blocked_holders environment query in
-  match
-    List.filter
-      (fun holder -> not (List.mem holder blocked))
-      (List.sort_uniq String.compare
-         (match List.concat_map (list_reached_types environment) held with
-         | [] -> []
-         | reached -> whole_values :: reached))
-  with
-  | [] -> ()
-  | reached ->
-      if List.exists (fun holder -> List.mem holder state.credited_holders) reached then
-        raise (Blocks_credited_potential (reached @ blocked));
-      state.newly_blocked_holders <- reached @ state.newly_blocked_holders
+let block_holders (frame : State.frame) (held : Types.ty list) =
+  let blocked_holders =
+    match held with
+    | [] -> []
+    | _ ->
+        List.sort_uniq String.compare
+          (whole_values :: List.concat_map (list_reached_types frame.environment) held)
+  in
+  { frame with costs = { frame.costs with blocked_holders } }
 
-let spend_operation (frame : State.frame) ~potential_change ~held ?(note = fun _ _ -> ())
+let spend_operation (frame : State.frame) ~potential_change ?(note = fun _ _ -> ())
     (charge_of : Costs.counter -> Costs.charge) =
   let change = Option.map Lazy.from_fun potential_change in
   spend frame (fun counter ->
@@ -239,14 +216,10 @@ let spend_operation (frame : State.frame) ~potential_change ~held ?(note = fun _
       in
       let amount =
         match (counted, counter.amortized) with
-        | No_potential, false -> amount
-        | (Potential_change | Potential_growth), true ->
-            block_saved_potential frame.environment frame.query (held ());
-            amount
+        | No_potential, false | (Potential_change | Potential_growth), true -> amount
         | No_potential, true -> (
             match find_change () with
-            | Some change ->
-                Logic.add amount (count_whole_potential frame.environment frame.query change)
+            | Some change -> Logic.add amount (count_whole_potential frame change)
             | None -> declare_unknown_amount frame counter)
         | Potential_change, false -> (
             match find_change () with
