@@ -1,0 +1,3 @@
+fn zeros() -> List[UInt64] {
+  List.filled[UInt64](0, count: 3)
+}

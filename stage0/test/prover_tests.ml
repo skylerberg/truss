@@ -3115,6 +3115,20 @@ let () =
       | [] -> ()
       | codes -> Harness.fail "codes %s" (String.concat ", " codes))
 
+let expect_only_messages_saying expected (diagnostics : Diagnostic.t list) =
+  let errors =
+    List.filter (fun (diagnostic : Diagnostic.t) -> diagnostic.severity = Error) diagnostics
+  in
+  let messages = List.map (fun (diagnostic : Diagnostic.t) -> diagnostic.message) errors in
+  if List.length errors <> List.length expected then
+    Harness.fail "expected %d errors, got %d: %s" (List.length expected) (List.length errors)
+      (String.concat "; " messages);
+  List.iter
+    (fun says ->
+      if not (List.exists (String.includes ~affix:says) messages) then
+        Harness.fail "no message says %S: %s" says (String.concat "; " messages))
+    expected
+
 let expect_a_message_saying ~says diagnostics =
   let messages = List.map (fun (diagnostic : Diagnostic.t) -> diagnostic.message) diagnostics in
   if not (List.exists (String.includes ~affix:says) messages) then
@@ -3133,19 +3147,44 @@ let () =
       expect_a_message_saying
         ~says:"the contract of `rendered_length`, since the call may not return"
         (list_diagnostics Fixtures.Prover.specification_naming_a_generic_function_whose_bound_aborts));
-  Harness.test "a loop that calls a function with no cost clause names the function" (fun () ->
-      expect_a_message_saying
-        ~says:
-          "This loop calls `is_even`, which states no `cost time`, so the prover cannot bound the \
-           cost of an iteration. Give `is_even` a `cost time` clause, such as `cost time O(1)`."
+  Harness.test "a call in a loop of a function with no cost clause is an error at the call"
+    (fun () ->
+      expect_only_messages_saying
+        [
+          "`is_even` states no `cost time`, so this call has no bound, and the `cost time` clause \
+           that bounds this code cannot hold. Give `is_even` a `cost time` clause, such as `cost \
+           time O(1)`.";
+        ]
         (list_diagnostics Fixtures.Prover.loop_calling_a_helper_without_a_cost_clause));
-  Harness.test "a loop that calls functions with no cost clauses names each of them" (fun () ->
+  Harness.test "each function with no cost clause that a loop calls is an error at its call"
+    (fun () ->
+      expect_only_messages_saying
+        [ "`is_even` states no `cost time`"; "`is_negative` states no `cost time`" ]
+        (list_diagnostics Fixtures.Prover.loop_calling_helpers_without_cost_clauses));
+  Harness.test "a call outside a loop of a function with no cost clause is an error at the call"
+    (fun () ->
+      expect_only_messages_saying
+        [ "`is_opening` states no `cost time`, so this call has no bound" ]
+        (list_diagnostics Fixtures.Prover.call_of_a_helper_without_a_cost_clause_outside_a_loop));
+  Harness.test "a call of a function that states no cost of a bounded resource is an error"
+    (fun () ->
+      expect_only_messages_saying
+        [
+          "`is_opening` states no `cost allocations`, so this call has no bound, and the `cost \
+           allocations` clause that bounds this code cannot hold. Give `is_opening` a `cost \
+           allocations` clause.";
+        ]
+        (list_diagnostics Fixtures.Prover.call_of_a_helper_without_an_allocations_clause));
+  Harness.test
+    "a bound over a list that a loop built names the loop that leaves its length unstated"
+    (fun () ->
       expect_a_message_saying
         ~says:
-          "This loop calls `is_even` and `is_negative`, which state no `cost time`, so the prover \
-           cannot bound the cost of an iteration. Give each a `cost time` clause, such as `cost \
-           time O(1)`."
-        (list_diagnostics Fixtures.Prover.loop_calling_helpers_without_cost_clauses));
+          "No invariant of the loop that changes `copied` states its length, so the prover knows \
+           nothing of it here. Give the loop an invariant that states it."
+        (list_diagnostics Fixtures.Prover.sort_of_a_list_built_without_a_length_invariant));
+  Harness.test "a bound over a list whose loop states its length proves" (fun () ->
+      expect_proven Fixtures.Prover.sort_of_a_list_built_with_a_length_invariant);
   Harness.test "a loop's cost is counted once the function it calls states a cost" (fun () ->
       expect_proven Fixtures.Prover.loop_calling_a_helper_with_a_cost_clause);
   Harness.test
@@ -3157,8 +3196,8 @@ let () =
       in
       expect_a_message_saying
         ~says:
-          "This loop calls `is_even`, which states no `cost time`, so the prover cannot bound the \
-           cost of an iteration."
+          "`is_even` states no `cost time`, so this call has no bound, and the `cost time` clause \
+           that bounds this code cannot hold."
         diagnostics;
       if
         List.exists

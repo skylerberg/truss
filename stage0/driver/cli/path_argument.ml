@@ -1,5 +1,18 @@
 type t = { prefix : string list; last : string; member : string option }
 
+let drop_type_arguments text =
+  let step accumulated character =
+    Option.bind accumulated (fun (kept, depth) ->
+        match character with
+        | '[' -> Some (kept, depth + 1)
+        | ']' -> if depth = 0 then None else Some (kept, depth - 1)
+        | _ when depth = 0 -> Some (character :: kept, depth)
+        | _ -> Some (kept, depth))
+  in
+  match String.fold_left step (Some ([], 0)) text with
+  | Some (kept, 0) -> Some (String.of_seq (List.to_seq (List.rev kept)))
+  | Some _ | None -> None
+
 let parse text =
   let refuse () =
     Outcome.raise_cannot_run
@@ -7,7 +20,7 @@ let parse text =
       text
   in
   let is_type_name name = Char.uppercase_ascii name.[0] = name.[0] in
-  match Option.map List.rev (Path.parse_names text) with
+  match Option.map List.rev (Option.bind (drop_type_arguments text) Path.parse_names) with
   | Some (member :: last :: rest) when is_type_name last ->
       { prefix = List.rev rest; last; member = Some member }
   | Some (last :: rest) -> { prefix = List.rev rest; last; member = None }

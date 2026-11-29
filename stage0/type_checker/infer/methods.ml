@@ -3,6 +3,14 @@ let report_unmatched_receiver_mode state env arguments (member : Syntax.name) =
     (State.make_error_type state
        (No_receiver_overload { at = Written member.id; name = member.text }))
 
+let is_static_type state base =
+  match Instantiation.find_static state base with Some (Static_type _) -> true | _ -> false
+
+let written_type_argument : Syntax.bracket_item -> Core.origin option = function
+  | Item expression -> Some (Written expression.id)
+  | Item_type type_expression -> Some (Written type_expression.id)
+  | Item_constraint _ -> None
+
 let rec check_call state env ?expected (value : Syntax.expression) (callee : Syntax.expression)
     (arguments : Syntax.argument list) : Types.ty =
   match (callee.kind, State.find_head state callee) with
@@ -18,6 +26,18 @@ let rec check_call state env ?expected (value : Syntax.expression) (callee : Syn
           check_capability_call state env value capability member arguments
       | None -> check_method_call state env ?expected value base member ~type_arguments:[] arguments
       )
+  | Bracket ({ kind = Member (({ kind = Name type_name; _ } as base), member); _ }, items), _
+    when state.resolved.brackets.(callee.id) = Some Method_bracket && is_static_type state base ->
+      Calls.check_arguments_alone state env arguments
+        (State.make_error_type state
+           (Type_arguments_on_static_method
+              {
+                at = Written callee.id;
+                type_ = Written base.id;
+                type_name = type_name.text;
+                member = member.text;
+                type_arguments = List.filter_map written_type_argument items;
+              }))
   | Bracket ({ kind = Member (base, member); _ }, items), _
     when state.resolved.brackets.(callee.id) = Some Method_bracket ->
       check_method_call state env ?expected value base member ~type_arguments:items arguments

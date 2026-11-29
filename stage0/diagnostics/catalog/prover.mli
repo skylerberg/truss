@@ -6,6 +6,7 @@ type counting = Upper_bound | Exact
 type moment = On_entry | After_iteration | Where_left
 type value = Named of string | Quoted of quoted | Temporary | Self_value | Compiler_local
 type changed_part = { root : value; fields : string list }
+type unstated_length = { part : changed_part; loop : Core.origin }
 
 type invariant_moment =
   | When_lend_ends
@@ -58,12 +59,6 @@ type circular_proof =
   | Circular_laws of { trait : Types.trait_reference; type_ : Types.ty }
 
 type unbounded =
-  | Unstated_costs of {
-      metric : Language.Metric.t;
-      callees : Path.t list;
-      editable : Path.t list;
-      counts_units : bool;
-    }
   | Changing_cost of { is_amortized : bool; call : quoted; values : changed_part list }
   | Uncounted_potential of {
       metric : Language.Metric.t;
@@ -130,6 +125,12 @@ type obligation =
   | Unreachable_reached
   | May_not_return_under_no_allocation of returning
   | Cost_promise of { promise : promise; unstated : (Path.t * Types.ty) list }
+  | Unstated_callee_cost of {
+      metric : Language.Metric.t;
+      callee : Path.t;
+      is_editable : bool;
+      counts_units : bool;
+    }
   | Impl_precondition of { clause : quoted }
   | Trait_precondition of { clause : quoted }
   | Impl_capability_condition of { capability : Types.capability; clause : quoted }
@@ -211,6 +212,7 @@ type t =
       failure : failure;
       fixes : fix list;
       withheld : Path.t list;
+      unstated_lengths : unstated_length list;
       cited : quoted option;
     }
   | Unreadable of { location : location; construct : construct; foreign : Path.t option }

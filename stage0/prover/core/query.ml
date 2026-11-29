@@ -12,6 +12,7 @@ type t = {
   mutable quantifier_symbols : Logic.symbol list;
   mutable obligations : Obligation.t list;
   withheld : Path.t Tables.Symbol_table.t;
+  unstated_lengths : Catalog.Prover.unstated_length Tables.Symbol_table.t;
   mutable fresh : int;
   fresh_order : int Tables.Symbol_table.t;
   mutable holes : (Resolve.Names.key * Obligation.location) list;
@@ -33,6 +34,7 @@ let create () =
     quantifier_symbols = [];
     obligations = [];
     withheld = Tables.Symbol_table.create 4;
+    unstated_lengths = Tables.Symbol_table.create 4;
     fresh = 0;
     fresh_order = Tables.Symbol_table.create 64;
     holes = [];
@@ -237,6 +239,14 @@ let make_obligation query ~find_signature ~list_axioms ~list_constructors ~condi
              | Logic.Function (symbol, _, _) -> Tables.Symbol_table.find_opt query.withheld symbol
              | Constant _ | Definition _ | Datatype _ -> None)
            pruned.declarations);
+    unstated_lengths =
+      List.sort_uniq compare
+        (List.filter_map
+           (function
+             | Logic.Constant (symbol, _) | Logic.Function (symbol, _, _) ->
+                 Tables.Symbol_table.find_opt query.unstated_lengths symbol
+             | Definition _ | Datatype _ -> None)
+           pruned.declarations);
     refutation =
       (match goal with
       | Logic.Boolean false -> None
@@ -245,6 +255,10 @@ let make_obligation query ~find_signature ~list_axioms ~list_constructors ~condi
 
 let add_obligation query obligation = query.obligations <- obligation :: query.obligations
 let note_withheld query symbol callee = Tables.Symbol_table.replace query.withheld symbol callee
+
+let note_unstated_length query symbol unstated =
+  Tables.Symbol_table.replace query.unstated_lengths symbol unstated
+
 let list_obligations query = List.rev query.obligations
 let add_hole query hole = if not (List.mem hole query.holes) then query.holes <- hole :: query.holes
 let list_holes query = List.rev query.holes

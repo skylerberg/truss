@@ -1,0 +1,9 @@
+fn count_up(limit: UInt64) -> UInt64 {
+  var index: UInt64 = 0
+  while index < limit
+    invariant visited.length() <= limit
+  {
+    index += 1
+  }
+  index
+}

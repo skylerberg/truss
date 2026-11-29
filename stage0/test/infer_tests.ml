@@ -1516,6 +1516,11 @@ let () =
       expect_fine Fixtures.Infer.circle_as_a_function);
   Harness.test "a variant with several fields is not a function, because fields have no order"
     (fun () -> expect_one_diagnostic Fixtures.Infer.rectangle_as_a_function "types.not_a_value");
+  Harness.test "type arguments after a static method go on the type, with a fix that moves them"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.type_arguments_after_a_static_method "types.not_a_value"
+        ~says:"`filled` is called on the type `List`, so its type arguments are the type's"
+        ~fixed:("List.filled[UInt64]", "List[UInt64].filled"));
   Harness.test "a lending method is not a function value, because a function type cannot lend"
     (fun () ->
       expect_one_diagnostic Fixtures.Infer.lending_method_as_a_value "types.not_a_value"

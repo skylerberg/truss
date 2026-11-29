@@ -312,6 +312,9 @@ let () =
   Harness.test "an unknown name is an error with a fix to the closest name" (fun () ->
       expect_one_diagnostic Fixtures.Resolve.misspelled_parameter "resolve.unknown_name"
         ~fixed:("cuont", "count"));
+  Harness.test "visited outside a for loop's clauses says where it exists" (fun () ->
+      expect_one_diagnostic Fixtures.Resolve.visited_in_a_while_loop_clause "resolve.unknown_name"
+        ~says:"so it exists only in the clauses of a `for` loop");
   Harness.test "null is an error with a fix that writes None" (fun () ->
       expect_one_diagnostic Fixtures.Resolve.null_literal "resolve.null" ~fixed:("null", "None"));
   Harness.test "an unknown type is an error" (fun () ->

@@ -1265,6 +1265,12 @@ public fn load_configs(paths: List[Path]) -> Result[List[Config], ConfigError]
   constants `c` and `d`.
 - `time` counts abstract steps: each primitive operation and each call
   counts as 1.
+- A call of a named function whose declaration states no `cost` clause for a
+  resource is an error in code that a `cost` clause on that resource bounds,
+  the function's own or an enclosing loop's: the call's cost is unknown, so
+  the bound cannot hold. The error is at the call, once for each callee and
+  resource. A call through a function parameter or a bound method counts by
+  its callee cost term instead.
 - Omitted defaults count as constant reads: read-only defaults cost nothing,
   while copies for `mut`/`own` parameters or record fields count toward the
   caller's cost.

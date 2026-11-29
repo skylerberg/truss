@@ -1,0 +1,11 @@
+fn sorted_copy(numbers: List[Int64]) -> List[Int64]
+  cost amortized time O(numbers.length() * log(numbers.length()))
+{
+  var copied: List[Int64] = []
+  for index in 0..numbers.length()
+    invariant copied.length() == index
+  {
+    mut copied.push(numbers[index])
+  }
+  copied.sorted()
+}

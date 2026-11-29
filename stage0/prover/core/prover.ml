@@ -361,6 +361,7 @@ let list_states posed ~answers ~refutations =
                       failure;
                       fixes = obligation.fixes;
                       withheld = obligation.withheld;
+                      unstated_lengths = obligation.unstated_lengths;
                       cited =
                         Option.map
                           (fun ((key : Resolve.Names.key), origin) : Catalog.Prover.quoted ->

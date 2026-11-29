@@ -57,6 +57,7 @@ type t =
     }
   | Not_a_constant of { name : Core.origin; written : string }
   | Null of { name : Core.origin; written : string }
+  | Visited_outside_for_loop of { name : Core.origin }
   | Not_generic of { value : Core.origin; function_ : string }
   | Not_a_place of { written : Core.origin; inner : Core.origin }
   | Shadowed of { name : Core.origin; written : string; existing : binding }

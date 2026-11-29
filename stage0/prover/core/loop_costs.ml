@@ -158,12 +158,16 @@ let make_clause_bound (counter : Costs.counter) ~since ~amount =
   | Exactly -> Logic.equal since amount
   | At_most -> Logic.less_equal since amount
 
-let oblige_clause (frame : State.frame) cost (written : Mir.cost) ~moment ~since =
+let oblige_stated_clause (frame : State.frame) cost (written : Mir.cost) ~moment ~since =
   let amount = read_amount ~holds_when:cost.holds_when frame written in
   Obligations.oblige ~holds_when:cost.holds_when frame
     (Facts.locate frame written.origin)
     (Loop_cost_clause { clause = Facts.quote frame.source written.origin; moment })
     (make_clause_bound cost.counter ~since ~amount)
+
+let oblige_clause (frame : State.frame) cost (written : Mir.cost) ~moment ~since =
+  if not (Counters.has_unstated_call frame.query cost.counter) then
+    oblige_stated_clause frame cost written ~moment ~since
 
 let make_count_bound ~(counter : Costs.counter) ~at ~bound =
   if counter.counting = Exactly then Logic.equal at bound else Logic.less_equal at bound
@@ -253,14 +257,6 @@ let find_constant_count bounds =
       | _ -> None)
     bounds
 
-let is_written_in_home_package (environment : State.environment) callee =
-  match environment.lookups.mir.find_form_origin callee with
-  | Some (Written key, _) ->
-      Path.compare_package (Path.locate_package key.path)
-        (Path.locate_package environment.home.path)
-      = 0
-  | Some ((Derived _ | Inherited _), _) | None -> false
-
 let explain_uncounted_potential (environment : State.environment) (call : Amounts.call_amount)
     metric : Catalog.Prover.unbounded =
   Uncounted_potential
@@ -268,7 +264,7 @@ let explain_uncounted_potential (environment : State.environment) (call : Amount
       metric;
       callee = call.callee;
       call = call.call;
-      is_editable = is_written_in_home_package environment call.callee;
+      is_editable = Amounts.is_written_in_home_package environment call.callee;
     }
 
 let describe_part (part : State.changed_part) : Catalog.Prover.changed_part =
@@ -302,29 +298,13 @@ let explain_unbounded_iteration (head : State.frame) (counter : Costs.counter) ~
   let calls =
     List.filter (fun call -> list_call_parts call <> []) (Amounts.list_call_amounts head.query)
   in
-  let unstated =
-    List.fold_left
-      (fun callees (call : Amounts.call_amount) ->
-        if call.states_cost || List.exists (Path.equal call.callee) callees then callees
-        else callees @ [ call.callee ])
-      [] calls
-  in
-  match (counter.resource, unstated, calls) with
-  | Metric metric, _ :: _, _ ->
-      Unstated_costs
-        {
-          metric;
-          callees = unstated;
-          editable = List.filter (is_written_in_home_package head.environment) unstated;
-          counts_units = counter.counting = Units;
-        }
-  | Metric metric, [], call :: _
+  match (counter.resource, calls) with
+  | Metric metric, call :: _
     when counter.amortized && (not call.counts_potential)
          && List.exists Costs.mentions_potential (list_call_parts call) ->
       explain_uncounted_potential head.environment call metric
-  | Metric _, [], call :: _ ->
-      explain_changing_cost head call ~changed ~parts:(list_call_parts call)
-  | (Metric _ | Calls _), _, _ -> Unbounded_iteration
+  | Metric _, call :: _ -> explain_changing_cost head call ~changed ~parts:(list_call_parts call)
+  | (Metric _ | Calls _), [] | Calls _, _ -> Unbounded_iteration
 
 let assumes_recursive_costs (query : Query.t) loop =
   Counters.count_recursive_costs_assumed query > loop.recursive_costs_mark
@@ -441,7 +421,7 @@ let check_iterations loop_at (head : State.frame) loop ~iterations ~iteration_bo
                 (Unbounded_iteration_cost
                    (explain_unbounded_iteration head cost.counter ~changed:loop.changed ~parts))
                 (Logic.Boolean false)))
-    loop.costs
+    (List.filter (fun cost -> not (Counters.has_unstated_call head.query cost.counter)) loop.costs)
 
 let leave ~(clause_at : State.frame) (exit_ : State.frame) loop ~iterations ~most =
   let iterations = Option.value iterations ~default:Costs.zero in

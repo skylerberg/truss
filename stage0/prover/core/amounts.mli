@@ -8,6 +8,7 @@ type call_amount = {
 }
 
 val list_call_amounts : Query.t -> call_amount list
+val is_written_in_home_package : State.environment -> Path.t -> bool
 val declare_bounded_amount : State.frame -> Logic.term -> Logic.term
 val make_callback_cost : State.frame -> Language.Metric.t -> Types.ty -> Logic.term -> Logic.term
 

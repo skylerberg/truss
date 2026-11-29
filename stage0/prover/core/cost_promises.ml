@@ -69,7 +69,7 @@ let check_promise_amounts (start : State.frame) promises ~output =
             Validity.check_defined at_return ~holds_when:promise.clause.holds_when amount)
     promises
 
-let check_promise ?cited (frame : State.frame) promise ~(at : State.frame) ~location =
+let check_stated_promise ?cited (frame : State.frame) promise ~(at : State.frame) ~location =
   let spent = Counters.lookup_spent frame promise.counter in
   let amount =
     match promise.clause.bound with
@@ -104,3 +104,7 @@ let check_promise ?cited (frame : State.frame) promise ~(at : State.frame) ~loca
             else Own_promise { counting; clause });
        })
     goal
+
+let check_promise ?cited (frame : State.frame) promise ~(at : State.frame) ~location =
+  if not (Counters.has_unstated_call frame.query promise.counter) then
+    check_stated_promise ?cited frame promise ~at ~location

@@ -2787,7 +2787,9 @@ test "one function for many types" {
 `copy()`. Inside the function, a value of type `Element` can do only what
 its bounds allow. The compiler infers the type arguments at each call. Where
 it cannot, a call writes them in brackets, as in
-`List[String].with_capacity(8)`.
+`List[String].with_capacity(8)`. The type arguments of a type go on the
+type, before the method's name: `List[UInt64].filled(0, count: 3)`, not
+`List.filled[UInt64](0, count: 3)`.
 
 Generic code is *monomorphized*: it is compiled once for each set of type
 arguments, so a generic function is as fast as one written for a single
@@ -4270,7 +4272,8 @@ test "loops with invariants" {
   `ensures`.
 - In the clauses of a `for` loop, `visited` is the `Sequence` of the values
   of the iterations before: the elements of a collection, or the indexes of
-  a range.
+  a range. A `while` loop has no `visited`: it counts its iterations in a
+  variable of its own.
 
 ### Termination
 
@@ -4409,10 +4412,20 @@ test "a cost bound" {
 
 **A function that a cost-bounded function calls states a cost too.** The
 prover bounds a call only by the callee's `cost` clause, as it knows the
-callee's result only by its `ensures`. Without `cost time O(1)` on `is_gain`,
-`count_gains` proves no bound. The invariant is what keeps `count += 1` from
-overflowing: a count of the iterations so far is at most the length of
-`changes`.
+callee's result only by its `ensures`, so a call of a function that states
+no cost of a resource is an error in code that bounds that resource. Without
+`cost time O(1)` on `is_gain`:
+
+```text
+main.truss:12:8: error[prover.cost]: `is_gain` states no `cost time`, so this call has no bound, and the `cost time` clause that bounds this code cannot hold. Give `is_gain` a `cost time` clause, such as `cost time O(1)`.
+  |     if is_gain(change) {
+  |        ^^^^^^^^^^^^^^^
+
+1 error
+```
+
+The invariant is what keeps `count += 1` from overflowing: a count of the
+iterations so far is at most the length of `changes`.
 
 | Clause | Promises |
 |---|---|
@@ -4467,10 +4480,9 @@ test "a zero undoes the entry before it" {
   prover then counts the potential that `push` may spend, which is none for
   a list the function creates empty.
 
-A loop needs a `cost` clause where that count fails: where it is too large,
-or where one iteration's cost depends on a value the loop mutates. A loop
-that halves a value is the first case. It runs `O(log(value))` times, but
-its measure, `remaining`, allows `value` iterations. The loop's `cost`
+A loop needs a `cost` clause where that count is too large. A loop that
+halves a value runs `O(log(value))` times, but its measure, `remaining`,
+allows `value` iterations. The loop's `cost`
 clause states the loop's cost so far:
 
 ```truss
@@ -4508,19 +4520,46 @@ test "a value halves once for each bit" {
 - The clause's bound can name the variables in scope at the loop, a
   range's index, and `visited`. In a range loop, `visited` is a `Sequence`
   too, so the number of iterations so far is `visited.length()`.
-- **An inner loop that pops what earlier iterations pushed is the second
-  case.** One iteration's cost depends on the length of the stack, which
-  the outer loop mutates, so the prover cannot bound one iteration. The
-  loops' clauses state the totals instead. Where each outer iteration
-  pushes once onto a stack that starts empty, the pops so far number
-  `visited.length() - stack.length()`, so the outer loop states
-  `cost time O(2 * visited.length() - stack.length())`.
-  The inner loop states `cost time O(depth - stack.length())`, with
-  `let depth = stack.length()` before it.
 - **A loop's `cost` is never `amortized`.** The compiler rejects
   `cost amortized` on a loop as `parser.loop_cost_bound`. The function's
   own `cost` accounts for potential: in a function whose `cost` is
   `amortized`, a loop's clause counts each call at its amortized cost.
+
+Where one iteration's cost depends on a value the loop mutates, the prover
+cannot bound one iteration. An inner loop that pops what earlier iterations
+pushed is the common case: how much it pops depends on the stack, which the
+outer loop changes. Write one loop instead, whose measure counts the pushes
+and the pops:
+
+```truss
+fn survivors(values: List[Int64]) -> List[Int64]
+  cost amortized time O(values.length())
+{
+  var stack: List[Int64] = []
+  var index: UInt64 = 0
+  while index < values.length()
+    invariant stack.length() <= index
+    decreases 2 * (values.length() - index) + stack.length()
+  {
+    if stack.length() > 0 && stack[stack.length() - 1] < values[index] {
+      let _ = mut stack.pop()
+    } else {
+      mut stack.push(values[index])
+      index += 1
+    }
+  }
+  stack
+}
+
+test "each survivor is followed by nothing larger" {
+  assert survivors([3, 1, 4, 1, 5, 2]) == [5, 2]
+}
+```
+
+Each iteration either pushes an element and advances `index`, or pops one,
+so `2 * (values.length() - index) + stack.length()` falls on every
+iteration. The measure bounds the iterations by twice the length of
+`values`, each iteration costs `O(1)`, and the loop needs no `cost` clause.
 
 ### Theorems and proof blocks
 
@@ -4663,6 +4702,8 @@ test "a fact proven by evaluation" {
 | "may not hold" or "may overflow", and nothing about the solver | The facts in scope allow the failure: add `uses Panic unless` the condition, a `requires`, an `if`, or a checked operation. If the code reads a callee's result or a variable that a loop changes, add an `ensures` to the callee or an `invariant` to the loop |
 | "This fails every time the code reaches it" | The facts on this path refute it, so no `proof` block about the step can help: change the code, or prove that the path is not taken |
 | "The solver reached its step limit before it decided whether this holds" | Break the step into smaller ones: an `assert` in a `proof` block, or a theorem |
+| "No invariant of the loop that changes `entries` states its length" | After a loop, and in its later iterations, the prover knows of a collection the loop changes only what the loop's invariants state. Add one that states the length, such as `entries.length() == index` for a loop that pushes once in each iteration |
+| "`is_gain` states no `cost time`, so this call has no bound" | Give `is_gain` a `cost` clause for that resource |
 | An `ensures` "may not hold when the function returns here" | The path that ends at that return breaks the clause; the note points at the clause |
 | A `requires` of a callee "may not hold" | Find which fact the caller lacks; the note points at the clause |
 | A `forall` "may not hold", though a theorem proves its body for one value | Call the theorem in the quantifier's body, then state the body, as `doubles_are_even` does |
@@ -5313,6 +5354,9 @@ library's, and a prelude name alone:
 | A capability's methods | `truss show Console` |
 | A module's public definitions | `truss show standard.json` |
 | A whole definition, body and all | `truss show standard.console.strip_styles --body` |
+
+A path can carry a type's arguments in the form that `truss show` prints, as
+in `truss show List[Element: Copyable].filled`, which shows `List.filled`.
 
 The methods of the built-in integer types belong to the traits
 `FixedWidthInteger`, `SignedInteger`, and `UnsignedInteger`: `truss show

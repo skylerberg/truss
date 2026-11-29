@@ -1626,6 +1626,16 @@ let () =
       let status, output = run_truss [ "dependents"; "-C"; root; "Int64" ] in
       if status <> 2 || not (String.includes ~affix:"No definition named Int64" output) then
         fail "status %d: %s" status output);
+  test "show takes a path with its type's arguments, in the form show prints" (fun () ->
+      let root = make_package [ ("main.truss", Fixtures.Cli.doubling) ] in
+      List.iter
+        (fun name ->
+          let status, output = run_truss [ "show"; "-C"; root; name ] in
+          if
+            status <> 0
+            || not (String.includes ~affix:".filled(value: Element, count: UInt64)" output)
+          then fail "%s: status %d: %s" name status output)
+        [ "List[Element: Copyable].filled"; "List[UInt64].filled"; "List.filled" ]);
   test "a name that is not a path is refused" (fun () ->
       let root = make_package [ ("main.truss", Fixtures.Cli.doubling) ] in
       let status, output = run_truss [ "dependents"; "-C"; root; "demo:double" ] in

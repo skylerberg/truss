@@ -191,6 +191,8 @@ let report_unresolved_path_start state scope (first : Syntax.name) ~written ~may
   | No_package ->
       if state.lookups.module_exists { package = module_.package; modules = [ first.text ] } then
         add_diagnostic state (No_module { name; written; path_start = Some module_ })
+      else if may_start_with_value && first.text = "visited" then
+        add_diagnostic state (Visited_outside_for_loop { name })
       else if may_start_with_value then
         let candidates =
           List.map fst (String_map.bindings scope.values)
@@ -450,6 +452,10 @@ and resolve_local_value state scope (name : Syntax.name) =
                 set_target state name
                   (Unknown (add_diagnostic state (Null { name = Written name.id; written = text })))
               end
+              else if text = "visited" then
+                set_target state name
+                  (Unknown
+                     (add_diagnostic state (Visited_outside_for_loop { name = Written name.id })))
               else
                 report_unknown state name ~expected:Value_here
                   (List.map fst (String_map.bindings scope.values)

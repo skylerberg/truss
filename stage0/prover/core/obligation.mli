@@ -25,6 +25,7 @@ type t = {
   query : Logic.query;
   has_untriggered_written_fact : bool;
   withheld : Path.t list;
+  unstated_lengths : Catalog.Prover.unstated_length list;
   refutation : Logic.term option;
 }
 

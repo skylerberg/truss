@@ -139,6 +139,12 @@ let describe : Resolve.t -> Nodes.description = function
         (say
            (Printf.sprintf
               "`%s` in a type argument must be a value generic parameter or a constant." written))
+  | Visited_outside_for_loop { name } ->
+      make Unknown_name (Build.at name)
+        (say
+           "`visited` names the values that a `for` loop has visited, so it exists only in the \
+            clauses of a `for` loop. A `while` loop counts its iterations in a variable of its \
+            own.")
   | Null { name; written } ->
       make Null (Build.at name)
         ~fixes:[ { title = say "Write `None`."; edits = [ Build.replace name [ Text "None" ] ] } ]

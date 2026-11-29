@@ -588,6 +588,28 @@ let describe : Inference.t -> Nodes.description = function
   | Method_with_type_arguments_as_value { at = origin } ->
       make Not_a_value (Build.at origin)
         (say "A method with type arguments is called: write `(...)` after it.")
+  | Type_arguments_on_static_method { at = origin; type_; type_name; member; type_arguments } ->
+      let separated =
+        List.concat
+          (List.mapi
+             (fun index argument ->
+               (if index = 0 then [] else [ Description.Text ", " ]) @ [ Build.quote argument ])
+             type_arguments)
+      in
+      make Not_a_value (Build.at origin)
+        ~fixes:
+          [
+            fix "Move the type arguments onto the type."
+              [
+                Build.replace origin
+                  ((Build.quote type_ :: Text "[" :: separated) @ [ Text ("]." ^ member) ]);
+              ];
+          ]
+        (say
+           (Printf.sprintf
+              "`%s` is called on the type `%s`, so its type arguments are the type's: they go on \
+               the type, before `.%s`."
+              member type_name member))
   | String_indexed { at = origin } ->
       make Not_indexable (Build.at origin)
         (say "Strings cannot be indexed: say which you mean with `bytes()` or `characters()`.")

@@ -679,6 +679,29 @@ let spend_wait_for_tasks (frame : State.frame) =
       | Metric Time -> Counters.declare_unknown_amount frame counter
       | Metric (Allocations | Allocated_bytes) | Calls _ -> Costs.zero)
 
+let is_written_in_home_package (environment : State.environment) callee =
+  match environment.lookups.mir.find_form_origin callee with
+  | Some (Written key, _) ->
+      Path.compare_package (Path.locate_package key.path)
+        (Path.locate_package environment.home.path)
+      = 0
+  | Some ((Derived _ | Inherited _), _) | None -> false
+
+let report_unstated_call (frame : State.frame) (site : Invocation.site) callee metric
+    (counter : Costs.counter) =
+  if not (Counters.is_unstated_call_noted frame.query metric callee) then begin
+    Counters.note_unstated_call frame.query metric callee;
+    Obligations.oblige_isolated frame (Facts.locate frame site.origin)
+      (Unstated_callee_cost
+         {
+           metric;
+           callee;
+           is_editable = is_written_in_home_package frame.environment callee;
+           counts_units = counter.counting = Units;
+         })
+      ~read:(fun isolated -> (isolated, Logic.Boolean false))
+  end
+
 let spend_contract_call ~(before : State.frame) ~(after : State.frame) (site : Invocation.site)
     (callee : Callee.t) (definition : Callee.definition) (contract : State.contract)
     (values : State.passed list) ~changed ~result ~result_type ~final ~is_recursive ~bind_frame =
@@ -712,12 +735,16 @@ let spend_contract_call ~(before : State.frame) ~(after : State.frame) (site : I
   let note_amount (counter : Costs.counter) amount =
     match counter.resource with
     | Metric metric when Facts.is_home before ->
+        let states_cost =
+          Option.is_some (Lazy.force method_cost) || list_metric_costs metric <> []
+        in
+        if not states_cost then report_unstated_call before site definition.path metric counter;
         let state = Query.read_state before.query state in
         state.call_amounts <-
           {
             call = Facts.quote before.source site.origin;
             callee = definition.path;
-            states_cost = Option.is_some (Lazy.force method_cost) || list_metric_costs metric <> [];
+            states_cost;
             counts_potential =
               counts_provider_potential
               || (metric = Time && Option.is_some (Lazy.force method_cost))

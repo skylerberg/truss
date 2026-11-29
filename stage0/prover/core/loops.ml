@@ -140,15 +140,39 @@ let check_loop_clauses (frame : State.frame) clauses ~moment =
     clauses
 
 let assume_invariants (frame : State.frame) clauses =
-  List.iter
+  List.map
     (fun (invariant : Mir.formula) ->
       let _, term =
         Validity.read_specification { frame with makes_obligations = false } invariant
       in
-      Facts.assume frame term)
+      Facts.assume frame term;
+      term)
     (Validity.list_invariants clauses)
 
-let start_loop ?holds (frame : State.frame) ~entry clauses ~changed ~bind_parts ~prepare_head =
+let has_length : Types.ty -> bool = function
+  | Named { path; _ } ->
+      List.exists
+        (fun known -> Path.equal path (Well_known.make_path known))
+        [ Well_known.List; String; Map; Set ]
+  | _ -> false
+
+let note_unstated_lengths (head : State.frame) ~at changed ~invariants =
+  let mentioned = List.concat_map Logic.list_free_constants invariants in
+  List.iter
+    (fun (part : State.changed_part) ->
+      match Encoding.find_changed_part head part with
+      | Some (type_, value) when has_length type_ ->
+          let symbols = Logic.list_free_constants value in
+          if not (List.exists (fun symbol -> List.mem symbol mentioned) symbols) then
+            List.iter
+              (fun symbol ->
+                Query.note_unstated_length head.query symbol
+                  { part = { root = part.root_description; fields = part.fields }; loop = at })
+              symbols
+      | Some _ | None -> ())
+    changed
+
+let start_loop ?holds (frame : State.frame) ~at ~entry clauses ~changed ~bind_parts ~prepare_head =
   check_loop_clauses entry clauses ~moment:On_entry;
   let holds = Option.value holds ~default:changed in
   let costs = Loop_costs.enter frame ~entry clauses ~holds ~changed in
@@ -157,7 +181,8 @@ let start_loop ?holds (frame : State.frame) ~entry clauses ~changed ~bind_parts 
   assume_preserved_validity havocked preserved;
   let head, iterations, head_state = prepare_head (bind_parts havocked) costs in
   let head = Loop_costs.enter_head head costs ~iterations in
-  assume_invariants head clauses;
+  let invariants = assume_invariants head clauses in
+  if Facts.is_home head then note_unstated_lengths head ~at changed ~invariants;
   ({ costs; preserved }, head, iterations, head_state)
 
 let finish_loop ?(with_through = Fun.id) ?(check_end = ignore) ?(finish_normal = Option.some)
@@ -360,8 +385,9 @@ let prove_cursor_loop ~(for_loop : for_loop) (frame : State.frame)
     { frame with State.visited = Some (Intrinsics.make_empty_sequence frame element_type) }
   in
   let start, head, iterations, (before, count) =
-    start_loop ~holds frame ~entry clauses ~changed:(for_loop.compute_changed_in frame)
-      ~bind_parts:for_loop.bind_parts ~prepare_head:(fun head _ ->
+    start_loop ~holds frame ~at:for_loop.for_at ~entry clauses
+      ~changed:(for_loop.compute_changed_in frame) ~bind_parts:for_loop.bind_parts
+      ~prepare_head:(fun head _ ->
         let before = declare_visited head element_type in
         let count = Models.make_sequence_length element_type before in
         (match (entry_measure, find_measured head) with
@@ -449,7 +475,7 @@ let prove_range_loop (frame : State.frame) (for_loop : for_loop) ~low ~high ~inc
       low
   in
   let start, head, iterations, (before, step_count, index) =
-    start_loop frame ~entry clauses ~changed:(for_loop.compute_changed_in frame)
+    start_loop frame ~at:for_loop.for_at ~entry clauses ~changed:(for_loop.compute_changed_in frame)
       ~bind_parts:for_loop.bind_parts ~prepare_head:(fun head _ ->
         let step_count = Facts.declare_fresh head "iterations" Logic.Int in
         Facts.assume head
@@ -520,8 +546,9 @@ let run_for_loop (frame : State.frame) (for_loop : for_loop) =
 let run_while_loop (frame : State.frame) (loop : while_loop) =
   let clauses = loop.while_clauses in
   let start, head, iterations, () =
-    start_loop frame ~entry:frame clauses ~changed:loop.changed ~bind_parts:loop.bind_parts
-      ~prepare_head:(fun head costs -> (head, Loop_costs.declare_iterations head costs, ()))
+    start_loop frame ~at:loop.while_at ~entry:frame clauses ~changed:loop.changed
+      ~bind_parts:loop.bind_parts ~prepare_head:(fun head costs ->
+        (head, Loop_costs.declare_iterations head costs, ()))
   in
   let tested = loop.test head in
   let entered =

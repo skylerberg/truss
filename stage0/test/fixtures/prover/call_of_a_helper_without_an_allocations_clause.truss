@@ -1,0 +1,11 @@
+fn is_opening(character: Character) -> Bool
+  cost time O(1)
+{
+  character == Character"("
+}
+
+fn both_open(first: Character, second: Character) -> Bool
+  cost allocations == 0
+{
+  is_opening(first) && is_opening(second)
+}

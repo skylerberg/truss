@@ -182,6 +182,13 @@ type t =
   | Quantifier_over_type_in_code of { at : Core.origin; quantifier : Language.Quantifier.t }
   | Static_method_as_value of { at : Core.origin; name : string }
   | Method_with_type_arguments_as_value of { at : Core.origin }
+  | Type_arguments_on_static_method of {
+      at : Core.origin;
+      type_ : Core.origin;
+      type_name : string;
+      member : string;
+      type_arguments : Core.origin list;
+    }
   | String_indexed of { at : Core.origin }
   | Not_sliceable of { at : Core.origin; base : shown }
   | Not_indexable of { at : Core.origin; base : shown }

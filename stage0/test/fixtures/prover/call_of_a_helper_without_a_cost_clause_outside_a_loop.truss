@@ -1,0 +1,12 @@
+fn is_opening(character: Character) -> Bool {
+  character == Character"("
+}
+
+fn both_open(first: Character, second: Character) -> Bool
+  cost time O(1)
+{
+  if !is_opening(first) {
+    return false
+  }
+  is_opening(second)
+}

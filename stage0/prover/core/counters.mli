@@ -6,6 +6,9 @@ val count_recursive_costs_assumed : Query.t -> int
 val note_recursive_cost_assumed : Query.t -> unit
 val note_unbounded_method_cost : Query.t -> Logic.symbol -> Path.t -> self_type:Types.ty -> unit
 val list_unbounded_method_costs : Query.t -> Logic.term -> (Path.t * Types.ty) list
+val note_unstated_call : Query.t -> Language.Metric.t -> Path.t -> unit
+val is_unstated_call_noted : Query.t -> Language.Metric.t -> Path.t -> bool
+val has_unstated_call : Query.t -> Costs.counter -> bool
 val find_lambda_captures : Query.t -> Logic.term -> Core.local list option
 val assumes_recursive_costs : Query.t -> Logic.term -> bool
 val read_lambda_cost : Query.t -> Logic.term -> Language.Metric.t -> Logic.term option

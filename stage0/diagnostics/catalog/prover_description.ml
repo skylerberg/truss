@@ -1,5 +1,5 @@
-let make ?(fixes = []) code location message =
-  { Description.code = Prover code; severity = Error; location; message; notes = []; fixes }
+let make ?(fixes = []) ?(notes = []) code location message =
+  { Description.code = Prover code; severity = Error; location; message; notes; fixes }
 
 let say text : _ Description.piece list = [ Text text ]
 let quote_in { Prover.key; origin } = Description.Quote (Nodes.In_definition (key, origin))
@@ -152,42 +152,14 @@ let describe_circular_proof = function
         (Types.show_trait trait) (Types.show type_)
 
 let describe_unbounded = function
-  | Prover.Unstated_costs { metric; callees; editable; counts_units } ->
-      let metric = Language.Metric.show metric in
-      let quote_callees callees =
-        join_with_and
-          (List.map
-             (fun callee -> [ Description.Text (Printf.sprintf "`%s`" (show_callee callee)) ])
-             callees)
-      in
-      let clause = Printf.sprintf "`cost %s`" metric in
-      let example = if counts_units then Printf.sprintf ", such as `cost %s O(1)`" metric else "" in
-      let advice =
-        let recipients =
-          match editable with
-          | [ _ ] -> quote_callees editable
-          | _ when List.length editable = List.length callees -> [ Text "each" ]
-          | _ -> quote_callees editable @ [ Text " each" ]
-        in
-        if editable = [] then []
-        else
-          (Description.Text " Give " :: recipients)
-          @ [ Text (Printf.sprintf " a %s clause%s." clause example) ]
-      in
-      (Description.Text "This loop calls " :: quote_callees callees)
-      @ Text
-          (Printf.sprintf ", which %s no %s, so the prover cannot bound the cost of an iteration."
-             (match callees with [ _ ] -> "states" | _ -> "state")
-             clause)
-        :: advice
-  | Changing_cost { is_amortized; call; values } -> (
+  | Prover.Changing_cost { is_amortized; call; values } -> (
       let cost, dependency =
         if is_amortized then ("amortized cost", "the potential of ") else ("cost", "")
       in
       match values with
       | [] ->
           [
-            Text (Printf.sprintf "The prover cannot bound the %s of `" cost);
+            Description.Text (Printf.sprintf "The prover cannot bound the %s of `" cost);
             quote_in call;
             Text
               "` by the values this loop does not mutate, so it cannot count the loop's cost: give \
@@ -483,6 +455,18 @@ let describe_obligation = function
         ^ " may not return: its code, or a function it calls, may run out of memory. `cost \
            allocations == 0` is stated for it, and a call through a bound, or of a function value, \
            takes that clause to mean that the function returns.")
+  | Unstated_callee_cost { metric; callee; is_editable; counts_units } ->
+      let metric = Language.Metric.show metric in
+      let callee = Printf.sprintf "`%s`" (show_callee callee) in
+      say
+        (Printf.sprintf
+           "%s states no `cost %s`, so this call has no bound, and the `cost %s` clause that \
+            bounds this code cannot hold.%s"
+           callee metric metric
+           (if is_editable then
+              Printf.sprintf " Give %s a `cost %s` clause%s." callee metric
+                (if counts_units then Printf.sprintf ", such as `cost %s O(1)`" metric else "")
+            else ""))
   | Cost_promise { promise; unstated = [] } -> describe_promise promise
   | Cost_promise { promise; unstated } ->
       describe_promise promise
@@ -608,7 +592,7 @@ let find_code : Prover.obligation -> Diagnostic.Code.prover = function
   | Precondition_may_use _ | Uses_where_ruled_out _ -> Capability_condition
   | Upper_bound_in_exact_cost _ | Lambda_cost _ | Lambda_call_above_bound _ | Loop_cost_clause _
   | May_not_return_under_no_allocation _ | Iteration_above_inferred_bound
-  | Unbounded_iteration_cost _ | Cost_promise _ | Negative_potential _ ->
+  | Unbounded_iteration_cost _ | Cost_promise _ | Unstated_callee_cost _ | Negative_potential _ ->
       Cost
   | Out_of_bounds _ -> Out_of_bounds
   | Invariant_may_fail _ | Preserved_invariant _ | Derived_default_invariant | Loop_invariant _
@@ -676,6 +660,32 @@ let describe_failure (code : Diagnostic.Code.prover) = function
            the proof needs may be enough."
         else "")
       :: describe_failed_runs failed_runs
+
+let describe_unstated_lengths = function
+  | [] -> []
+  | (unstated : Prover.unstated_length list) ->
+      let names =
+        join_with_and
+          (List.map
+             (fun ({ part; _ } : Prover.unstated_length) -> describe_changed_part part)
+             unstated)
+      in
+      (Description.Text " No invariant of the loop that changes " :: names)
+      @ [
+          Text
+            (Printf.sprintf
+               " states %s length, so the prover knows nothing of %s here. Give the loop an \
+                invariant that states it."
+               (match unstated with [ _ ] -> "its" | _ -> "their")
+               (match unstated with [ _ ] -> "it" | _ -> "them"));
+        ]
+
+let note_unstated_lengths (unstated : Prover.unstated_length list) =
+  List.map
+    (fun ({ part; loop } : Prover.unstated_length) ->
+      ( Build.at loop,
+        (Description.Text "This loop changes " :: describe_changed_part part) @ [ Text "." ] ))
+    unstated
 
 let describe_withheld = function
   | [] -> []
@@ -867,11 +877,17 @@ let describe : Prover.t -> Nodes.description = function
   | Proves { location; instance; obligation } ->
       make (find_code obligation) (locate location)
         (describe_instance instance @ describe_obligation obligation)
-  | Unproven { location; instance; obligation; failure; fixes; withheld; cited = _ } ->
+  | Unproven { location; obligation = Unstated_callee_cost _ as obligation; fixes; _ } ->
+      make (find_code obligation) (locate location) ~fixes:(List.map describe_fix fixes)
+        (describe_obligation obligation)
+  | Unproven
+      { location; instance; obligation; failure; fixes; withheld; unstated_lengths; cited = _ } ->
       let code = find_code obligation in
       make code (locate location) ~fixes:(List.map describe_fix fixes)
-        (describe_instance instance @ describe_obligation obligation @ describe_failure code failure
-       @ describe_withheld withheld @ advise_other_ways code)
+        ~notes:(note_unstated_lengths unstated_lengths)
+        (describe_instance instance @ describe_obligation obligation
+        @ describe_unstated_lengths unstated_lengths
+        @ describe_failure code failure @ describe_withheld withheld @ advise_other_ways code)
   | Unreadable { location; construct; foreign } ->
       make Unsupported (locate location)
         (say

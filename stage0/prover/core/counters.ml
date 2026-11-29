@@ -16,6 +16,7 @@ type lambda_record = {
 type state = {
   mutable recursive_costs_assumed : int;
   mutable unbounded_method_costs : (Logic.symbol * (Path.t * Types.ty)) list;
+  mutable unstated_calls : (Language.Metric.t * Path.t) list;
   lambdas : lambda_record Tables.Term_table.t;
   mutable credited_holders : string list;
   mutable newly_blocked_holders : string list;
@@ -26,6 +27,7 @@ let state =
       {
         recursive_costs_assumed = 0;
         unbounded_method_costs = [];
+        unstated_calls = [];
         lambdas = Tables.Term_table.create 8;
         credited_holders = [];
         newly_blocked_holders = [];
@@ -41,6 +43,21 @@ let note_recursive_cost_assumed query =
 let note_unbounded_method_cost query symbol method_ ~self_type =
   let state = read_state query in
   state.unbounded_method_costs <- (symbol, (method_, self_type)) :: state.unbounded_method_costs
+
+let note_unstated_call query metric callee =
+  let state = read_state query in
+  state.unstated_calls <- (metric, callee) :: state.unstated_calls
+
+let is_unstated_call_noted query metric callee =
+  List.exists
+    (fun (noted, path) -> noted = metric && Path.equal path callee)
+    (read_state query).unstated_calls
+
+let has_unstated_call query (counter : Costs.counter) =
+  match counter.resource with
+  | Metric metric ->
+      List.exists (fun (noted, _) -> noted = metric) (read_state query).unstated_calls
+  | Calls _ -> false
 
 let list_unbounded_method_costs query amount =
   let symbols = Logic.list_free_constants amount in
