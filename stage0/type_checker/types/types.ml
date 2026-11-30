@@ -641,15 +641,23 @@ let modifies_imply ~(provided : modified list) ~(required : modified list) =
       | _, None -> true)
     positions
 
+let show_name (path : Path.t) =
+  match path with
+  | Top { module_; name }
+    when module_.package = Path.standard_package && not (Prelude.is_prelude_path path) ->
+      List.fold_left (fun _ module_name -> module_name) module_.package.name module_.modules
+      ^ "." ^ name
+  | _ -> Path.show_name path
+
 let show_resource = function
   | Metric metric -> Language.Metric.show metric
   | Calls { capability; method_ } ->
-      Printf.sprintf "calls(%s%s)" (Path.show_name capability)
+      Printf.sprintf "calls(%s%s)" (show_name capability)
         (match method_ with Some method_ -> "." ^ method_ | None -> "")
 
 let rec show_capability = function
   | Built_in builtin_capability -> Language.Builtin_capability.show builtin_capability
-  | Capability path -> Path.show_name path
+  | Capability path -> show_name path
   | Capability_parameter { name; _ } -> "generic " ^ name
   | Capability_projection { base; name; _ } -> show base ^ "." ^ name
   | Capability_variable _ | Capability_error _ -> "_"
@@ -668,9 +676,9 @@ and show = function
   | Named { path; arguments = [ Type viewed ] } when Well_known.find_builtin_type path = Some View
     ->
       "view " ^ show viewed
-  | Named { path; arguments = [] } -> Path.show_name path
+  | Named { path; arguments = [] } -> show_name path
   | Named { path; arguments } ->
-      Printf.sprintf "%s[%s]" (Path.show_name path)
+      Printf.sprintf "%s[%s]" (show_name path)
         (String.concat ", " (List.map show_argument arguments))
   | Parameter { name; _ } -> name
   | Projection { base; name; _ } -> show base ^ "." ^ name
@@ -698,8 +706,8 @@ and show_trait trait =
   let arguments = List.map show_argument trait.trait_arguments in
   let associated = List.map (fun (name, type_) -> name ^ " = " ^ show type_) trait.associated in
   match arguments @ associated with
-  | [] -> Path.show_name trait.trait
-  | all -> Printf.sprintf "%s[%s]" (Path.show_name trait.trait) (String.concat ", " all)
+  | [] -> show_name trait.trait
+  | all -> Printf.sprintf "%s[%s]" (show_name trait.trait) (String.concat ", " all)
 
 and show_output = function
   | Returns type_ when type_ = unit -> ""

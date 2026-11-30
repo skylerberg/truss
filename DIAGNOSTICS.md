@@ -80,6 +80,12 @@ nowhere else.
 | `Inference.witness`, a value a `match` misses | A pattern, printed by the inference family's description |
 | A count, a keyword, a mode | Written by the catalog |
 
+`Types.show_name` names a definition as a program writes it, and every
+printer of a type uses it. A definition of a standard module that is
+not in the prelude carries its module's last name, as in `core.Cursor`
+and `map.Entry`, so the code that a message suggests resolves. Every
+other definition prints as its bare name.
+
 A pass prints nothing into a payload. A `string` field holds a name, or
 text that comes from outside the compiler: the solver's reason for
 giving up, a message that the compiled program reports when it panics,

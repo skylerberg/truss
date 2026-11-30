@@ -23,12 +23,9 @@ let code_of_mutation : Inference.mutation -> Diagnostic.Code.types = function
   | Assignment -> Not_assignable
   | Passed_mut -> Wrong_mode
 
-let show_trait_name (trait : Path.t) =
-  match trait with Top { name; _ } -> name | path -> Path.show path
-
 let show_declaration : Path.t -> string = function
-  | Method { owner; name } -> Path.show_name owner ^ "." ^ name
-  | path -> Path.show_name path
+  | Method { owner; name } -> Types.show_name owner ^ "." ^ name
+  | path -> Types.show_name path
 
 let write_bracket_remedy declared_on ~is_type =
   Printf.sprintf "Give `%s` its %s in brackets." (show_declaration declared_on)
@@ -1135,7 +1132,7 @@ let describe : Inference.t -> Nodes.description = function
            (Printf.sprintf
               "This call does not determine the arguments of `%s`. Write the call in full with \
                them."
-              (show_trait_name trait)))
+              (Types.show_name trait)))
   | Range_not_integer { at = origin; owner; element } ->
       make Not_iterable (Build.at origin)
         (say
@@ -1342,7 +1339,7 @@ let describe : Inference.t -> Nodes.description = function
                 takes `%s`, which can call code that uses a capability. Called while the monitor \
                 is held, that code could enter the monitor of a nested `provide`, and two tasks \
                 could deadlock. Pass the method the values that it needs instead of a callback."
-               (Path.show_name capability) method_name parameter);
+               (Types.show_name capability) method_name parameter);
         ]
   | Shadowing_arm { arm; name; constant } ->
       let written = Path.show constant in

@@ -236,7 +236,7 @@ let describe_promise = function
       let difference, verb = describe_difference counting in
       [
         Text
-          (Printf.sprintf "The method may spend %s `%s`'s `" difference (Path.show_name promiser));
+          (Printf.sprintf "The method may spend %s `%s`'s `" difference (Types.show_name promiser));
         quote_in clause;
         Text (Printf.sprintf "` %s before it returns here." verb);
       ]
@@ -568,7 +568,7 @@ let describe_obligation = function
       | None -> tick clause @ [ Text failure ]
       | Some promiser ->
           [
-            Text (Printf.sprintf "`%s`'s `" (Path.show_name promiser));
+            Text (Printf.sprintf "`%s`'s `" (Types.show_name promiser));
             quote_in clause;
             Text ("`" ^ failure);
           ])

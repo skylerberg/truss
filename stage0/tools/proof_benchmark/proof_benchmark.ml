@@ -6,12 +6,7 @@ let () =
         prerr_endline message;
         exit 1
   in
-  let modules =
-    List.sort_uniq compare
-      (List.map
-         (fun ((file : Path.file), _) -> Path.show_module file.module_)
-         Standard_library.files)
-  in
+  let modules = List.map Path.show_module Standard_library.modules in
   let wanted = List.tl (Array.to_list Sys.argv) in
   (match List.filter (fun name -> not (List.mem name modules)) wanted with
   | [] -> ()

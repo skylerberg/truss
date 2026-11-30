@@ -1,9 +1,5 @@
 module Namespace = Namespace
 
-module Prelude : sig
-  val find_type : string -> Path.module_ option
-end
-
 module Scope : sig
   val resolve_used_module : visible_packages:Path.package list -> Syntax.path -> Path.module_
 end

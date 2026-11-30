@@ -1,0 +1,3 @@
+(library
+ (name prelude)
+ (libraries compiler_bug grant language path well_known))

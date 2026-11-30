@@ -841,22 +841,22 @@ let () =
         ]);
   Harness.test "a function that uses RunForever unless C states its time clause when C" (fun () ->
       expect_one_diagnostic Fixtures.Capabilities.time_of_a_function_that_runs_forever_unless_finite
-        "types.unbounded_time" ~says:"`when` a condition that implies `Source: FiniteCursor`";
+        "types.unbounded_time" ~says:"`when` a condition that implies `Source: core.FiniteCursor`";
       expect_fine Fixtures.Capabilities.time_when_a_function_terminates);
   Harness.test "a loop over a cursor that may not end uses RunForever unless it is finite"
     (fun () ->
       expect_one_diagnostic Fixtures.Capabilities.loop_over_a_cursor_that_may_not_end
         "capabilities.not_available"
         ~says:
-          "This loop's measure holds only when Source: FiniteCursor, so the loop uses `RunForever \
-           unless Source: FiniteCursor`";
+          "This loop's measure holds only when Source: core.FiniteCursor, so the loop uses \
+           `RunForever unless Source: core.FiniteCursor`";
       expect_fine Fixtures.Capabilities.loop_over_a_cursor_unless_it_is_finite);
   Harness.test "collecting a FiniteCursor uses no RunForever" (fun () ->
       expect_fine Fixtures.Capabilities.collect_of_characters);
   Harness.test "collecting a generic cursor passes on the condition of RunForever" (fun () ->
       expect_one_diagnostic Fixtures.Capabilities.collect_through_a_cursor_that_may_not_end
         "capabilities.not_available"
-        ~says:"Declare it with `uses RunForever unless Items: FiniteCursor`.";
+        ~says:"Declare it with `uses RunForever unless Items: core.FiniteCursor`.";
       expect_fine Fixtures.Capabilities.collect_through_a_cursor_unless_it_is_finite);
   Harness.test "collecting a cursor that is not finite uses RunForever" (fun () ->
       expect_one_diagnostic Fixtures.Capabilities.collect_of_a_cursor_that_never_ends
@@ -870,17 +870,17 @@ let () =
       expect_one_diagnostic
         Fixtures.Capabilities.function_value_of_a_function_with_a_condition_that_may_run_forever
         "capabilities.not_available"
-        ~says:"This call uses `RunForever unless Source: FiniteCursor`, which");
+        ~says:"This call uses `RunForever unless Source: core.FiniteCursor`, which");
   Harness.test "an associated capability set takes a condition" (fun () ->
       expect_fine Fixtures.Capabilities.adapter_whose_capability_set_has_a_condition;
       expect_one_diagnostic Fixtures.Capabilities.adapter_called_where_its_source_may_not_end
         "capabilities.not_available"
-        ~says:"This call uses `RunForever unless Source: FiniteCursor`, which";
+        ~says:"This call uses `RunForever unless Source: core.FiniteCursor`, which";
       expect_one_diagnostic Fixtures.Capabilities.adapter_whose_capability_set_lacks_the_condition
         "capabilities.not_available"
         ~says:
-          "Declare it with `RunForever unless Source: FiniteCursor` in the `impl`'s `capability \
-           Uses`.");
+          "Declare it with `RunForever unless Source: core.FiniteCursor` in the `impl`'s \
+           `capability Uses`.");
   Harness.test "RunForever unless a subtrait covers RunForever unless its supertrait" (fun () ->
       expect_fine Fixtures.Capabilities.run_forever_unless_a_subtrait_covers_its_supertrait;
       expect_one_diagnostic
@@ -889,7 +889,7 @@ let () =
   Harness.test "a time clause's condition implies RunForever's through a supertrait" (fun () ->
       expect_fine Fixtures.Capabilities.time_when_a_subtrait;
       expect_one_diagnostic Fixtures.Capabilities.time_when_an_unrelated_condition
-        "types.unbounded_time" ~says:"`when` a condition that implies `Source: FiniteCursor`";
+        "types.unbounded_time" ~says:"`when` a condition that implies `Source: core.FiniteCursor`";
       expect_fine Fixtures.Capabilities.time_when_an_unrelated_condition_fixed);
   Harness.test "a call of a function that panics unless a condition on values needs no `Panic`"
     (fun () ->
@@ -995,7 +995,8 @@ let () =
     (fun () ->
       expect_one_in_standard
         Fixtures.Capabilities.shared_key_named_as_a_value_of_a_type_without_uses "types.mismatch"
-        ~says:"found `(fn(Shared[Int64]) -> UInt64 uses Tasks)`" ~at:("intrinsic.shared_key", 1));
+        ~says:"found `(fn(intrinsic.Shared[Int64]) -> UInt64 uses Tasks)`"
+        ~at:("intrinsic.shared_key", 1));
   Harness.test "a monitor needs `Tasks` where its body calls an intrinsic that uses `Tasks`"
     (fun () ->
       expect_one_in_standard

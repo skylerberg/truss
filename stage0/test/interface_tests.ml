@@ -40,6 +40,11 @@ let () =
       | _ -> Harness.fail "no receiver");
   Harness.test "a type with the wrong number of arguments is an error" (fun () ->
       expect_one_diagnostic "fn f(value: Option[Int64, Int64]) {}\n" "types.arity");
+  Harness.test "an unknown type name names the standard library's type of that name" (fun () ->
+      expect_one_diagnostic "fn f(origin: Path) {}\n" "resolve.unknown_name"
+        ~says:
+          "Nothing named `Path` is a type here. The standard library's `files.Path` is written \
+           with its module, after `use standard.files`.");
   Harness.test "a parameter whose bound is an error is an error, not an unbounded parameter"
     (fun () ->
       expect_one_diagnostic
@@ -503,7 +508,7 @@ let () =
   Harness.test "an impl's method cannot write its trait's bound with another constraint" (fun () ->
       expect_signature_mismatch
         Fixtures.Interface.feeds_impl_bounding_its_item_under_another_constraint
-        ~declared:"`feed[Item: Cursor[Element = Int64]](self, item: Item) -> UInt64`");
+        ~declared:"`feed[Item: core.Cursor[Element = Int64]](self, item: Item) -> UInt64`");
   Harness.test "an impl's method cannot add a bound to its trait's type parameter" (fun () ->
       expect_signature_mismatch Fixtures.Interface.feeds_impl_adding_a_bound_to_its_item
         ~declared:feed;
@@ -1093,7 +1098,7 @@ let () =
       expect_one_diagnostic
         "use standard.core\n\n\
          fn take[Value: core.Add[Int64] + core.Add[UInt64]](output: Value.Output) {}\n"
-        "types.ambiguous_associated" ~says:"`Add[Int64]`, `Add[UInt64]`");
+        "types.ambiguous_associated" ~says:"`core.Add[Int64]`, `core.Add[UInt64]`");
   Harness.test "an associated type of `Self` that two required traits declare is ambiguous"
     (fun () ->
       expect_one_diagnostic Fixtures.Interface.part_of_self_in_a_trait_of_two_parts
@@ -1116,7 +1121,7 @@ let () =
   Harness.test "a required trait's constraint may name the trait's associated type" (fun () ->
       expect_one_diagnostic Fixtures.Interface.keyed_cursors_of_numbers_and_flags
         "types.missing_required_impl"
-        ~says:"`Keyed` requires `Cursor[Element = Int64]`, which `Flags` does not implement.");
+        ~says:"`Keyed` requires `core.Cursor[Element = Int64]`, which `Flags` does not implement.");
   Harness.test "an associated type's bound may take another associated type as an argument"
     (fun () ->
       expect_one_diagnostic Fixtures.Interface.sources_with_sinks_taking_their_items

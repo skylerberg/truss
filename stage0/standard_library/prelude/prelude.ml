@@ -35,7 +35,7 @@ let locate (path : Path.t) =
   match path with
   | Top { module_; name } -> (name, module_)
   | _ ->
-      Compiler_bug.raise_bug ~stage:"Resolve" "the prelude's `%s` is not a top-level definition"
+      Compiler_bug.raise_bug ~stage:"Prelude" "the prelude's `%s` is not a top-level definition"
         (Path.show path)
 
 let types =
@@ -61,3 +61,7 @@ let find_variant name =
     variants
 
 let names = List.map fst types @ List.map Well_known.show_variant variants
+
+let is_prelude_path : Path.t -> bool = function
+  | Top { module_; name } -> find_type name = Some module_
+  | _ -> false

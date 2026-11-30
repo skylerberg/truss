@@ -11,6 +11,7 @@
   syntax
   path
   well_known
+  prelude
   grant
   resolve
   names

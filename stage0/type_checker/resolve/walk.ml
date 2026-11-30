@@ -145,8 +145,29 @@ let report_unresolved state name diagnostic =
   report state diagnostic;
   mark_unresolved state name
 
+let find_standard_type state text =
+  match
+    List.filter
+      (fun module_ ->
+        module_ <> Well_known.intrinsic_module
+        &&
+        match state.lookups.symbols.find_entry module_ text with
+        | Some (entry : Names.entry) ->
+            Names.is_type_kind entry.kind && Names.is_public entry.visibility
+        | None -> false)
+      Standard_library.modules
+  with
+  | [ module_ ] -> Some (Path.Top { module_; name = text })
+  | _ -> None
+
 let report_unknown state (name : Syntax.name) ~expected =
-  report_unresolved state name (Unknown { name = Written name.id; written = name.text; expected })
+  let standard_definition =
+    match expected with
+    | Catalog.Resolve.Type_here -> find_standard_type state name.text
+    | In_module _ | Value_here | Constant_in_module_here -> None
+  in
+  report_unresolved state name
+    (Unknown { name = Written name.id; written = name.text; expected; standard_definition })
 
 let find_module_item state text = state.lookups.symbols.find_entry state.key.module_ text
 

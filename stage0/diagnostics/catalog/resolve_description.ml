@@ -38,12 +38,20 @@ let describe_path_start module_ =
     "Every path starts with a package name, even inside the package. This file's module is `%s`."
     (Path.show_module module_)
 
+let describe_standard_definition = function
+  | Some (Path.Top { module_; _ } as path) ->
+      Printf.sprintf " The standard library's `%s` is written with its module, after `use %s`."
+        (Types.show_name path) (Path.show_module module_)
+  | Some _ | None -> ""
+
 let restricted_module = "Only the `standard` package can use `standard.intrinsic`."
 
 let describe : Resolve.t -> Nodes.description = function
-  | Unknown { name; written; expected } ->
+  | Unknown { name; written; expected; standard_definition } ->
       make Unknown_name (Build.at name)
-        (say (Printf.sprintf "Nothing named `%s` is %s." written (show_expected expected)))
+        (say
+           (Printf.sprintf "Nothing named `%s` is %s.%s" written (show_expected expected)
+              (describe_standard_definition standard_definition)))
   | Unknown_value_or_module { name; written } ->
       make Unknown_name (Build.at name)
         (say (Printf.sprintf "Nothing named `%s` is a value or a module here." written))

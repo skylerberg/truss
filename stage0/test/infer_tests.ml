@@ -301,7 +301,7 @@ let () =
     (fun () ->
       let text = Fixtures.Infer.loop_over_a_literal_range_local_summed_into_a_uint8 in
       expect_fine text;
-      expect_type text "range" ~occurrence:2 "Range[UInt8]")
+      expect_type text "range" ~occurrence:2 "core.Range[UInt8]")
 
 let () =
   Harness.test "a literal operand that does not fit the other operand's type is an error" (fun () ->
@@ -400,8 +400,8 @@ let () =
       expect_one_diagnostic Fixtures.Infer.associated_types_under_different_trait_arguments
         "types.mismatch"
         ~says:
-          "The `Output` of `Value` under `Add[Int64]` may differ from the `Output` of `Value` \
-           under `Add[UInt64]`.");
+          "The `Output` of `Value` under `core.Add[Int64]` may differ from the `Output` of `Value` \
+           under `core.Add[UInt64]`.");
   Harness.test "a literal operand takes the argument of the parameter's one bound" (fun () ->
       let text = Fixtures.Infer.literal_operand_of_a_parameter_with_one_add_bound in
       expect_fine text;
@@ -430,7 +430,7 @@ let () =
     "a literal multiplying a record in a specification is an Integer, which no impl takes"
     (fun () ->
       expect_one_diagnostic Fixtures.Infer.requires_multiplies_a_span_by_a_literal "types.no_impl"
-        ~says:"`Span` does not implement `Multiply[Integer]`");
+        ~says:"`Span` does not implement `core.Multiply[Integer]`");
   Harness.test
     "an operand that an earlier local of literals does not fit is reported at its literal"
     (fun () ->
@@ -447,7 +447,7 @@ let () =
   Harness.test "a bound whose trait argument is a hole is checked against the subject's impls"
     (fun () ->
       expect_one_diagnostic Fixtures.Infer.bound_whose_trait_argument_is_a_hole
-        "types.unsatisfied_bound" ~says:"needs `Bool: Multiply[_]`");
+        "types.unsatisfied_bound" ~says:"needs `Bool: core.Multiply[_]`");
   Harness.test
     "a narrowing by an impl's condition reports the condition when a later use excludes it"
     (fun () ->
@@ -626,8 +626,9 @@ let () =
         Fixtures.Infer.literal_local_passed_to_a_parameter_bounded_by_add_of_uint8
         "types.unsatisfied_bound"
         ~says:
-          "This needs `Int64: Add[UInt8]`, which does not hold. `first` took its default type, \
-           `Int64`, where the type of an earlier value was needed. Declare `first` with a type.");
+          "This needs `Int64: core.Add[UInt8]`, which does not hold. `first` took its default \
+           type, `Int64`, where the type of an earlier value was needed. Declare `first` with a \
+           type.");
   Harness.test
     "a bound that a literal local's default type fails and several of its types meet is one error \
      that says to declare the local with a type" (fun () ->
@@ -1743,7 +1744,8 @@ let () =
   Harness.test "a list literal needs the conditions of the collection's impl" (fun () ->
       expect_one_diagnostic Fixtures.Infer.list_literal_as_a_type_whose_impl_needs_more
         "types.no_impl"
-        ~says:"`Ranked[Point]` does not implement `FromElements`. Its impl needs `Point: Ordered`.");
+        ~says:
+          "`Ranked[Point]` does not implement `list.FromElements`. Its impl needs `Point: Ordered`.");
   Harness.test "a list literal is not a type that implements no literal trait" (fun () ->
       expect_one_diagnostic Fixtures.Infer.list_literal_as_a_heap "types.mismatch");
   Harness.test "new on a type that takes a list literal names the literal" (fun () ->
@@ -2079,7 +2081,7 @@ let () =
   Harness.test "a quantifier's range from an Integer to a UInt64 is a range of Integer" (fun () ->
       let text = Fixtures.Infer.range_in_a_specification_from_an_integer_to_a_uint64 in
       expect_fine text;
-      expect_type text "middle + 1..items.length()" "Range[Integer]");
+      expect_type text "middle + 1..items.length()" "core.Range[Integer]");
   Harness.test "a quantifier's range is of integers or characters, as a `for` loop's is" (fun () ->
       expect_one_diagnostic Fixtures.Infer.quantifier_over_a_float_range "types.not_iterable";
       expect_fine Fixtures.Infer.quantifier_over_a_character_range);
@@ -2860,7 +2862,7 @@ let () =
   Harness.test "a loop over a range of literals in a local lets its body decide them" (fun () ->
       expect_fine Fixtures.Infer.loop_over_a_literal_range_local;
       expect_type Fixtures.Infer.loop_over_a_literal_range_local "range" ~occurrence:2
-        "Range[UInt8]");
+        "core.Range[UInt8]");
   Harness.test "a loop over a reversed range of literals" (fun () ->
       expect_fine Fixtures.Infer.loop_over_a_reversed_literal_range)
 
@@ -2915,7 +2917,7 @@ let () =
         ~says:"`Int64` is neither");
   Harness.test "a condition names an associated type through a type parameter" (fun () ->
       expect_one_diagnostic Fixtures.Infer.condition_on_an_associated_type "types.decided_condition"
-        ~says:"Give it a type parameter, as in `[Element, Items: Cursor[Element = Element]]`";
+        ~says:"Give it a type parameter, as in `[Element, Items: core.Cursor[Element = Element]]`";
       expect_fine Fixtures.Infer.condition_on_a_parameter_bound_to_an_associated_type);
   Harness.test "a clause whose condition never holds is rejected" (fun () ->
       expect_one_diagnostic Fixtures.Infer.clause_whose_condition_never_holds

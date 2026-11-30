@@ -19,7 +19,10 @@ let write_hidden path (visibility : Language.Visibility.t) =
 
 let rec show_callee (path : Path.t) =
   match path with
-  | Top { name; _ } -> name
+  | Top _ -> (
+      match Intrinsic.find_contract_operation path with
+      | Some operation -> Types.show_name (Intrinsic.make_operation_path operation)
+      | None -> Types.show_name path)
   | Method { owner = Impl { for_type; _ }; name }
   | Method { owner = for_type; name }
   | Member_constant { owner = for_type; name } ->

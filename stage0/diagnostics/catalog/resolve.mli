@@ -14,7 +14,12 @@ type associated = Associated_type | Associated_capability_set
 type branching_block = Parallel_block | Concurrent_block
 
 type t =
-  | Unknown of { name : Source.origin; written : string; expected : expected }
+  | Unknown of {
+      name : Source.origin;
+      written : string;
+      expected : expected;
+      standard_definition : Path.t option;
+    }
   | Unknown_value_or_module of { name : Source.origin; written : string }
   | Bare_variant of {
       name : Source.origin;

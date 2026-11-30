@@ -146,7 +146,7 @@ let describe : Interface.t -> Nodes.description = function
           when not (Types.is_self_parameter parameter) ->
             Printf.sprintf
               " Name it through a type parameter that one of them fixes, as in `%s: %s[%s]`."
-              parameter.name (Path.show_name first.trait)
+              parameter.name (Types.show_name first.trait)
               (String.concat ", "
                  (List.map Types.show_argument first.trait_arguments @ [ name ^ " = " ^ name ]))
         | _ -> ""
@@ -299,12 +299,12 @@ let describe : Interface.t -> Nodes.description = function
       make Missing_member (Build.at origin)
         (say
            (Printf.sprintf "This `impl` must give `type %s`, which `%s` declares." name
-              (Path.show_name trait)))
+              (Types.show_name trait)))
   | Missing_method { at = origin; name; signature; trait } ->
       make Missing_member (Build.at origin)
         (say
            (Printf.sprintf "This `impl` must give `%s%s`, which `%s` declares." name
-              (show_signature signature) (Path.show_name trait)))
+              (show_signature signature) (Types.show_name trait)))
   | Implements_built_in_capability { at = origin; capability } ->
       make Implements_built_in_capability (Build.at origin)
         (say
@@ -324,16 +324,16 @@ let describe : Interface.t -> Nodes.description = function
         (say
            (Printf.sprintf
               "The compiler implements `%s` from a type's fields; no `impl` of it can be written."
-              (Path.show_name trait)))
+              (Types.show_name trait)))
   | Associated_bound_unmet { at = origin; trait; name; bound; chosen } ->
       make Unsatisfied_bound (Build.at origin)
         (say
            (Printf.sprintf "`%s` declares `type %s: %s`, and `%s` is not one."
-              (Path.show_name trait) name (Types.show_trait bound) (Types.show chosen)))
+              (Types.show_name trait) name (Types.show_trait bound) (Types.show chosen)))
   | Extra_associated { at = origin; trait; name; associated } ->
       make Extra_member (Build.at origin)
         (say
-           (Printf.sprintf "`%s` declares no %s `%s`." (Path.show_name trait)
+           (Printf.sprintf "`%s` declares no %s `%s`." (Types.show_name trait)
               (show_associated associated) name))
   | Defined_twice { at = origin; name; associated } ->
       make Duplicate_member (Build.at origin)
@@ -349,7 +349,7 @@ let describe : Interface.t -> Nodes.description = function
       make Missing_required_impl (Build.at origin)
         (say
            (Printf.sprintf "`%s` requires `%s`, which `%s` does not implement."
-              (Path.show_name trait) (Types.show_trait required) (Types.show for_type)))
+              (Types.show_name trait) (Types.show_trait required) (Types.show for_type)))
   | Uses_on_trait_impl { at = origin } ->
       make Impl_uses (Build.at origin)
         (say
@@ -361,7 +361,7 @@ let describe : Interface.t -> Nodes.description = function
            (Printf.sprintf
               "`%s` restates `%s.%s` and declares no method of its own by that name. Give `%s` in \
                the `impl` of `%s` for `%s`."
-              (Path.show_name trait) (Path.show declared_by) name name (Path.show declared_by)
+              (Types.show_name trait) (Path.show declared_by) name name (Path.show declared_by)
               (Types.show for_type)))
   | Restated_apart_from_method { at = origin; trait; declared; name; for_type } ->
       make Missing_required_impl (Build.at origin)
@@ -370,11 +370,11 @@ let describe : Interface.t -> Nodes.description = function
               "`%s` adds clauses to `%s.%s`, and the body of that method proves them, so `%s` is \
                implemented for `%s` in the package that writes the `impl` of `%s` for it. This \
                package writes none."
-              (Path.show_name trait) (Path.show declared.trait) name (Path.show_name trait)
+              (Types.show_name trait) (Path.show declared.trait) name (Types.show_name trait)
               (Types.show for_type) (Types.show_trait declared)))
   | Undeclared_method { at = origin; trait; name } ->
       make Extra_member (Build.at origin)
-        (say (Printf.sprintf "`%s` declares no method `%s`." (Path.show_name trait) name))
+        (say (Printf.sprintf "`%s` declares no method `%s`." (Types.show_name trait) name))
   | Capability_method_receiver { at = origin } ->
       make Wrong_receiver (Build.at origin)
         (say
@@ -386,12 +386,12 @@ let describe : Interface.t -> Nodes.description = function
               "`%s` declares `%s` with a default, so no `impl` overrides it. A call that omits the \
                argument reads the default from the declaration in `%s`, and this method would be a \
                second declaration that shows none."
-              (Path.show_name trait) name (Path.show_name trait)))
+              (Types.show_name trait) name (Types.show_name trait)))
   | Impl_signature_mismatch { at = origin; name; signature; trait } ->
       make Signature_mismatch (Build.at origin)
         (say
            (Printf.sprintf "`%s` must have the signature `%s%s` that `%s` declares." name name
-              (show_signature signature) (Path.show_name trait)))
+              (show_signature signature) (Types.show_name trait)))
   | Uses_beyond_impl { at = origin; name } ->
       make Impl_uses (Build.at origin)
         (say
@@ -403,7 +403,7 @@ let describe : Interface.t -> Nodes.description = function
       make Impl_uses (Build.at origin)
         (say
            (Printf.sprintf "`%s` can use only the capabilities `%s` declares for it." name
-              (Path.show_name trait)))
+              (Types.show_name trait)))
   | Use_beyond_condition { at = origin; name; trait; capability } ->
       let shown = Types.show_capability capability in
       make Impl_uses (Build.at origin)
@@ -412,12 +412,12 @@ let describe : Interface.t -> Nodes.description = function
               "`%s` declares `%s` with `uses %s unless` a condition, and this `%s` uses `%s` \
                without one, so it could use `%s` where that condition holds. Declare `uses %s \
                unless` a condition that `%s`'s implies."
-              (Path.show_name trait) name shown name shown shown shown (Path.show_name trait)))
+              (Types.show_name trait) name shown name shown shown shown (Types.show_name trait)))
   | Bound_unmet { at = origin; definition; arguments; argument; bound } ->
       make Unsatisfied_bound (Build.at origin)
         (say
            (Printf.sprintf "`%s[%s]` needs `%s: %s`, which does not hold here."
-              (Path.show_name definition)
+              (Types.show_name definition)
               (String.concat ", " (List.map Types.show_argument arguments))
               (Types.show argument) (Types.show_trait bound)))
   | Private_in_public { at = origin; path } ->
@@ -606,7 +606,7 @@ let describe : Interface.t -> Nodes.description = function
                names."
               name
               (Types.show_modified_part ~root:parameter part)
-              (Path.show_name trait) name))
+              (Types.show_name trait) name))
   | Restated_default { at = origin; name; declared_by } ->
       make Restated_method_default (Build.at origin)
         (say

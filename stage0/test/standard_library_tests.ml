@@ -4,8 +4,7 @@ let library =
       ( module_,
         List.filter (fun ((file : Path.file), _) -> file.module_ = module_) Standard_library.files
       ))
-    (List.sort_uniq compare
-       (List.map (fun ((file : Path.file), _) -> file.module_) Standard_library.files))
+    Standard_library.modules
 
 let solver =
   match Solver.find () with

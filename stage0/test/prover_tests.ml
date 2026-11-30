@@ -3251,8 +3251,8 @@ let () =
     (fun () ->
       expect_messages_saying Fixtures.Prover.map_over_a_type_whose_methods_state_no_cost
         [
-          "The prover has no bound for the cost of `Iterable.count` of `Countdown` and \
-           `Iterable.element` of `Countdown`, which the cost here depends on.";
+          "The prover has no bound for the cost of `core.Iterable.count` of `Countdown` and \
+           `core.Iterable.element` of `Countdown`, which the cost here depends on.";
         ]);
   Harness.test "a clause that fails in a run under a condition names the condition and its trait"
     (fun () ->
@@ -4342,7 +4342,7 @@ let () =
         check_in_standard Fixtures.Prover.function_that_may_abort_under_no_allocation
       in
       expect_a_message_saying ~says:"This method may not return" diagnostics;
-      expect_a_message_saying ~says:"`narrowed` may not return" diagnostics;
+      expect_a_message_saying ~says:"`probe.narrowed` may not return" diagnostics;
       expect_a_message_saying ~says:"This lambda may not return" diagnostics;
       if List.length diagnostics <> 4 then
         Harness.fail "%d diagnostics, not 4" (List.length diagnostics))
@@ -4410,7 +4410,7 @@ let () =
         "prover.ensures");
   Harness.test "a storage is popped only when it holds an element" (fun () ->
       expect_not_proven_in_standard Fixtures.Prover.storage_popped_without_a_length
-        "prover.requires" ~says:"for this call to `storage_pop`");
+        "prover.requires" ~says:"for this call to `intrinsic.storage_pop`");
   Harness.test "a view is ranged only within its length" (fun () ->
       expect_not_proven_in_standard Fixtures.Prover.view_ranged_past_its_end "prover.requires")
 

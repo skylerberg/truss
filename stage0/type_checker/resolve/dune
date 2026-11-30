@@ -7,6 +7,8 @@
   grant
   intrinsic
   well_known
+  prelude
+  standard_library
   source
   catalog
   syntax

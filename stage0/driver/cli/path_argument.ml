@@ -48,7 +48,7 @@ let list_bare_name_modules (names : Names.lookups) packages name =
       (fun module_ -> Option.is_some (names.symbols.find_entry module_ name))
       (List.map (fun package : Path.module_ -> { package; modules = [] }) packages)
   with
-  | [] -> Option.to_list (Resolve.Prelude.find_type name)
+  | [] -> Option.to_list (Prelude.find_type name)
   | roots -> roots
 
 let resolve_exactly (names : Names.lookups) packages written =

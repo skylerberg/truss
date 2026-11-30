@@ -190,6 +190,7 @@ val has_same_clauses : function_type -> function_type -> bool
 val costs_imply : provided:cost list -> required:cost list -> bool
 val modifies_imply : provided:modified list -> required:modified list -> bool
 val list_function_modified_parts : function_type -> int -> modified list option
+val show_name : Path.t -> string
 val show : ty -> string
 val show_capability : capability -> string
 val show_condition : condition -> string

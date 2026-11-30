@@ -1,5 +1,4 @@
 module Namespace = Namespace
-module Prelude = Prelude
 module Scope = Scope
 
 type specification_function = Walk.specification_function =
@@ -127,13 +126,8 @@ let resolve (lookups : Names.lookups) (key : Names.key) =
   if is_walked then Walk.resolve_definition state ~path:key.path ?container definition;
   (match key.path with
   | Top { name; _ } when List.mem name Prelude.names -> (
-      let defines_it =
-        match Prelude.find_type name with
-        | Some prelude_module -> prelude_module = module_
-        | None -> false
-      in
       match find_declared_name definition with
-      | Some declared when not defines_it ->
+      | Some declared when not (Prelude.is_prelude_path key.path) ->
           Walk.report state (Prelude_definition { name = Written declared.id; written = name })
       | _ -> ())
   | _ -> ());
