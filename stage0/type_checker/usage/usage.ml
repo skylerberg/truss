@@ -302,5 +302,5 @@ let check interface ~elaboration ~names (key : Names.key) ~definition ~resolved 
   check_unused context definition;
   check_unreachable context definition;
   check_self_comparisons context definition;
-  Unused_capability.find interface ~elaboration key ~definition ~resolved ~capability_uses
+  Unused_capability.find interface ~elaboration key ~definition ~capability_uses
   @ List.rev context.diagnostics

@@ -1,68 +1,33 @@
-type written_entry = {
-  capability : Syntax.capability_reference;
-  entry : Source.origin Catalog.range;
-}
-
-let cover_use (use : Syntax.capability_use) : Source.origin Catalog.range =
-  {
-    covering =
-      Source.Written use.capability.id
-      :: List.map (fun (bound : Syntax.bound_condition) -> Source.Written bound.id) use.unless
-      @ List.map (fun (value : Syntax.expression) -> Source.Written value.id) use.unless_values;
-  }
-
-let list_signature_entries (signature : Syntax.signature) =
-  List.concat_map
-    (fun (clause : Syntax.clause) ->
-      match clause.kind with
-      | Uses uses ->
-          List.map
-            (fun (use : Syntax.capability_use) ->
-              { capability = use.capability; entry = cover_use use })
-            uses
-      | Requires _ | Ensures _ | Decreases _ | Modifies _ | Cost _ | Clause_error -> [])
-    signature.clauses
-
-let list_test_entries (capabilities : Syntax.capability_reference list) =
-  List.map
-    (fun (capability : Syntax.capability_reference) ->
-      { capability; entry = { covering = [ Written capability.id ] } })
-    capabilities
-
 let is_checked (interface : Interface.Lookups.t) (key : Names.key) =
   key.ordinal = 0 && Option.is_none (interface.find_container key)
 
 let list_bases capabilities = List.map Types.find_base (Types.list_capabilities capabilities)
 
-let find (interface : Interface.Lookups.t) ~elaboration (key : Names.key)
-    ~(definition : Syntax.definition) ~resolved ~capability_uses =
-  let entries =
-    match definition.kind with
-    | Function { signature; _ } -> list_signature_entries signature
-    | Test { uses; _ } -> list_test_entries uses
-    | _ -> []
+let report_unused interface (key : Names.key) ~capability_uses entries =
+  let used = list_bases capability_uses in
+  let list_bounds =
+    Interface.Properties.Bounds.of_known (Interface.Impls.read_scope interface key).bounds
   in
-  match entries with
-  | _ :: _ when is_checked interface key ->
-      let used = list_bases capability_uses in
-      let context =
-        Interface.Elaborator.create elaboration resolved (Interface.Impls.read_scope interface key)
+  let list_declared_bases (entry : Interface.Environment.uses_entry) =
+    list_bases
+      (Interface.Impls.normalize_capabilities interface ~list_bounds
+         (Types.make_capability_set entry.capabilities))
+  in
+  List.filter_map
+    (fun (entry : Interface.Environment.uses_entry) ->
+      let declared = list_declared_bases entry in
+      let is_broken =
+        List.exists (function Types.Capability_error _ -> true | _ -> false) declared
       in
-      let list_declared_bases (entry : written_entry) =
-        list_bases
-          (Interface.Impls.normalize_capabilities interface
-             ~list_bounds:(Interface.Elaborator.list_known_bounds context)
-             (Types.make_capability_set
-                (Interface.Elaborator.elaborate_capability context entry.capability)))
-      in
-      List.filter_map
-        (fun (entry : written_entry) ->
-          let declared = list_declared_bases entry in
-          let is_broken =
-            List.exists (function Types.Capability_error _ -> true | _ -> false) declared
-          in
-          if is_broken || List.exists (fun base -> List.mem base used) declared then None
-          else
-            Some (Catalog.Usage (Unused_capability { definition = key.path; entry = entry.entry })))
-        entries
+      if is_broken || List.exists (fun base -> List.mem base used) declared then None
+      else Some (Catalog.Usage (Unused_capability { definition = key.path; entry = entry.range })))
+    entries
+
+let find (interface : Interface.Lookups.t) ~(elaboration : Interface.Lookups.elaboration)
+    (key : Names.key) ~(definition : Syntax.definition) ~capability_uses =
+  match definition.kind with
+  | (Function _ | Test _) when is_checked interface key -> (
+      match (elaboration.read_elaborated_interface key).clause_entries.uses_entries with
+      | [] -> []
+      | entries -> report_unused interface key ~capability_uses entries)
   | _ -> []

@@ -28,12 +28,20 @@ type 'bounds scope = {
 
 type modifies_entry = { origin : Source.origin; part : Types.modified }
 
+type uses_entry = {
+  capability_reference : Syntax.id;
+  range : Source.origin Catalog.range;
+  capabilities : Types.capability list;
+}
+
+type clause_entries = { uses_entries : uses_entry list; modifies_entries : modifies_entry list }
+
 type elaborated_interface = {
   interface : interface;
   diagnostics : Catalog.Interface.t list;
   applications : (Syntax.id * Types.application) list;
   scope : known_bounds scope;
-  modifies_entries : modifies_entry list;
+  clause_entries : clause_entries;
 }
 
 type container =

@@ -266,6 +266,19 @@ let elaborate_modifies context ~(parameters : clause_parameter list) (clauses : 
 let list_modified_parts entries =
   List.map (fun (entry : Environment.modifies_entry) -> entry.part) entries
 
+let list_used_capabilities entries =
+  List.concat_map (fun (entry : Environment.uses_entry) -> entry.capabilities) entries
+
+let no_clause_entries : Environment.clause_entries = { uses_entries = []; modifies_entries = [] }
+
+let cover_capability_use (use : Syntax.capability_use) : Source.origin Catalog.range =
+  {
+    covering =
+      Source.Written use.capability.id
+      :: List.map (fun (bound : Syntax.bound_condition) -> Source.Written bound.id) use.unless
+      @ List.map (fun (value : Syntax.expression) -> Source.Written value.id) use.unless_values;
+  }
+
 let rec elaborate_type context (written : Syntax.type_expression) : Types.ty =
   match written.kind with
   | Path_type path -> elaborate_path_type context path
@@ -599,10 +612,10 @@ and elaborate_mode = function
   | Some Own -> Language.Mode.Own
 
 and elaborate_common_clauses context ~parameters clauses =
-  let uses = elaborate_uses context clauses in
+  let uses, uses_entries = elaborate_uses context clauses in
   report_time_of_run_forever context ~uses clauses;
   let modifies_entries = elaborate_modifies context ~parameters clauses in
-  (uses, modifies_entries)
+  (uses, { Environment.uses_entries; modifies_entries })
 
 and elaborate_function_type context (written : Syntax.function_type) :
     (Types.function_type, Catalog.reported) Stdlib.result =
@@ -622,7 +635,7 @@ and elaborate_function_type context (written : Syntax.function_type) :
         { name = Option.map (fun (name : Syntax.name) -> name.text) input.name; mode; type_ })
       written.inputs inputs
   in
-  let uses, modifies_entries = elaborate_common_clauses context ~parameters written.clauses in
+  let uses, clause_entries = elaborate_common_clauses context ~parameters written.clauses in
   match elaborate_costs context written.clauses with
   | Ok costs ->
       Ok
@@ -631,7 +644,7 @@ and elaborate_function_type context (written : Syntax.function_type) :
           output;
           uses;
           costs = List.sort_uniq compare costs;
-          modifies = List.sort_uniq compare (list_modified_parts modifies_entries);
+          modifies = List.sort_uniq compare (list_modified_parts clause_entries.modifies_entries);
         }
   | Error report -> Error report
 
@@ -651,32 +664,40 @@ and report_time_of_run_forever context ~uses (clauses : Syntax.clause list) =
       clauses
 
 and elaborate_uses context clauses =
-  Types.make_capability_set
-    (List.concat_map
-       (fun (clause : Syntax.clause) ->
-         match clause.kind with Uses uses -> elaborate_capability_uses context uses | _ -> [])
-       clauses)
+  let elaborated =
+    List.concat_map
+      (fun (clause : Syntax.clause) ->
+        match clause.kind with
+        | Uses uses -> List.map (elaborate_capability_use context) uses
+        | _ -> [])
+      clauses
+  in
+  (Types.make_capability_set (List.concat_map snd elaborated), List.map fst elaborated)
 
 and elaborate_capability_uses context uses =
-  List.concat_map
-    (fun (use : Syntax.capability_use) ->
-      let capabilities = elaborate_capability context use.capability in
-      match (use.unless, use.unless_values) with
-      | [], [] -> capabilities
-      | unless, [] ->
-          let unless = elaborate_condition context unless in
-          List.filter_map (fun capability -> Types.make_unless capability unless) capabilities
-      | unless, (first :: _ : Syntax.expression list) ->
-          let report condition =
-            ignore
-              (record_diagnostic context.diagnostics
-                 (Misplaced_value_condition { at = Written first.id; condition }));
-            capabilities
-          in
-          if context.is_in_capability then report In_capability_method
-          else if unless <> [] then report Joined_with_bound
-          else List.map (fun capability -> Types.Capability_unless_values capability) capabilities)
-    uses
+  List.concat_map (fun use -> snd (elaborate_capability_use context use)) uses
+
+and elaborate_capability_use context (use : Syntax.capability_use) =
+  let capabilities = elaborate_capability context use.capability in
+  let entry : Environment.uses_entry =
+    { capability_reference = use.capability.id; range = cover_capability_use use; capabilities }
+  in
+  match (use.unless, use.unless_values) with
+  | [], [] -> (entry, capabilities)
+  | unless, [] ->
+      let unless = elaborate_condition context unless in
+      (entry, List.filter_map (fun capability -> Types.make_unless capability unless) capabilities)
+  | unless, (first :: _ : Syntax.expression list) ->
+      let report condition =
+        ignore
+          (record_diagnostic context.diagnostics
+             (Misplaced_value_condition { at = Written first.id; condition }));
+        (entry, capabilities)
+      in
+      if context.is_in_capability then report In_capability_method
+      else if unless <> [] then report Joined_with_bound
+      else
+        (entry, List.map (fun capability -> Types.Capability_unless_values capability) capabilities)
 
 and elaborate_costs context clauses : (Types.cost list, Catalog.reported) Stdlib.result =
   let report_error diagnostic = Error (record_diagnostic context.diagnostics diagnostic) in
@@ -958,7 +979,7 @@ let report_time_of_parameters_that_run_forever context ~(parameters : Types.para
     clauses
 
 let elaborate_signature context ~owner ~head ~self_type (written : Syntax.signature) :
-    Types.signature * Environment.modifies_entry list =
+    Types.signature * Environment.clause_entries =
   let own = elaborate_generics context owner written.generics in
   let generics_ = head @ own in
   let receiver =
@@ -996,7 +1017,7 @@ let elaborate_signature context ~owner ~head ~self_type (written : Syntax.signat
           { name = Some parameter.name; mode = parameter.mode; type_ = parameter.type_ })
         parameters
   in
-  let uses, modifies_entries =
+  let uses, clause_entries =
     elaborate_common_clauses context ~parameters:clause_parameters written.clauses
   in
   report_time_of_parameters_that_run_forever context ~parameters written.clauses;
@@ -1015,7 +1036,7 @@ let elaborate_signature context ~owner ~head ~self_type (written : Syntax.signat
       output;
       uses;
       costs = list_constant_costs written.clauses;
-      modifies = list_modified_parts modifies_entries;
+      modifies = list_modified_parts clause_entries.modifies_entries;
       specification_only =
         Well_known.is Model owner
         || Types.mentions_specification_only_type parameters output
@@ -1023,7 +1044,7 @@ let elaborate_signature context ~owner ~head ~self_type (written : Syntax.signat
              (Option.bind receiver (fun (_, self) -> Types.find_specification_only_type self));
       capture_free_parameters = Types.list_capture_free_parameters parameters;
     },
-    modifies_entries )
+    clause_entries )
 
 let elaborate_type_head context owner (head : Syntax.type_head) =
   let generics = elaborate_generics context owner head.generics in
@@ -1324,14 +1345,14 @@ let elaborate_header (lookups : Lookups.elaboration) (key : Names.key) =
             container_applications = List.rev !(context.applications);
           }
 
-let make_elaborated_interface ?(modifies_entries = []) context interface :
+let make_elaborated_interface ?(clause_entries = no_clause_entries) context interface :
     Environment.elaborated_interface =
   {
     interface;
     diagnostics = List.rev !(context.diagnostics);
     applications = List.rev !(context.applications);
     scope = close_scope context.lookups (make_scope context);
-    modifies_entries;
+    clause_entries;
   }
 
 let list_methods (lookups : Lookups.elaboration) key =
@@ -1443,7 +1464,7 @@ let make_container_interface lookups (key : Names.key) (header : Environment.hea
     diagnostics = [];
     applications = header.container_applications;
     scope = close_scope lookups header.container_scope;
-    modifies_entries = [];
+    clause_entries = no_clause_entries;
   }
 
 let elaborate_member (lookups : Lookups.elaboration) ~path resolved (definition : Syntax.definition)
@@ -1456,12 +1477,12 @@ let elaborate_member (lookups : Lookups.elaboration) ~path resolved (definition 
         | Capability_parts -> true
         | Trait_parts _ | Impl_parts _ -> false
       in
-      let signature, modifies_entries =
+      let signature, clause_entries =
         elaborate_signature
           { context with self_capabilities = []; is_in_capability }
           ~owner:path ~head:[] ~self_type:header.container_scope.self_type signature
       in
-      make_elaborated_interface ~modifies_entries context (Function_interface signature)
+      make_elaborated_interface ~clause_entries context (Function_interface signature)
   | _ -> make_elaborated_interface context (Error_interface Catalog.reported_elsewhere)
 
 let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
@@ -1498,10 +1519,10 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
                     (generics, Some self)
               in
               let context = { context with self_type } in
-              let elaborated, modifies_entries =
+              let elaborated, clause_entries =
                 elaborate_signature context ~owner:path ~head ~self_type signature
               in
-              make_elaborated_interface ~modifies_entries context (Function_interface elaborated)
+              make_elaborated_interface ~clause_entries context (Function_interface elaborated)
           | Type_definition { is_tuple; generics; body; clauses; _ } ->
               let type_generics = elaborate_generics context path generics in
               let self =
@@ -1555,7 +1576,19 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
               make_elaborated_interface context
                 (Constant_interface { constant_type = elaborate_type context type_ })
           | Test { uses; _ } ->
-              make_elaborated_interface context
+              let uses_entries =
+                List.map
+                  (fun (capability : Syntax.capability_reference) : Environment.uses_entry ->
+                    {
+                      capability_reference = capability.id;
+                      range = { covering = [ Written capability.id ] };
+                      capabilities = elaborate_capability context capability;
+                    })
+                  uses
+              in
+              make_elaborated_interface
+                ~clause_entries:{ no_clause_entries with uses_entries }
+                context
                 (Test_interface
                    {
                      generics = [];
@@ -1563,7 +1596,7 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
                      receiver = None;
                      parameters = [];
                      output = Returns Types.unit;
-                     uses = elaborate_capabilities context uses;
+                     uses = Types.make_capability_set (list_used_capabilities uses_entries);
                      costs = [];
                      modifies = [];
                      specification_only = false;
@@ -1573,10 +1606,12 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
               let signature : Syntax.signature =
                 { name = Plain_name name; generics; parameters; result = None; clauses }
               in
-              let elaborated, _ =
+              let elaborated, clause_entries =
                 elaborate_signature context ~owner:path ~head:[] ~self_type:None signature
               in
-              make_elaborated_interface context
+              make_elaborated_interface
+                ~clause_entries:{ clause_entries with modifies_entries = [] }
+                context
                 (Theorem_interface { elaborated with specification_only = true })
           | Law_proof { trait_; law; type_; _ } -> (
               let generics, for_type = elaborate_type_head context path type_ in

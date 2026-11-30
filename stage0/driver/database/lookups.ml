@@ -163,7 +163,8 @@ let make_ownership database recorder : Ownership.Lookups.t =
       (fun key -> fst (read_of_key database recorder Facts.ownership_modes key));
     list_mode_keywords = (fun key -> snd (read_of_key database recorder Facts.ownership_modes key));
     list_modifies_entries =
-      (fun key -> (read_of_key database recorder Facts.checked_elaborated key).modifies_entries);
+      (fun key ->
+        (read_of_key database recorder Facts.checked_elaborated key).clause_entries.modifies_entries);
     interface = make_interface_with database recorder ~is_checked:true names;
   }
 

@@ -9,6 +9,7 @@ type t = {
   tables : Tables.t;
   tables_with_holes : Tables.t option;
   context : Interface.Elaborator.t;
+  uses_entries : Interface.Environment.uses_entry list;
   law_parameters : (string * Types.ty) list;
   package : Path.package;
   counters : counters;
@@ -1890,6 +1891,18 @@ let build_contract form env (clauses : Syntax.clause list) : Core.contract =
         | Cost cost -> Some (fun form -> [ build_cost form env ~origin:(Written clause.id) cost ])
         | _ -> None)
   in
+  let list_entry_capabilities (use : Syntax.capability_use) =
+    match
+      List.find_opt
+        (fun (entry : Interface.Environment.uses_entry) ->
+          entry.capability_reference = use.capability.id)
+        form.uses_entries
+    with
+    | Some entry -> entry.capabilities
+    | None ->
+        raise_bug "the elaborated interface holds no `uses` entry for %s"
+          (show_node use.capability.id)
+  in
   let conditional_uses =
     List.concat_map
       (fun (clause : Syntax.clause) ->
@@ -1906,9 +1919,7 @@ let build_contract form env (clauses : Syntax.clause list) : Core.contract =
                       (Types.list_capabilities
                          (Interface.Impls.normalize_capabilities form.lookups.interface
                             ~list_bounds:(list_bounds form)
-                            (Types.make_capability_set
-                               (Interface.Elaborator.elaborate_capability form.context
-                                  use.capability)))))
+                            (Types.make_capability_set (list_entry_capabilities use)))))
               uses
         | Requires _ | Ensures _ | Decreases _ | Modifies _ | Cost _ | Clause_error -> [])
       clauses
@@ -2153,8 +2164,9 @@ let rec replace_holes type_ =
 and replace_capability_holes capabilities =
   Types.map_capability_types replace_holes (Types.map_trait replace_holes) capabilities
 
-let build lookups ~signatures ~resolved ~tables ~context ~package ~key ~definition ~elaborated
-    ~law_parameters ~checks_body ~has_syntax_error : Core.t =
+let build lookups ~signatures ~resolved ~tables ~context ~package ~key ~definition
+    ~(elaborated : Interface.Environment.elaborated_interface) ~law_parameters ~checks_body
+    ~has_syntax_error : Core.t =
   let tables_with_holes =
     if Tables.exists_type (function Types.Hole -> true | _ -> false) tables then Some tables
     else None
@@ -2173,6 +2185,7 @@ let build lookups ~signatures ~resolved ~tables ~context ~package ~key ~definiti
         | None -> tables);
       tables_with_holes;
       context;
+      uses_entries = elaborated.clause_entries.uses_entries;
       law_parameters;
       package;
       counters = { next_node_id = 0; next_synthetic_local = 0 };
