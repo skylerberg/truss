@@ -2132,9 +2132,6 @@ let () =
       expect_proven Fixtures.Prover.tree_node_with_one_allocation);
   Harness.test "a recursive call's quantified ensures reads a field under its quantifier" (fun () ->
       expect_proven Fixtures.Prover.tree_insert_keeping_every_key);
-  Harness.test
-    "an obligation whose quantified facts exhaust the steps is proven from its ground facts"
-    (fun () -> expect_proven Fixtures.Prover.product_bound_beside_a_growing_measure);
   Harness.test "nested loops are not linear" (fun () ->
       expect_not_proven
         (constant_step ^ Fixtures.Prover.nested_range_loops_ensured_linear)
@@ -3626,32 +3623,6 @@ let () =
       in
       if Logic.hash_term (nest "first") = Logic.hash_term (nest "second") then
         Harness.fail "the hash reads only the start of a term");
-  Harness.test "a conjunction under a premise splits into one pruned query per conjunct" (fun () ->
-      let make_symbol label = Logic.Symbol.Variable { label; numbers = [] } in
-      let premise = make_symbol "premise"
-      and first = make_symbol "first"
-      and second = make_symbol "second" in
-      let query =
-        {
-          Logic.declarations =
-            List.map (fun symbol -> Logic.Constant (symbol, Logic.Bool)) [ premise; first; second ];
-          facts = [ Logic.Symbol first ];
-          goal =
-            Logic.( ==> ) (Logic.Symbol premise)
-              (Logic.( &&& ) (Logic.Symbol first) (Logic.Symbol second));
-        }
-      in
-      match Logic.list_conjunct_queries query with
-      | [ about_first; about_second ] ->
-          if about_first.goal <> Logic.( ==> ) (Logic.Symbol premise) (Logic.Symbol first) then
-            Harness.fail "the first query's goal is not the first conjunct";
-          if about_second.goal <> Logic.( ==> ) (Logic.Symbol premise) (Logic.Symbol second) then
-            Harness.fail "the second query's goal is not the second conjunct";
-          if about_first.facts <> [ Logic.Symbol first ] then
-            Harness.fail "the first query lost the fact it reads";
-          if about_second.facts <> [] then
-            Harness.fail "the second query keeps a fact that its goal does not reach"
-      | queries -> Harness.fail "%d queries" (List.length queries));
   Harness.test "prune drops a fact whose premises contradict the goal's premises" (fun () ->
       let make_symbol label = Logic.Symbol.Variable { label; numbers = [] } in
       let scrutinee = make_symbol "scrutinee"
@@ -3753,10 +3724,8 @@ let () =
   let solve_one ?find_output solver request =
     List.hd (Solver.solve_all ?find_output solver [ request ])
   in
-  let find_stored_output (solved : Solver.solved) input_hash =
-    List.find_map
-      (fun (run : Solver.run) -> if run.input_hash = input_hash then Some run.output else None)
-      solved.runs
+  let find_stored_output ({ run; _ } : Solver.solved) input_hash =
+    if run.input_hash = input_hash then Some run.output else None
   in
   test "a stored run is read by its input hash, and Z3 is not run" (fun () ->
       let request = Solver.make_request (make_self_comparison Logic.Greater_equal) in
@@ -3766,16 +3735,14 @@ let () =
       if (solve_one ~find_output solver request).answer <> Solver.Proven then
         Harness.fail "expected the stored answer";
       if Solver.For_testing.count_queries_run solver <> 0 then Harness.fail "ran Z3");
-  test "each run that answers a request is reported with its input hash and Z3's output" (fun () ->
+  test "the run that answers a request is reported with its input hash and Z3's output" (fun () ->
       let request = Solver.make_request (make_self_comparison Logic.Less_equal) in
       let solver = find_solver () in
-      match (solve_one solver request).runs with
-      | [ { input_hash; output } ] ->
-          if input_hash <> Solver.hash_input (Solver.show_input request) then
-            Harness.fail "reported an unexpected input hash";
-          if not (String.starts_with ~prefix:"unsat" output) then
-            Harness.fail "reported the output %S" output
-      | runs -> Harness.fail "reported %d runs" (List.length runs));
+      let { input_hash; output } : Solver.run = (solve_one solver request).run in
+      if input_hash <> Solver.hash_input (Solver.show_input request) then
+        Harness.fail "reported an unexpected input hash";
+      if not (String.starts_with ~prefix:"unsat" output) then
+        Harness.fail "reported the output %S" output);
   test "requests with the same input are answered by one run" (fun () ->
       let request = Solver.make_request (make_self_comparison Logic.Less) in
       let solver = find_solver () in
@@ -3952,35 +3919,6 @@ let () =
                  diagnostic.message)
           then Harness.fail "message %S" diagnostic.message
       | diagnostics -> Harness.fail "%d diagnostics" (List.length diagnostics));
-  test
-    "a query whose quantified facts exhaust the steps is proven by E-matching, and the next query \
-     has model-based instantiation again" (fun () ->
-      let solver =
-        Solver.For_testing.make ~run_z3:(fun input ->
-            if
-              String.includes ~affix:"(set-option :smt.mbqi false)" input
-              && String.ends_with ~suffix:"(set-option :smt.mbqi true)\n" input
-            then "unsat\n"
-            else "unknown\n(:reason-unknown \"canceled\")\n(:rlimit 1000001)\n")
-      in
-      let positive = Logic.Symbol.Variable { label = "positive"; numbers = [] }
-      and bound = Logic.Symbol.Variable { label = "bound"; numbers = [] } in
-      let apply argument = Logic.Apply (positive, [ argument ]) in
-      let query =
-        {
-          Logic.declarations = [ Logic.Function (positive, [ Logic.Int ], Logic.Int) ];
-          facts =
-            [
-              Logic.forall
-                ~trigger:[ apply (Logic.Symbol bound) ]
-                ([ (bound, Logic.Int) ], Logic.less (Logic.int 0) (apply (Logic.Symbol bound)));
-            ];
-          goal = Logic.less (Logic.int 0) (apply (Logic.int 7));
-        }
-      in
-      match (solve_one solver (Solver.make_request query)).answer with
-      | Proven -> ()
-      | _ -> Harness.fail "expected the query proven by E-matching");
   test "deciding an edited body runs Z3 only for the queries that changed" (fun () ->
       let file = Support.parse_file "app.main" in
       let database =

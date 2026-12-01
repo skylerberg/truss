@@ -820,16 +820,13 @@ type answered_unit = {
 
 let list_distinct_solver_runs (solved : Solver.solved list) =
   let listed = Hashtbl.create 16 in
-  List.concat_map
-    (fun (solved : Solver.solved) ->
-      List.filter_map
-        (fun (run : Solver.run) : Store.solver_run option ->
-          if Hashtbl.mem listed run.input_hash then None
-          else begin
-            Hashtbl.replace listed run.input_hash ();
-            Some { input_hash = run.input_hash; output = run.output }
-          end)
-        solved.runs)
+  List.filter_map
+    (fun ({ run; _ } : Solver.solved) : Store.solver_run option ->
+      if Hashtbl.mem listed run.input_hash then None
+      else begin
+        Hashtbl.replace listed run.input_hash ();
+        Some { input_hash = run.input_hash; output = run.output }
+      end)
     solved
 
 let split_by_counts counts values =

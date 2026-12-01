@@ -568,17 +568,9 @@ public fn prove_definition(
   let proof_item = prove(context, definition_id)
   let posed = pose(runs, proof_item)
   let requests = list_requests(posed)
-  let solved = solver.solve_all(mut solver_instance, requests)
-  var answers: List[solver.Answer] = []
-  for entry in own solved {
-    mut answers.push(own entry.answer)
-  }
+  let answers = solver.solve_all(mut solver_instance, requests)
   let refutation_requests = list_refutation_requests(posed, answers)
-  let solved_refutations = solver.solve_all(mut solver_instance, refutation_requests)
-  var refutations: List[solver.Answer] = []
-  for entry in own solved_refutations {
-    mut refutations.push(own entry.answer)
-  }
+  let refutations = solver.solve_all(mut solver_instance, refutation_requests)
   let proof_states = list_proof_states(posed, answers, refutations)
   var diagnostics: List[catalog.ProverDiagnostic] = []
   for proof_state in proof_states {

@@ -545,16 +545,17 @@ let nest_under_conditions facts =
   in
   nest [] (List.map split facts)
 
-let truncated_divide left right =
-  let is_nonnegative value = greater_equal value (Integer Z.zero) in
-  let div dividend divisor = Operation (Div, [ dividend; divisor ]) in
-  ite (is_nonnegative left)
-    (ite (is_nonnegative right) (div left right) (negate (div left (negate right))))
-    (ite (is_nonnegative right)
-       (negate (div (negate left) right))
-       (div (negate left) (negate right)))
+let divide left right = Operation (Div, [ left; right ])
 
-let truncated_remainder left right = subtract left (multiply right (truncated_divide left right))
+let truncated_divide left right =
+  match left with
+  | Integer value when Z.sign value >= 0 -> divide left right
+  | Integer value -> negate (divide (Integer (Z.neg value)) right)
+  | _ ->
+      ite
+        (greater_equal left (Integer Z.zero))
+        (divide left right)
+        (negate (divide (negate left) right))
 
 let integer_of_bits ~is_signed ~width bits =
   let unsigned = Operation (Bv2nat, [ bits ]) in
@@ -674,14 +675,6 @@ let list_free_constants term =
   List.rev !constants
 
 let has_quantifier = exists_subterm (function Forall _ | Exists _ -> true | _ -> false)
-
-let remove_quantified_facts query =
-  let rec list_ground_parts = function
-    | Operation (And, parts) -> List.concat_map list_ground_parts parts
-    | fact when has_quantifier fact -> []
-    | fact -> [ fact ]
-  in
-  { query with facts = List.concat_map list_ground_parts query.facts }
 
 let rec replace ~from ~into term =
   if term = from then into
@@ -1119,21 +1112,6 @@ let charge_bytes numbering count =
 let write_to_buffer numbering buffer text =
   charge_bytes numbering (String.length text);
   Buffer.add_string buffer text
-
-let list_conjunct_queries query =
-  let rec list_conjuncts = function
-    | Operation (And, parts) -> List.concat_map list_conjuncts parts
-    | Operation (Implies, [ premise; conclusion ]) ->
-        List.map (fun part -> Operation (Implies, [ premise; part ])) (list_conjuncts conclusion)
-    | goal -> [ goal ]
-  in
-  match list_conjuncts query.goal with
-  | [] | [ _ ] -> []
-  | goals ->
-      List.map
-        (fun goal ->
-          prune ~find_signature:(fun _ -> None) ~list_axioms:(fun _ -> []) { query with goal })
-        goals
 
 let rec render_sort_name numbering sort =
   render_smt_sort sort ~render_named:(fun sort ->

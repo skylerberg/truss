@@ -115,13 +115,18 @@ let translate_arithmetic (symbolic_state : State.symbolic_state) (site : Invocat
     (operation : Intrinsic.scalar) left right =
   let source = symbolic_state.source in
   let location = Facts.locate symbolic_state site.origin in
+  let quotient () =
+    match Encoding.find_bounds ty with
+    | Some (low, _) when Z.sign low >= 0 -> Logic.divide left right
+    | _ -> Logic.truncated_divide left right
+  in
   let exact, is_division =
     match operation with
     | Add -> (Logic.add left right, false)
     | Subtract -> (Logic.subtract left right, false)
     | Multiply -> (Logic.multiply left right, false)
-    | Divide -> (Logic.truncated_divide left right, true)
-    | Remainder -> (Logic.truncated_remainder left right, true)
+    | Divide -> (quotient (), true)
+    | Remainder -> (Logic.subtract left (Logic.multiply right (quotient ())), true)
     | _ -> Facts.raise_bug "`%s` is not arithmetic" (Intrinsic.show_operation (Scalar operation))
   in
   if is_division then
@@ -257,7 +262,7 @@ let translate_shift (symbolic_state : State.symbolic_state) ~(site : Invocation.
             Logic.(
               less_equal (multiply left scale) (Integer high)
               ==> equal shifted (multiply left scale))
-        | _ -> Logic.equal shifted (Logic.truncated_divide left scale))
+        | _ -> Logic.equal shifted (Logic.divide left scale))
   | _ -> ());
   shifted
 

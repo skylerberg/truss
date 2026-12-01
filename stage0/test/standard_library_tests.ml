@@ -100,17 +100,19 @@ let () =
                       (Database.prove database (In_files (list_clean files)))
                       (Lazy.from_val solver);
                     Database.commit database;
-                    List.iter
-                      (fun (file, text) ->
-                        let source = Source.create ~path:(Path.show_file file) text in
-                        List.iter
-                          (fun diagnostic ->
-                            Harness.fail "%s"
-                              (Diagnostic.render ~is_colored:false source diagnostic))
-                          (match Database.list_file_diagnostics database file with
-                          | [] -> Database.list_proof_diagnostics database file
-                          | errors -> errors))
-                      files));
+                    match
+                      List.concat_map
+                        (fun (file, text) ->
+                          let source = Source.create ~path:(Path.show_file file) text in
+                          List.map
+                            (Diagnostic.render ~is_colored:false source)
+                            (match Database.list_file_diagnostics database file with
+                            | [] -> Database.list_proof_diagnostics database file
+                            | errors -> errors))
+                        files
+                    with
+                    | [] -> ()
+                    | rendered -> Harness.fail "%s" (String.concat "" rendered)));
             Harness.test (name_lint_test name) (fun () ->
                 List.iter
                   (fun file ->

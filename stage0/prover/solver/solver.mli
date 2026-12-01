@@ -13,7 +13,7 @@ val show_input : request -> string
 val hash_input : string -> string
 
 type run = { input_hash : string; output : string }
-type solved = { answer : answer; runs : run list }
+type solved = { answer : answer; run : run }
 
 val solve_all : ?find_output:(string -> string option) -> t -> request list -> solved list
 

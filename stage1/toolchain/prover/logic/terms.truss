@@ -383,30 +383,26 @@ public fn nest_under_conditions(facts: List[Term]) -> Term
   nest_entries([], entries)
 }
 
-public fn truncated_divide(left: Term, right: Term) -> Term {
-  let zero = Term.Integer(value: math.BigInteger.zero())
-  let left_nonnegative = greater_equal(left.copy(), right: zero.copy())
-  let right_nonnegative = greater_equal(right.copy(), right: own zero)
-  let positive_positive = Term.Operation(operator: Operator.Div, arguments: [left.copy(), right.copy()])
-  let positive_negative = negate(
-    Term.Operation(operator: Operator.Div, arguments: [left.copy(), negate(right.copy())]),
-  )
-  let negative_positive = negate(
-    Term.Operation(operator: Operator.Div, arguments: [negate(left.copy()), right.copy()]),
-  )
-  let negative_negative = Term.Operation(
-    operator: Operator.Div,
-    arguments: [negate(left.copy()), negate(right.copy())],
-  )
-  ite(
-    own left_nonnegative,
-    then_branch: ite(right_nonnegative.copy(), then_branch: own positive_positive, else_branch: own positive_negative),
-    else_branch: ite(own right_nonnegative, then_branch: own negative_positive, else_branch: own negative_negative),
-  )
+public fn divide(left: Term, right: Term) -> Term {
+  Term.Operation(operator: Operator.Div, arguments: [left.copy(), right.copy()])
 }
 
-public fn truncated_remainder(left: Term, right: Term) -> Term {
-  subtract(left.copy(), right: multiply(right.copy(), right: truncated_divide(left, right)))
+public fn truncated_divide(left: Term, right: Term) -> Term {
+  match left {
+    Integer(value) => {
+      if value.sign() >= 0 {
+        divide(left, right)
+      } else {
+        negate(divide(Term.Integer(value: value.negate()), right))
+      }
+    }
+    _ =>
+      ite(
+        greater_equal(left.copy(), right: Term.Integer(value: math.BigInteger.zero())),
+        then_branch: divide(left, right),
+        else_branch: negate(divide(negate(left.copy()), right)),
+      )
+  }
 }
 
 public fn integer_of_bits(is_signed: Bool, width: UInt64, bits: own Term) -> Term {
@@ -715,33 +711,6 @@ public fn has_quantifier(term: Term) -> Bool {
       _ => false
     }
   })
-}
-
-fn collect_ground_parts(fact: Term, output: mut List[Term])
-  uses RunForever
-{
-  match fact {
-    Operation(operator: And, arguments) => {
-      for argument in arguments {
-        collect_ground_parts(argument, mut output)
-      }
-    }
-    _ => {
-      if !has_quantifier(fact) {
-        mut output.push(fact.copy())
-      }
-    }
-  }
-}
-
-public fn remove_quantified_facts(query: Query) -> Query
-  uses RunForever
-{
-  var facts: List[Term] = []
-  for fact in query.facts {
-    collect_ground_parts(fact, output: mut facts)
-  }
-  Query(declarations: query.declarations.copy(), facts: own facts, goal: query.goal.copy())
 }
 
 fn list_bound_symbols(variables: List[BoundVariable]) -> List[Symbol] {

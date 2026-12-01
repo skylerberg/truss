@@ -877,16 +877,28 @@ develop as well as make it easier to bootstrap the compiler in parts.
   process, so a query solved beside another takes a different number of
   steps, and the step limit then decides differently from one run to the
   next.
-- **A query that Z3 does not decide is asked again.** If its facts are
-  quantified, `Solver.solve` asks it with its ground facts alone, and, if
-  Z3 ran out of steps, with E-matching alone, as Dafny runs Z3. If Z3 ran
-  out of steps, it then asks one goal conjunct at a time. Model-based
-  instantiation checks each quantified fact against a candidate model, and
-  a fact with a product of two unknowns, such as the axiom of a remainder,
-  sends that check into nonlinear arithmetic, which can spend every step
-  on a goal that E-matching proves. The E-matching run turns `auto_config`
-  and `smt.mbqi` off and back on, since a Z3 process keeps its options
-  across `(reset)`.
+- **Each query is asked once.** An answer of `unknown` is the verdict. A
+  proof that needs more steps than the limit fails, and a `proof` block
+  gives the solver the terms it needs, so the proof does not pass by a
+  second strategy that an unrelated edit can defeat.
+- **Z3 keeps its automatic configuration.** With `auto_config` on, Z3
+  picks its strategy from the static features of a query. For a query with
+  quantifiers it applies the settings that it tunes for AUFLIA benchmarks:
+  the macro finder rewrites a definitional axiom into a macro and drops the
+  axiom's trigger, phase selection assigns every literal false first, and
+  the eager instantiation threshold falls from 7 to 2 when one quantifier
+  has no trigger. A proof near the step limit can then fail after an edit
+  that adds an unrelated fact. Turning `auto_config` off, alone or with
+  `smt.case_split` 3 as Dafny and Viper run Z3, fails as many standard
+  library proofs as it repairs, and loses the setup that Z3 chooses for
+  bit-vector and floating-point queries.
+- **Division rounds toward zero through Z3's `div`.** `a / b` is `div(a, b)`
+  when `a` is not negative and `-div(-a, b)` when it is. The case split is
+  on the dividend alone: Z3's `div` rounds a dividend that is not negative
+  toward zero whatever the divisor's sign. A type without negative values
+  needs no split. `a % b` is `a - b * (a / b)`: from a remainder written as
+  Z3's `mod`, Z3 proves less in the same number of steps than from the
+  product written out.
 
 ### Documents
 

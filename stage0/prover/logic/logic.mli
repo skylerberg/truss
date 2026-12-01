@@ -158,14 +158,13 @@ val conjoin_condition : term -> term -> term
 val nest_under_conditions : term list -> term
 val is_matchable : term -> bool
 val disjunction : term list -> term
+val divide : term -> term -> term
 val truncated_divide : term -> term -> term
-val truncated_remainder : term -> term -> term
 val integer_of_bits : is_signed:bool -> width:int -> term -> term
 val mentions : symbol list -> term -> bool
 val decreases_lexicographically : term list -> term list -> term
 val list_free_constants : term -> symbol list
 val has_quantifier : term -> bool
-val remove_quantified_facts : query -> query
 val forall : ?trigger:term list -> (symbol * sort) list * term -> term
 val substitute : (symbol * term) list -> term -> term
 val replace : from:term -> into:term -> term -> term
@@ -184,6 +183,5 @@ val declare_derived :
   query ->
   query
 
-val list_conjunct_queries : query -> query list
 val show_term : term -> string
 val show_query : query -> string

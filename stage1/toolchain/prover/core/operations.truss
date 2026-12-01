@@ -303,6 +303,13 @@ fn declare_opaque_operation(
   term
 }
 
+fn make_quotient(value_type: types.Type, left: logic.Term, right: logic.Term) -> logic.Term {
+  match find_bounds(value_type) {
+    Some(bounds) if bounds.low.sign() >= 0 => logic.divide(left, right)
+    _ => logic.truncated_divide(left, right)
+  }
+}
+
 fn translate_arithmetic(
   query: mut Query,
   context: ProverContext,
@@ -321,8 +328,9 @@ fn translate_arithmetic(
     Add => logic.add(left.copy(), right.copy())
     Subtract => logic.subtract(left.copy(), right.copy())
     Multiply => logic.multiply(left.copy(), right.copy())
-    Divide => logic.truncated_divide(left, right)
-    Remainder => logic.truncated_remainder(left, right)
+    Divide => make_quotient(value_type, left, right)
+    Remainder =>
+      logic.subtract(left.copy(), right: logic.multiply(right.copy(), right: make_quotient(value_type, left, right)))
     _ =>
       Panic.crash(
         "Prover: `${intrinsic.show_operation(intrinsic.Operation.Scalar(scalar: operation))}` is not arithmetic",
@@ -643,7 +651,7 @@ fn translate_shift(
             ),
             conclusion: logic.equal(shifted.copy(), right: logic.multiply(left.copy(), right: own scale)),
           )
-        _ => logic.equal(shifted.copy(), right: logic.truncated_divide(left, right: scale))
+        _ => logic.equal(shifted.copy(), right: logic.divide(left, right: scale))
       }
       assume_fact(mut query, symbolic_state, term: shift_fact)
     }
