@@ -1,0 +1,13 @@
+type Counter(count: Int64)
+
+fn Counter.add(self, amount: Amountt) -> Int64 {
+  self.count
+}
+
+fn through_the_value(counter: Counter) -> Int64 {
+  counter.add(amount: 1)
+}
+
+fn through_the_type(counter: Counter) -> Int64 {
+  Counter.add(counter, amount: 1)
+}

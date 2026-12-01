@@ -166,7 +166,7 @@ public fn empty_type_facts(generics: own List[types.Generic] = []) -> TypeFacts 
 }
 
 public type InterfaceTable(
-  clean_definitions_by_path: Map[path.ItemPath, names.DefinitionId],
+  definitions_by_path: Map[path.ItemPath, names.DefinitionId],
   elaborated_by_definition: Map[names.DefinitionId, ElaboratedDefinition],
   headers_by_definition: Map[names.DefinitionId, Header],
   trait_headers_by_path: Map[path.ItemPath, resolve.TraitHeader],
@@ -183,7 +183,7 @@ public fn InterfaceTable.empty() -> InterfaceTable {
     mut builtin_shapes.insert(builtin, make_builtin_shape(builtin))
   }
   InterfaceTable(
-    clean_definitions_by_path: Map.with_capacity(0),
+    definitions_by_path: Map.with_capacity(0),
     elaborated_by_definition: Map.with_capacity(0),
     headers_by_definition: Map.with_capacity(0),
     trait_headers_by_path: Map.with_capacity(0),
@@ -196,7 +196,7 @@ public fn InterfaceTable.empty() -> InterfaceTable {
 }
 
 public fn ElaboratedDefinition.is_clean(self) -> Bool {
-  self.diagnostics.is_empty() && !(self.interface is ErrorInterface(_))
+  !(self.interface is ErrorInterface(_))
 }
 
 public fn InterfaceTable.insert_body(
@@ -220,8 +220,8 @@ public fn InterfaceTable.insert_elaborated(
   declaration: names.Declaration,
   elaborated: own ElaboratedDefinition,
 ) {
-  if !declaration.is_duplicate && elaborated.is_clean() {
-    mut self.clean_definitions_by_path.insert(declaration.item_path.copy(), declaration.id)
+  if !declaration.is_duplicate {
+    mut self.definitions_by_path.insert(declaration.item_path.copy(), declaration.id)
   }
   mut self.elaborated_by_definition.insert(declaration.id, own elaborated)
 }
@@ -278,7 +278,7 @@ public fn InterfaceTable.append_diagnostics(
 }
 
 public fn InterfaceTable.find_interface(self, item_path: path.ItemPath) -> Option[view Interface] {
-  match self.clean_definitions_by_path.get(item_path) {
+  match self.definitions_by_path.get(item_path) {
     Some(definition_id) => match self.elaborated_by_definition.get(definition_id) {
       Some(elaborated) => Some(elaborated.interface)
       None => None

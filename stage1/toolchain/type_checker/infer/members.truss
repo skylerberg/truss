@@ -74,6 +74,16 @@ fn find_variants(
   }
 }
 
+fn replace_failed_type(interface_table: interface.InterfaceTable, value_type: types.Type) -> types.Type {
+  match value_type {
+    Named(item_path, ..) => match interface.find_interface_error(interface_table, item_path) {
+      Some(reported) => types.Type.Error(reported)
+      None => value_type.copy()
+    }
+    _ => value_type.copy()
+  }
+}
+
 fn are_fields_visible(
   interface_table: interface.InterfaceTable,
   package: path.Package,

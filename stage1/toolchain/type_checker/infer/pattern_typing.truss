@@ -144,7 +144,7 @@ fn check_pattern_with(
   let scrutinee_type = state_normalize(mut state, program, interface_table, value_type: expected)
   record_scrutinee_type(mut state, written.id, scrutinee_type)
   let value_type = match written.kind {
-    Variant(..) | Record(..) | Tuple(..) => types.strip_view(scrutinee_type)
+    Variant(..) | Record(..) | Tuple(..) => replace_failed_type(interface_table, types.strip_view(scrutinee_type))
     _ => scrutinee_type.copy()
   }
   match written.kind {

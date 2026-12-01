@@ -1,0 +1,5 @@
+type Config(name: String, port: Portt)
+
+fn renamed(config: own Config) -> Config {
+  own config with (name: "renamed")
+}

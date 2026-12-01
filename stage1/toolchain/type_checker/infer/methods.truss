@@ -299,7 +299,7 @@ fn check_named_method_call(
     )
     Definition(kind: Function, item_path) | Definition(kind: Theorem, item_path) => {
       match find_function_signature(mut state, program, interface_table, item_path) {
-        Some(signature) => {
+        Ok(Some(signature)) => {
           let written_type_args = resolution.type_arguments.copy().unwrap_or([])
           check_named_call(
             mut state,
@@ -314,7 +314,9 @@ fn check_named_method_call(
             expected,
           )
         }
-        None => Panic.crash("Infer: `${path.show(item_path)}` has no signature")
+        Ok(None) => Panic.crash("Infer: `${path.show(item_path)}` has no signature")
+        Err(reported) =>
+          check_arguments_alone(mut state, program, interface_table, env, arguments, unknown: types.Type.Error(reported))
       }
     }
     Definition(kind: Trait, ..)
@@ -868,8 +870,10 @@ fn check_static_named_or_param_call(
       )
     Ok(Visible(TypeMethod(method_path))) | Ok(Visible(ListMethod(method_path))) => {
       match find_function_signature(mut state, program, interface_table, method_path) {
-        None => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
-        Some(signature) => match signature.receiver {
+        Ok(None) => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+        Err(reported) =>
+          check_arguments_alone(mut state, program, interface_table, env, arguments, unknown: types.Type.Error(reported))
+        Ok(Some(signature)) => match signature.receiver {
           None => {
             let instance = instantiate_signature(
               mut state,
@@ -1400,11 +1404,13 @@ fn check_method_call(
       let method_receiver: Option[language.Mode] = match resolved {
         TypeMethod(method_path) | ListMethod(method_path) => {
           match find_function_signature(mut state, program, interface_table, method_path) {
-            Some(signature) => match signature.receiver {
+            Ok(Some(signature)) => match signature.receiver {
               Some(rec) => Some(rec.mode)
               None => None
             }
-            None => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+            Ok(None) => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+            Err(reported) =>
+              return check_arguments_alone(mut state, program, interface_table, env, arguments, unknown: types.Type.Error(reported))
           }
         }
         TraitMethodResolved(method_info, ..) => method_info.method_receiver
@@ -1712,8 +1718,8 @@ fn check_method_with_receiver(
   uses Panic, RunForever
 {
   let signature = match find_function_signature(mut state, program, interface_table, method_path) {
-    Some(sig) => sig
-    None => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+    Ok(Some(sig)) => sig
+    Ok(None) | Err(_) => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
   }
   let instance = instantiate_signature(
     mut state,

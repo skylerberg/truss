@@ -1,4 +1,5 @@
 use standard_library.well_known
+use support.diagnostic
 use support.language
 use support.path
 use type_checker.names
@@ -27,6 +28,13 @@ public fn is_specification(interface: Interface) -> Bool {
 
 public fn find_interface(table: InterfaceTable, item_path: path.ItemPath) -> Option[view Interface] {
   table.find_interface(item_path)
+}
+
+public fn find_interface_error(table: InterfaceTable, item_path: path.ItemPath) -> Option[diagnostic.Reported] {
+  match table.find_interface(item_path) {
+    Some(ErrorInterface(reported)) => Some(reported)
+    _ => None
+  }
 }
 
 fn make_builtin_shape(builtin: language.BuiltinType) -> types.TypeInterface {

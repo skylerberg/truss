@@ -80,7 +80,7 @@ fn check_name(
       ),
     )
     Definition(kind: Function, item_path) => match find_function_signature(mut state, program, interface_table, item_path) {
-      Some(signature) => {
+      Ok(Some(signature)) => {
         let instance = instantiate_signature(
           mut state,
           program,
@@ -110,7 +110,8 @@ fn check_name(
         )
         check_function_value(mut state, program, interface_table, value, instance)
       }
-      None => Panic.crash("Infer: `${path.show(item_path)}` has no signature")
+      Ok(None) => Panic.crash("Infer: `${path.show(item_path)}` has no signature")
+      Err(reported) => types.Type.Error(reported)
     }
     Definition(kind: Constant, item_path) => {
       record_resolution(
@@ -221,6 +222,9 @@ fn check_variant_value(
 ) -> types.Type
   uses Panic, RunForever
 {
+  if interface.find_interface_error(interface_table, type_path) is Some(reported) {
+    return types.Type.Error(reported)
+  }
   let owner_type = types.Type.Named(item_path: type_path.copy(), arguments: arguments.copy())
   record_resolution(
     mut state,
@@ -308,6 +312,9 @@ fn check_field(
 {
   let stripped = types.strip_view(base_type)
   if stripped is Named(item_path, arguments) {
+    if interface.find_interface_error(interface_table, item_path) is Some(reported) {
+      return types.Type.Error(reported)
+    }
     if find_fields(interface_table, item_path, arguments) is Some(fields) {
       for written in fields {
         if written.field_name == member.text {
@@ -481,7 +488,7 @@ fn resolve_static_member_method(
     }
     Ok(Visible(TypeMethod(method_path))) => {
       match find_function_signature(mut state, program, interface_table, method_path) {
-        Some(signature) => {
+        Ok(Some(signature)) => {
           let instance = instantiate_signature(
             mut state,
             program,
@@ -502,7 +509,8 @@ fn resolve_static_member_method(
           )
           check_function_value(mut state, program, interface_table, value, instance)
         }
-        None => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+        Ok(None) => Panic.crash("Infer: the method `${path.show(method_path)}` has no signature")
+        Err(reported) => types.Type.Error(reported)
       }
     }
     Ok(Visible(TraitMethodResolved(trait_reference, method_info))) =>
@@ -1134,7 +1142,7 @@ fn resolve_method(
   let forwarded: names.Lookup[ResolvedMethod] = match types.find_list_of_array(self_type) {
     Some(Named(item_path: list_path, ..)) => match lookup_method(state.declaration, program, list_path, name) {
       Visible(method_path) => match find_function_signature(mut state, program, interface_table, method_path) {
-        Some(signature) => match signature.receiver {
+        Ok(Some(signature)) => match signature.receiver {
           Some(receiver) => if receiver.mode == language.Mode.Read || receiver.mode == language.Mode.Mut {
             names.Lookup.Visible(value: ResolvedMethod.ListMethod(item_path: own method_path))
           } else {
@@ -1142,7 +1150,7 @@ fn resolve_method(
           }
           None => names.Lookup.Absent
         }
-        None => names.Lookup.Absent
+        Ok(None) | Err(_) => names.Lookup.Absent
       }
       Hidden(item_path: hidden_path, visibility) =>
         names.Lookup.Hidden(item_path: own hidden_path, visibility: visibility)

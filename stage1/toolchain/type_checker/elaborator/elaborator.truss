@@ -2385,8 +2385,13 @@ fn make_elaborated_interface(
 ) -> interface.ElaboratedDefinition
   uses Panic, RunForever
 {
+  let definition_interface = if context.diagnostics.is_empty() {
+    own elaborated
+  } else {
+    interface.Interface.ErrorInterface(diagnostic.reported_elsewhere)
+  }
   interface.ElaboratedDefinition(
-    interface: own elaborated,
+    interface: own definition_interface,
     diagnostics: context.diagnostics.copy(),
     applications: context.applications.copy(),
     scope: close_scope(table, program, make_scope(context)),

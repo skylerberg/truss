@@ -28,19 +28,11 @@ do not want to pot them.
 | "moving a broken definition changes nothing in its tree" | As above. | Neutral |
 | "an example's diagnostics include those of the methods declared inside it" | As above: stage1 has no parse of one definition apart from its file. | Neutral |
 
-## Patterns
-
-| stage0 test | Divergence | Verdict |
-|---|---|---|
-| "a match on a type whose field failed to resolve reports nothing more" | A field of `Broken`'s variant `B` names an unknown type. stage1 then has no interface for `Broken`, and reports the arm `A` as `types.unknown_variant` after the resolver's `resolve.unknown_name`. stage0 reports only the unknown name. | Regression |
-| "code that builds a type that failed to parse reports nothing more" | `type Entry = { name: String }` does not parse. stage1 reports `Entry(name: …)` as `types.not_a_record`; stage0 reports nothing beyond the syntax error. | Regression |
-
 ## Interfaces
 
 | stage0 test | Divergence | Verdict |
 |---|---|---|
 | "a test declares Panic or RunForever, which leaves it deterministic" | stage1 does not tell a deterministic test from an external one, so its `truss test` cannot cache a test's result. | Regression |
-| "a trait whose header did not parse satisfies every bound that names it" | stage1 reports `types.unsatisfied_bound` at a bound that names a trait whose header did not parse. | Regression |
 
 ## Core forms
 
@@ -241,8 +233,7 @@ probe, so the test has nothing to read.
 | "a negated local of literals decided unsigned is reported as a negated unsigned value" | As above. | Regression |
 | "a loop over a range of literals in a local takes their type from an operand in the body" | As above, and the valid loop is rejected with `types.mismatched_integers`. | Regression |
 | "an integer pattern excludes the types its value does not fit from the scrutinee" | As above: stage1 reports `types.mismatched_integers` where stage0 reports `types.literal_out_of_range`. | Regression |
-| "a call to a function whose parameter type is unknown reports nothing" | stage1 stops with a compiler bug in inference instead of reporting the error. | Regression |
-| "a capability parameter takes no written type argument" | As above. | Regression |
+| "a capability parameter takes no written type argument" | stage1 stops with a compiler bug in inference instead of reporting the error. | Regression |
 | "a variant that its type does not have is one error" | As above. | Regression |
 | "explicit type arguments give exactly the function's own" | As above. | Regression |
 | "a call to a function whose signature fails a check reports nothing" | stage1 checks a call of a function whose signature has an error, and reports a mismatch at the call besides the error in the signature. | Regression |

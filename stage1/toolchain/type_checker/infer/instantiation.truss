@@ -487,11 +487,14 @@ fn find_function_signature(
   program: names.Program,
   interface_table: interface.InterfaceTable,
   item_path: path.ItemPath,
-) -> Option[types.Signature]
+) -> Result[Option[types.Signature], diagnostic.Reported]
   uses Panic, RunForever
 {
   match intrinsic.find_operation(item_path) {
-    Some(operation) => Some(intrinsic_signatures.make_signature(operation))
-    None => read_cached_signature(mut state.signatures, interface_table, program, item_path)
+    Some(operation) => Ok(Some(intrinsic_signatures.make_signature(operation)))
+    None => match interface.find_interface_error(interface_table, item_path) {
+      Some(reported) => Err(reported)
+      None => Ok(read_cached_signature(mut state.signatures, interface_table, program, item_path))
+    }
   }
 }

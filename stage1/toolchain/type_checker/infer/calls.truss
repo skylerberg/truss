@@ -723,7 +723,7 @@ fn find_record_fields(
 ) -> Result[RecordFieldsMatch, types.Type]
   uses Panic, RunForever
 {
-  let normalized = state_normalize(mut state, program, interface_table, value_type)
+  let normalized = replace_failed_type(interface_table, state_normalize(mut state, program, interface_table, value_type))
   match normalized {
     Named(item_path, arguments) => match find_fields(interface_table, item_path, arguments) {
       Some(fields) => Ok(RecordFieldsMatch(item_path: item_path.copy(), fields: own fields))
@@ -857,6 +857,9 @@ fn construct_value(
 ) -> types.Type
   uses Panic, RunForever
 {
+  if interface.find_interface_error(interface_table, type_path) is Some(reported) {
+    return check_arguments_alone(mut state, program, interface_table, env, arguments, unknown: types.Type.Error(reported))
+  }
   let resolved_type_args = match type_arguments {
     Some(written) => written.copy()
     None => instantiate_type(mut state, program, interface_table, written: value.id, item_path: type_path)

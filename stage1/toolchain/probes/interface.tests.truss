@@ -3810,6 +3810,23 @@ test "a type takes no constraint among its arguments" uses Environment, FileRead
   )
 }
 
+test "a trait whose header did not parse satisfies every bound that names it" uses Environment, FileRead, Panic, RunForever {
+  let bound_on_a_broken_trait = """
+    trait Shape[ {
+    }
+
+    type Holder[Value: Shape](value: Value)
+
+    type P(x: Int64)
+
+    fn f(holder: Holder[P]) {}
+
+    """
+  testing.expect_no_diagnostics(
+    list_diagnostics_allowing_syntax_errors(make_probe(bound_on_a_broken_trait), passes: [pipeline.Pass.Interfaces]),
+  )
+}
+
 test "a capability's impl must give every method" uses Environment, FileRead, Panic, RunForever {
   let journal_impl_missing_a_method = """
     capability Journal {

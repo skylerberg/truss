@@ -92,6 +92,23 @@ test "a match on a type that failed to parse reports nothing more" uses Environm
   }
 }
 
+test "a match on a type whose field failed to resolve reports nothing more" uses Environment, FileRead, Panic, RunForever {
+  let match_on_a_type_with_an_unresolved_field = """
+    type Broken =
+      | A
+      | B(x: Missing)
+
+    fn f(broken: Broken) -> Int64 {
+      match broken {
+        A => 1
+      }
+    }
+
+    """
+  let codes = list_pattern_codes_allowing_syntax_errors(match_on_a_type_with_an_unresolved_field)
+  testing.expect_strings("codes", expected: ["resolve.unknown_name"], actual: codes)
+}
+
 test "a let whose type reaches an unresolved field type still reports that it can fail" uses Environment, FileRead, Panic, RunForever {
   let let_on_a_type_that_reaches_an_unresolved_field = """
     type Broken =
@@ -113,6 +130,15 @@ test "a let whose type reaches an unresolved field type still reports that it ca
   var codes = list_pattern_codes_allowing_syntax_errors(let_on_a_type_that_reaches_an_unresolved_field)
   mut codes.sort()
   testing.expect_strings("codes", expected: ["patterns.refutable", "resolve.unknown_name"], actual: codes)
+}
+
+test "code that builds a type that failed to parse reports nothing more" uses Environment, FileRead, Panic, RunForever {
+  for argument in ["own name", "\"\${name}\""] {
+    let codes = list_pattern_codes_allowing_syntax_errors(
+      "type Entry = {\n  name: String\n}\n\nfn built(name: own String) -> Entry {\n  Entry(name: ${argument})\n}\n",
+    )
+    testing.expect_strings("codes", expected: [], actual: codes)
+  }
 }
 
 test "a pattern that names a constant whose value fails to check reports only its error" uses Environment, FileRead, Panic, RunForever {

@@ -4212,6 +4212,48 @@ test "a type without the operator's trait is an error" uses Environment, FileRea
   )
 }
 
+test "a call to a function whose parameter type is unknown reports nothing" uses Environment, FileRead, Panic, RunForever {
+  let call_of_a_function_with_a_misspelled_parameter_type = """
+    fn reveal(secret: Secrett) -> Int64 {
+      0
+    }
+
+    fn caller() -> Int64 {
+      reveal(true)
+    }
+
+    """
+  expect_one_diagnostic(
+    call_of_a_function_with_a_misspelled_parameter_type,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+  )
+}
+
+test "a call to a method whose parameter type is unknown reports nothing" uses Environment, FileRead, Panic, RunForever {
+  let call_of_a_method_with_a_misspelled_parameter_type = """
+    type Counter(count: Int64)
+
+    fn Counter.add(self, amount: Amountt) -> Int64 {
+      self.count
+    }
+
+    fn through_the_value(counter: Counter) -> Int64 {
+      counter.add(amount: 1)
+    }
+
+    fn through_the_type(counter: Counter) -> Int64 {
+      Counter.add(counter, amount: 1)
+    }
+
+    """
+  expect_one_diagnostic(
+    call_of_a_method_with_a_misspelled_parameter_type,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+  )
+}
+
 test "arguments without labels are passed by position" uses Environment, FileRead, Panic, RunForever {
   let text = """
     fn copy_file(source: Int64, destination: Int64) {}
@@ -12867,6 +12909,22 @@ test "with updates a field once" uses Environment, FileRead, Panic, RunForever {
   expect_one_diagnostic(
     record_update_of_a_field_and_its_part,
     code: diagnostic.Code.Types(diagnostic.TypesCode.RepeatedArgument),
+    passes: inference_passes,
+  )
+}
+
+test "a record update of a type whose field failed to resolve reports nothing more" uses Environment, FileRead, Panic, RunForever {
+  let record_update_of_a_type_with_an_unresolved_field = """
+    type Config(name: String, port: Portt)
+
+    fn renamed(config: own Config) -> Config {
+      own config with (name: "renamed")
+    }
+
+    """
+  expect_one_diagnostic(
+    record_update_of_a_type_with_an_unresolved_field,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
     passes: inference_passes,
   )
 }
