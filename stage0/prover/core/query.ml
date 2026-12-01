@@ -1,7 +1,6 @@
 type t = {
   mutable declarations : Logic.declaration list;
   declared : Logic.sort list Tables.Symbol_table.t;
-  definitions : unit Tables.Symbol_table.t;
   stated : unit Tables.Stated_table.t;
   defined_terms : Logic.term Tables.Term_table.t;
   specified_terms : unit Tables.Term_table.t;
@@ -22,7 +21,6 @@ let create () =
   {
     declarations = [];
     declared = Tables.Symbol_table.create 64;
-    definitions = Tables.Symbol_table.create 8;
     stated = Tables.Stated_table.create 64;
     defined_terms = Tables.Term_table.create 16;
     specified_terms = Tables.Term_table.create 16;
@@ -52,15 +50,9 @@ let declare query (declaration : Logic.declaration) =
   match declaration with
   | Constant (name, _) -> declare_symbol name []
   | Function (name, arguments, _) -> declare_symbol name arguments
-  | Definition { symbol; _ } ->
-      if not (Tables.Symbol_table.mem query.definitions symbol) then begin
-        Tables.Symbol_table.replace query.definitions symbol ();
-        query.declarations <- declaration :: query.declarations
-      end
   | Datatype _ -> invalid_arg "Query.declare: a datatype is derived from its sort"
 
 let find_argument_sorts query symbol = Tables.Symbol_table.find_opt query.declared symbol
-let is_defined query symbol = Tables.Symbol_table.mem query.definitions symbol
 let add_fact query fact = query.facts <- Fact_list.add fact query.facts
 let assume query ~under fact = add_fact query (Logic.( ==> ) under fact)
 
@@ -234,7 +226,7 @@ let make_obligation query ~find_signature ~list_axioms ~list_constructors ~condi
         (List.filter_map
            (function
              | Logic.Function (symbol, _, _) -> Tables.Symbol_table.find_opt query.withheld symbol
-             | Constant _ | Definition _ | Datatype _ -> None)
+             | Constant _ | Datatype _ -> None)
            pruned.declarations);
     refutation =
       (match goal with

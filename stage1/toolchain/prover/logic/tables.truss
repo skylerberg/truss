@@ -110,36 +110,6 @@ fn symbol_table_replace[Value](table: mut SymbolTable[Value], key: own Symbol, v
   mut table.buckets.insert(hash, own bucket)
 }
 
-fn symbol_table_remove[Value](table: mut SymbolTable[Value], key: Symbol)
-  uses RunForever
-{
-  let hash = hash_symbol(key)
-  var bucket = match mut table.buckets.take(hash) {
-    Some(existing) => own existing
-    None => return
-  }
-  var retained: List[SymbolEntry[Value]] = List.with_capacity(bucket.length())
-  var removed = false
-  while !bucket.is_empty() {
-    match mut bucket.pop() {
-      Some(entry) => {
-        if !removed && equal_symbol(entry.key, right: key) {
-          removed = true
-          if table.count > 0 {
-            table.count -= 1
-          }
-        } else {
-          mut retained.push(own entry)
-        }
-      }
-      None => break
-    }
-  }
-  if !retained.is_empty() {
-    mut table.buckets.insert(hash, own retained)
-  }
-}
-
 type TermEntry[Value](key: Term, value: Value)
 
 type TermTable[Value](buckets: Map[UInt64, List[TermEntry[Value]]])

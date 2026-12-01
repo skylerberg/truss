@@ -164,14 +164,10 @@ let assume_can_call (symbolic_state : State.symbolic_state) (application : appli
                 (List.map (fun (name, (variable, _)) -> (name, Logic.Symbol variable)) closed)
             in
             let variables = List.map snd closed in
-            let renamed_can_call = rename can_call and applied = rename application.term in
+            let renamed_can_call = rename can_call and trigger = rename application.term in
             let covers term =
               Logic.is_matchable term
               && List.for_all (fun (name, _) -> Logic.mentions [ name ] term) variables
-            in
-            let trigger =
-              if Query.is_defined symbolic_state.query application.symbol then renamed_can_call
-              else applied
             in
             if covers trigger then
               assume_can_call_fact outside
@@ -251,7 +247,7 @@ let find_smaller_than_entry (symbolic_state : State.symbolic_state) (callee_clau
   | None, _ | _, None -> None
 
 let state_with_trigger (outer : State.symbolic_state) (application : application)
-    (contract : State.contract) ~substitution_of ~result_type ~group_member ~is_triggered =
+    (contract : State.contract) ~substitution_of ~group_member ~is_triggered =
   let symbol = application.symbol and sorts = application.sorts in
   let callee_clauses = contract.callee_clauses
   and precondition = Contracts.select_precondition_clauses contract in
@@ -323,7 +319,7 @@ let state_with_trigger (outer : State.symbolic_state) (application : application
       in
       match stated with
       | None -> ()
-      | Some (valid_arguments, smaller, readable_clauses) -> (
+      | Some (valid_arguments, smaller, readable_clauses) ->
           let typed_arguments =
             Logic.( &&& ) valid_arguments (Logic.nest_under_conditions typing_facts)
           in
@@ -345,23 +341,6 @@ let state_with_trigger (outer : State.symbolic_state) (application : application
                       (Logic.( ==> ) can_call (Logic.nest_under_conditions consequences)) )
             end
           in
-          let definition =
-            match (is_triggered, facts, readable_clauses) with
-            | true, [], [ (_, required, [ (_, Logic.Operation (Equal, [ left; right ]), _) ]) ] -> (
-                let defined_by body =
-                  if
-                    Logic.mentions [ symbol ] body
-                    || Encoding.find_bounds result_type <> None
-                    || not (Logic.has_quantifier body)
-                  then None
-                  else Some (required, body)
-                in
-                match (left, right) with
-                | _ when left = applied -> defined_by right
-                | _ when right = applied -> defined_by left
-                | _ -> None)
-            | _ -> None
-          in
           if is_triggered then
             List.iter
               (fun ((clauses : State.clauses), _, ensures) ->
@@ -373,44 +352,23 @@ let state_with_trigger (outer : State.symbolic_state) (application : application
                         ())
                   ensures)
               readable_clauses;
-          match definition with
-          | Some (required, body) ->
-              let unspecified = Logic.Symbol.Unspecified symbol
-              and result_sort = Encoding.sort_of result_type in
-              Query.declare outer.query (Logic.Function (unspecified, sorts, result_sort));
-              Query.declare outer.query
-                (Logic.Definition
-                   {
-                     symbol;
-                     parameters;
-                     result = result_sort;
-                     body =
-                       Logic.ite
-                         (Logic.conjunction (premise :: required))
-                         body
-                         (Logic.Apply (unspecified, inputs));
-                   });
-              state_consequences_of_can_call (typing_facts @ can_call_facts)
-          | None ->
-              state_consequences_of_can_call typing_facts;
-              Query.add_theorem outer.query ~because:(Proven_by proven_by)
-                (Logic.forall
-                   ~trigger:(if is_triggered then [ applied ] else [])
-                   ( parameters,
-                     Logic.( ==> ) premise
-                       (Logic.conjunction
-                          (Logic.nest_under_conditions (can_call_facts @ facts)
-                          :: List.map
-                               (fun (_, required, ensures) ->
-                                 Logic.( ==> ) (Logic.conjunction required)
-                                   (Logic.conjunction (List.map (fun (_, term, _) -> term) ensures)))
-                               readable_clauses)) ))))
+          state_consequences_of_can_call typing_facts;
+          Query.add_theorem outer.query ~because:(Proven_by proven_by)
+            (Logic.forall
+               ~trigger:(if is_triggered then [ applied ] else [])
+               ( parameters,
+                 Logic.( ==> ) premise
+                   (Logic.conjunction
+                      (Logic.nest_under_conditions (can_call_facts @ facts)
+                      :: List.map
+                           (fun (_, required, ensures) ->
+                             Logic.( ==> ) (Logic.conjunction required)
+                               (Logic.conjunction (List.map (fun (_, term, _) -> term) ensures)))
+                           readable_clauses)) )))
 
 let state_contract outer (application : application) (contract : State.contract) ~substitution_of
     ~result_type ~group_member ~is_on_bound_values =
-  let add =
-    state_with_trigger outer application contract ~substitution_of ~result_type ~group_member
-  in
+  let add = state_with_trigger outer application contract ~substitution_of ~group_member in
   if not application.is_limited then
     if contract.result_kind = `Returns && not (Types.equal result_type Types.unit) then
       add ~is_triggered:true

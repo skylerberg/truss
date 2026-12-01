@@ -121,7 +121,6 @@ type PendingLawAssumption(
 type Query(
   declarations: List[logic.Declaration],
   declared: SymbolTable[List[logic.Sort]],
-  definitions: SymbolTable[Unit],
   stated: StatedTable,
   defined_terms: TermTable[logic.Term],
   specified_terms: TermTable[Unit],
@@ -174,7 +173,6 @@ fn query_create() -> Query {
   Query(
     declarations: [],
     declared: symbol_table_new(),
-    definitions: symbol_table_new(),
     stated: stated_table_new(),
     defined_terms: term_table_new(),
     specified_terms: term_table_new(),
@@ -248,22 +246,12 @@ fn query_declare(query: mut Query, declaration: logic.Declaration)
         mut query.declarations.push(declaration.copy())
       }
     }
-    Definition(symbol, ..) => {
-      if !symbol_table_contains(query.definitions, symbol) {
-        symbol_table_replace(mut query.definitions, symbol.copy(), value: Unit)
-        mut query.declarations.push(declaration.copy())
-      }
-    }
     Datatype(..) => Panic.crash("Query.declare: a datatype is derived from its sort")
   }
 }
 
 fn query_find_argument_sorts(query: Query, symbol: logic.Symbol) -> Option[List[logic.Sort]] {
   symbol_table_find(query.declared, symbol)
-}
-
-fn query_is_defined(query: Query, symbol: logic.Symbol) -> Bool {
-  symbol_table_contains(query.definitions, symbol)
 }
 
 fn query_add_fact(query: mut Query, fact: logic.Term) {

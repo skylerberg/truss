@@ -40,27 +40,6 @@ let () =
         }
       in
       expect_size_limit_bug query);
-  Harness.test "exponential DAG in definition body aborts at the 2 MB query limit" (fun () ->
-      let x = variable "x" in
-      let helper = variable "helper" in
-      let huge_body = build_shared_sum 30 (Logic.Symbol x) in
-      let query : Logic.query =
-        {
-          declarations =
-            [
-              Logic.Definition
-                {
-                  symbol = helper;
-                  parameters = [ (x, Logic.Int) ];
-                  result = Logic.Int;
-                  body = huge_body;
-                };
-            ];
-          facts = [];
-          goal = Logic.equal (Logic.Apply (helper, [ Logic.int 1 ])) (Logic.int 0);
-        }
-      in
-      expect_size_limit_bug query);
   Harness.test "many small facts exceeding 2 MB abort at the query limit" (fun () ->
       let x = variable "x" in
       let wide_sum = build_shared_sum 8 (Logic.Symbol x) in

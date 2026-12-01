@@ -113,7 +113,7 @@ fn lift_lambda_term(
           symbol_table_replace(mut lifted_functions, name.copy(), value: own lifted)
         }
       }
-      Definition(..) | Datatype(..) => {}
+      Datatype(..) => {}
     }
   }
   LiftedLambda(

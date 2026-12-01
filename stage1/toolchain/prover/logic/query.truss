@@ -338,20 +338,12 @@ fn choose_triggers(
   }
 }
 
-fn make_triggering_functions(declarations: List[Declaration]) -> SymbolTable[Bool]
-  uses RunForever
-{
+fn make_triggering_functions(declarations: List[Declaration]) -> SymbolTable[Bool] {
   var functions: SymbolTable[Bool] = symbol_table_create(64)
   for declaration in declarations {
     match declaration {
       Function(symbol, ..) => symbol_table_replace(mut functions, symbol.copy(), value: true)
-      Constant(..) | Definition(..) | Datatype(..) => {}
-    }
-  }
-  for declaration in declarations {
-    match declaration {
-      Definition(symbol, ..) => symbol_table_remove(mut functions, symbol)
-      Constant(..) | Function(..) | Datatype(..) => {}
+      Constant(..) | Datatype(..) => {}
     }
   }
   functions
@@ -635,39 +627,9 @@ fn list_declared_symbols(
   symbols
 }
 
-fn reach_symbols(
-  symbols: List[Symbol],
-  reached: mut SymbolTable[Bool],
-  bodies: SymbolTable[Term],
-  declared: mut SymbolTable[Bool],
-  without_axioms: mut List[Symbol],
-  find_signature: (fn(Symbol) -> Option[Signature] uses generic Granted),
-)
-  uses RunForever, generic Granted
-{
+fn reach_symbols(symbols: List[Symbol], reached: mut SymbolTable[Bool]) {
   for symbol in symbols {
-    if !symbol_table_contains(reached, symbol) {
-      symbol_table_replace(mut reached, symbol.copy(), value: true)
-      match symbol_table_find(bodies, symbol) {
-        Some(body) => {
-          let body_symbols = list_declared_symbols(
-            body,
-            mut declared,
-            mut without_axioms,
-            find_signature,
-          )
-          reach_symbols(
-            body_symbols,
-            mut reached,
-            bodies,
-            mut declared,
-            mut without_axioms,
-            find_signature,
-          )
-        }
-        None => {}
-      }
-    }
+    symbol_table_replace(mut reached, symbol.copy(), value: true)
   }
 }
 
@@ -792,27 +754,14 @@ public fn prune(
   uses RunForever, generic Granted
 {
   var declared: SymbolTable[Bool] = symbol_table_create(64)
-  var bodies: SymbolTable[Term] = symbol_table_create(8)
   for declaration in query.declarations {
     match declaration {
       Constant(symbol, ..) | Function(symbol, ..) =>
         symbol_table_replace(mut declared, symbol.copy(), value: true)
-      Definition(symbol, body, ..) => {
-        symbol_table_replace(mut declared, symbol.copy(), value: true)
-        symbol_table_replace(mut bodies, symbol.copy(), body.copy())
-      }
       Datatype(..) => {}
     }
   }
   var without_axioms: List[Symbol] = []
-  for declaration in query.declarations {
-    match declaration {
-      Definition(body, ..) => {
-        let _ = list_declared_symbols(body, mut declared, mut without_axioms, find_signature)
-      }
-      Constant(..) | Function(..) | Datatype(..) => {}
-    }
-  }
   var reached: SymbolTable[Bool] = symbol_table_create(64)
   let goal_symbols = list_declared_symbols(
     query.goal,
@@ -820,7 +769,7 @@ public fn prune(
     mut without_axioms,
     find_signature,
   )
-  reach_symbols(goal_symbols, mut reached, bodies, mut declared, mut without_axioms, find_signature)
+  reach_symbols(goal_symbols, mut reached)
   let triggering_functions = make_triggering_functions(query.declarations)
   let vacuity = make_vacuity_context(query.goal)
   var seen_facts: TermTable[Bool] = term_table_create(64)
@@ -879,14 +828,7 @@ public fn prune(
     {
       if !is_needed[index] && is_fact_ready(all_described[index].need, reached) {
         is_needed[index] = true
-        reach_symbols(
-          all_described[index].symbols,
-          mut reached,
-          bodies,
-          mut declared,
-          mut without_axioms,
-          find_signature,
-        )
+        reach_symbols(all_described[index].symbols, mut reached)
         changed = true
       }
     }
@@ -1115,7 +1057,7 @@ public fn declare_derived(
   var declared: SymbolTable[Bool] = symbol_table_create(64)
   for declaration in query.declarations {
     match declaration {
-      Constant(symbol, ..) | Function(symbol, ..) | Definition(symbol, ..) => {
+      Constant(symbol, ..) | Function(symbol, ..) => {
         if find_signature(symbol) is Some(_) {
           Panic.crash(
             "Logic.declare_derived: a declaration of ${show_symbol(symbol)}, whose signature is derived",
@@ -1141,18 +1083,6 @@ public fn declare_derived(
           reach_derived_sort(input, mut reached, mut derived, list_constructors)
         }
         reach_derived_sort(output, mut reached, mut derived, list_constructors)
-      }
-      Definition(parameters, result, body, ..) => {
-        reach_derived_variables(parameters, mut reached, mut derived, list_constructors)
-        reach_derived_sort(result, mut reached, mut derived, list_constructors)
-        reach_derived_term(
-          body,
-          mut declared,
-          mut reached,
-          mut derived,
-          find_signature,
-          list_constructors,
-        )
       }
       Datatype(..) => {}
     }

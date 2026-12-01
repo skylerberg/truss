@@ -402,12 +402,14 @@ develop as well as make it easier to bootstrap the compiler in parts.
   encoding of functions: `f#canCall(args) ==> postcondition`, with the
   atom derived from typing.
 
-  A function whose one `ensures` defines its result by a formula that
-  holds a quantifier is a definition instead, `Logic.Definition`, which
-  the solver inlines at each application, guarded by the same premise. A
-  function whose result is only an application of another definition stays
-  an axiom: inlining it would inline the other's quantifier at each use, and
-  the axiom unfolds only where a proof instantiates it.
+  A function whose `ensures` defines its result by a formula that holds a
+  quantifier is an axiom like any other, never a `define-fun`. Z3 expands
+  a `define-fun` at every application before it searches, in the goal and
+  in every fact, so the function's application is never an atom: a goal
+  and a premise that state the function of equal arguments cannot meet by
+  congruence, and each expansion adds the formula's quantifiers to the
+  query whether or not a proof needs them. The axiom unfolds an application
+  only where E-matching or model-based instantiation reaches it.
 
   A clause whose reading needs a ground value is read again at each call,
   as a clause that the axiom does not state: `Contract_axioms.states`

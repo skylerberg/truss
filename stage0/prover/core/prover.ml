@@ -138,7 +138,7 @@ type proof_state = {
 
 let find_declared_evaluation : Logic.declaration -> Obligation.evaluation option = function
   | Constant (Evaluated evaluation, _) -> Some evaluation
-  | Constant _ | Function _ | Datatype _ | Definition _ -> None
+  | Constant _ | Function _ | Datatype _ -> None
 
 let list_evaluations = function
   | Obligations outcome ->
@@ -173,7 +173,7 @@ let rec state_value (declarations : Logic.declaration list) (term : Logic.term) 
           (function
             | Logic.Datatype (declared, constructors) when Types.equal declared ty ->
                 Some constructors
-            | Datatype _ | Constant _ | Function _ | Definition _ -> None)
+            | Datatype _ | Constant _ | Function _ -> None)
           declarations
       with
       | None | Some [ (Unit, []) ] -> []

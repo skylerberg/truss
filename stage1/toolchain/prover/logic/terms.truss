@@ -704,15 +704,6 @@ public fn list_free_constants(term: Term) -> List[Symbol] {
   constants
 }
 
-public fn has_quantifier(term: Term) -> Bool {
-  exists_subterm(term, fn(subterm: Term) {
-    match subterm {
-      Forall(..) | Exists(..) => true
-      _ => false
-    }
-  })
-}
-
 fn list_bound_symbols(variables: List[BoundVariable]) -> List[Symbol] {
   var symbols: List[Symbol] = List.with_capacity(variables.length())
   for variable in variables {

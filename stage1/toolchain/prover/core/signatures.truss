@@ -93,7 +93,7 @@ fn find_symbol_signature(symbol: logic.Symbol) -> Option[logic.Signature] {
       Some(logic.Signature(inputs: [], output: logic.Sort.Int))
     System(_) => Some(logic.Signature(inputs: [], output: logic.Sort.Bool))
     Variable(..) | Limited(..) | CanCall(..) | FunctionValue(..) | Constant(..)
-    | Evaluated(_) | NamedTerm(_) | Lambda(..) | Lifted(_) | Unspecified(_)
+    | Evaluated(_) | NamedTerm(_) | Lambda(..) | Lifted(_)
     | Constructor(..) | Field(..) | Unit | RangeOf(_) | OpaqueOperation(..) | CostMost => None
   }
 }

@@ -15,7 +15,6 @@ module Symbol = struct
     | Named_term of 'term
     | Lambda of { sorts : sort list; definition : 'term }
     | Lifted of 'term t
-    | Unspecified of 'term t
     | Constructor of { type_ : Types.ty; variant : string option }
     | Field of { type_ : Types.ty; variant : string option; field : string }
     | Unit
@@ -122,7 +121,6 @@ and symbol = term Symbol.t
 type declaration =
   | Constant of symbol * sort
   | Function of symbol * sort list * sort
-  | Definition of { symbol : symbol; parameters : (symbol * sort) list; result : sort; body : term }
   | Datatype of Types.ty * (symbol * (symbol * sort) list) list
 
 type query = { declarations : declaration list; facts : term list; goal : term }
@@ -385,7 +383,6 @@ let rec show_symbol : symbol -> string = function
   | Named_term term -> "named_term(" ^ show_term term ^ ")"
   | Lambda { definition; _ } -> "lambda(" ^ show_term definition ^ ")"
   | Lifted symbol -> show_symbol symbol ^ ".lifted"
-  | Unspecified symbol -> show_symbol symbol ^ ".unspecified"
   | Constructor { type_; variant } -> "constructor." ^ Types.show type_ ^ "." ^ show_variant variant
   | Field { type_; variant; field } ->
       "field." ^ Types.show type_ ^ "." ^ show_variant variant ^ "." ^ field
@@ -674,8 +671,6 @@ let list_free_constants term =
     term;
   List.rev !constants
 
-let has_quantifier = exists_subterm (function Forall _ | Exists _ -> true | _ -> false)
-
 let rec replace ~from ~into term =
   if term = from then into
   else
@@ -826,12 +821,7 @@ let make_triggering_test declarations =
   List.iter
     (function
       | Function (name, _, _) -> Symbol_table.replace functions name ()
-      | Constant _ | Definition _ | Datatype _ -> ())
-    declarations;
-  List.iter
-    (function
-      | Definition { symbol; _ } -> Symbol_table.remove functions symbol
-      | Constant _ | Function _ | Datatype _ -> ())
+      | Constant _ | Datatype _ -> ())
     declarations;
   function
   | Symbol.Constructor _ | Field _ | Unit -> true
@@ -909,13 +899,9 @@ let conjoin_condition condition added =
 
 let prune ~find_signature ~list_axioms query =
   let declared = Symbol_table.create 64 in
-  let bodies = Symbol_table.create 8 in
   List.iter
     (function
       | Constant (name, _) | Function (name, _, _) -> Symbol_table.replace declared name ()
-      | Definition { symbol; body; _ } ->
-          Symbol_table.replace declared symbol ();
-          Symbol_table.replace bodies symbol body
       | Datatype _ -> ())
     query.declarations;
   let without_axioms = ref [] in
@@ -928,23 +914,8 @@ let prune ~find_signature ~list_axioms query =
          true
        end
   in
-  List.iter
-    (function
-      | Definition { body; _ } -> ignore (list_declared_symbols ~is_declared body)
-      | Constant _ | Function _ | Datatype _ -> ())
-    query.declarations;
   let reached = Symbol_table.create 64 in
-  let rec reach symbols =
-    List.iter
-      (fun symbol ->
-        if not (Symbol_table.mem reached symbol) then begin
-          Symbol_table.replace reached symbol ();
-          Option.iter
-            (fun body -> reach (list_declared_symbols ~is_declared body))
-            (Symbol_table.find_opt bodies symbol)
-        end)
-      symbols
-  in
+  let reach = List.iter (fun symbol -> Symbol_table.replace reached symbol ()) in
   reach (list_declared_symbols ~is_declared query.goal);
   let is_declared_function = make_triggering_test query.declarations in
   let is_triggering name =
@@ -1021,7 +992,7 @@ let declare_derived ~find_signature ~list_constructors query =
   let declared = Symbol_table.create 64 in
   List.iter
     (function
-      | Constant (name, _) | Function (name, _, _) | Definition { symbol = name; _ } ->
+      | Constant (name, _) | Function (name, _, _) ->
           if Option.is_some (find_signature name) then
             invalid_arg
               ("Logic.declare_derived: a declaration of " ^ show_symbol name
@@ -1078,10 +1049,6 @@ let declare_derived ~find_signature ~list_constructors query =
       | Function (_, inputs, output) ->
           List.iter reach_sort inputs;
           reach_sort output
-      | Definition { parameters; result; body; _ } ->
-          reach_variables parameters;
-          reach_sort result;
-          reach_term body
       | Datatype _ -> ())
     query.declarations;
   List.iter reach_term query.facts;
@@ -1097,7 +1064,6 @@ type numbering = {
   is_triggering : symbol -> bool;
   symbol_names : string Symbol_table.t;
   symbol_order : symbol Dynarray.t;
-  definition_bodies : string Symbol_table.t;
   sort_names : string Sort_table.t;
   sort_order : sort Dynarray.t;
   mutable rendered_bytes : int;
@@ -1144,16 +1110,6 @@ let rec render_symbol_name numbering name =
           | Function (_, inputs, output) ->
               List.iter (fun sort -> ignore (render_sort_name numbering sort)) inputs;
               ignore (render_sort_name numbering output)
-          | Definition { parameters; result; body; _ } ->
-              List.iter (fun (_, sort) -> ignore (render_sort_name numbering sort)) parameters;
-              ignore (render_sort_name numbering result);
-              let buffer = Buffer.create 128 in
-              print numbering
-                (List.mapi
-                   (fun index (parameter, _) -> (parameter, Printf.sprintf "b%d" index))
-                   parameters)
-                buffer body;
-              Symbol_table.replace numbering.definition_bodies name (Buffer.contents buffer)
           | Datatype _ -> ());
           Dynarray.add_last numbering.symbol_order name;
           Some canonical)
@@ -1190,8 +1146,7 @@ let number_symbols query =
   List.iter
     (fun declaration ->
       match declaration with
-      | Constant (name, _) | Function (name, _, _) | Definition { symbol = name; _ } ->
-          Symbol_table.replace declared name declaration
+      | Constant (name, _) | Function (name, _, _) -> Symbol_table.replace declared name declaration
       | Datatype (ty, constructors) ->
           let sort = Type_sort ty in
           Sort_table.replace datatypes sort constructors;
@@ -1213,7 +1168,6 @@ let number_symbols query =
     is_triggering = make_triggering_test query.declarations;
     symbol_names = Symbol_table.create 64;
     symbol_order = Dynarray.create ();
-    definition_bodies = Symbol_table.create 8;
     sort_names = Sort_table.create 8;
     sort_order = Dynarray.create ();
     rendered_bytes = 0;
@@ -1298,22 +1252,6 @@ let show_query query =
             inputs;
           write ") ";
           write (render_sort_name numbering output_sort);
-          write ")\n"
-      | Definition { parameters; result; _ } ->
-          write "(define-fun ";
-          write canonical;
-          write " (";
-          List.iteri
-            (fun index (_, sort) ->
-              if index > 0 then write " ";
-              write (Printf.sprintf "(b%d " index);
-              write (render_sort_name numbering sort);
-              write ")")
-            parameters;
-          write ") ";
-          write (render_sort_name numbering result);
-          write " ";
-          Buffer.add_string output (Symbol_table.find numbering.definition_bodies name);
           write ")\n"
       | Datatype _ -> ())
     numbering.symbol_order;

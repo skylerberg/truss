@@ -207,7 +207,6 @@ fn show_symbol(symbol: Symbol) -> String
     NamedTerm(term) => "named_term(${show_term(term)})"
     Lambda(definition, ..) => "lambda(${show_term(definition)})"
     Lifted(inner) => "${show_symbol(inner)}.lifted"
-    Unspecified(inner) => "${show_symbol(inner)}.unspecified"
     Constructor(value_type, variant) =>
       "constructor.${types.show(value_type)}.${show_variant(variant)}"
     Field(value_type, variant, field) =>
@@ -369,7 +368,6 @@ type Numbering(
   triggering_functions: SymbolTable[Bool],
   symbol_names: SymbolTable[String],
   symbol_order: List[Symbol],
-  definition_bodies: SymbolTable[String],
   sort_names: SortTable[String],
   sort_order: List[Sort],
   rendered_bytes: UInt64,
@@ -422,7 +420,7 @@ fn render_sort_name(numbering: mut Numbering, sort: Sort) -> String
 }
 
 fn render_symbol_name(numbering: mut Numbering, name: Symbol) -> Option[String]
-  uses Panic, RunForever
+  uses RunForever
 {
   match symbol_table_find(numbering.symbol_names, name) {
     Some(canonical) => Some(own canonical)
@@ -440,25 +438,6 @@ fn render_symbol_name(numbering: mut Numbering, name: Symbol) -> Option[String]
               let _ = render_sort_name(mut numbering, input)
             }
             let _ = render_sort_name(mut numbering, output)
-          }
-          Definition(parameters, result, body, ..) => {
-            for parameter in parameters {
-              let _ = render_sort_name(mut numbering, parameter.sort)
-            }
-            let _ = render_sort_name(mut numbering, result)
-            var parameter_binders: List[BinderName] = List.with_capacity(parameters.length())
-            for index in 0..parameters.length() {
-              mut parameter_binders.push(
-                BinderName(symbol: parameters[index].symbol.copy(), canonical: "b${index}"),
-              )
-            }
-            var body_output = ""
-            write_numbered_term(mut numbering, parameter_binders, body, mut body_output)
-            symbol_table_replace(
-              mut numbering.definition_bodies,
-              name.copy(),
-              value: own body_output,
-            )
           }
           Datatype(..) => {}
         }
@@ -627,15 +606,13 @@ fn write_numbered_term(
   }
 }
 
-fn number_symbols(query: Query) -> Numbering
-  uses RunForever
-{
+fn number_symbols(query: Query) -> Numbering {
   var declared: SymbolTable[Declaration] = symbol_table_create(64)
   var datatypes: SortTable[List[Constructor]] = sort_table_create(8)
   var member_of: SymbolTable[MemberLocation] = symbol_table_create(32)
   for declaration in query.declarations {
     match declaration {
-      Constant(symbol, ..) | Function(symbol, ..) | Definition(symbol, ..) =>
+      Constant(symbol, ..) | Function(symbol, ..) =>
         symbol_table_replace(mut declared, symbol.copy(), declaration.copy())
       Datatype(value_type, constructors) => {
         let sort = Sort.TypeSort(value_type: value_type.copy())
@@ -666,7 +643,6 @@ fn number_symbols(query: Query) -> Numbering
     triggering_functions: make_triggering_functions(query.declarations),
     symbol_names: symbol_table_create(64),
     symbol_order: [],
-    definition_bodies: symbol_table_create(8),
     sort_names: sort_table_create(8),
     sort_order: [],
     rendered_bytes: 0,
@@ -790,30 +766,6 @@ public fn show_query(query: Query) -> String
         let result_sort = render_sort_name(mut numbering, output_sort)
         write_query_text(mut numbering, mut output, text: ") ")
         write_query_text(mut numbering, mut output, text: result_sort)
-        write_query_text(mut numbering, mut output, text: ")\n")
-      }
-      Definition(parameters, result, ..) => {
-        write_query_text(mut numbering, mut output, text: "(define-fun ")
-        write_query_text(mut numbering, mut output, text: canonical)
-        write_query_text(mut numbering, mut output, text: " (")
-        for param_index in 0..parameters.length() {
-          if param_index > 0 {
-            write_query_text(mut numbering, mut output, text: " ")
-          }
-          let param_sort = render_sort_name(mut numbering, parameters[param_index].sort)
-          write_query_text(mut numbering, mut output, text: "(b${param_index} ")
-          write_query_text(mut numbering, mut output, text: param_sort)
-          write_query_text(mut numbering, mut output, text: ")")
-        }
-        let result_sort = render_sort_name(mut numbering, result)
-        let body = match symbol_table_find(numbering.definition_bodies, name) {
-          Some(found_body) => own found_body
-          None => Panic.crash("Logic.show_query: missing definition body")
-        }
-        write_query_text(mut numbering, mut output, text: ") ")
-        write_query_text(mut numbering, mut output, text: result_sort)
-        write_query_text(mut numbering, mut output, text: " ")
-        mut output.push(body)
         write_query_text(mut numbering, mut output, text: ")\n")
       }
       Datatype(..) => {}

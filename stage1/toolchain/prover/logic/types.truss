@@ -88,7 +88,6 @@ public type Symbol =
   | indirect NamedTerm(term: Term)
   | indirect Lambda(sorts: List[Sort], definition: Term)
   | indirect Lifted(symbol: Symbol)
-  | indirect Unspecified(symbol: Symbol)
   | Constructor(value_type: types.Type, variant: Option[String])
   | Field(value_type: types.Type, variant: Option[String], field: String)
   | Unit
@@ -144,12 +143,6 @@ public type Constructor(symbol: Symbol, fields: List[BoundVariable])
 public type Declaration =
   | Constant(symbol: Symbol, sort: Sort)
   | Function(symbol: Symbol, inputs: List[Sort], output: Sort)
-  | Definition(
-    symbol: Symbol,
-    parameters: List[BoundVariable],
-    result: Sort,
-    body: Term,
-  )
   | Datatype(value_type: types.Type, constructors: List[Constructor])
 
 public type Query(declarations: List[Declaration], facts: List[Term], goal: Term)
@@ -361,7 +354,6 @@ fn symbol_tag(symbol: Symbol) -> UInt64 {
     NamedTerm(_) => 9
     Lambda(..) => 10
     Lifted(_) => 11
-    Unspecified(_) => 12
     Constructor(..) => 13
     Field(..) => 14
     Unit => 15
@@ -501,10 +493,6 @@ public fn compare_symbol(left: Symbol, right: Symbol) -> Ordering {
     }
     Lifted(left_inner) => match right {
       Lifted(right_inner) => compare_symbol(left_inner, right_inner)
-      _ => Ordering.Equal
-    }
-    Unspecified(left_inner) => match right {
-      Unspecified(right_inner) => compare_symbol(left_inner, right_inner)
       _ => Ordering.Equal
     }
     Constructor(value_type: left_type, variant: left_variant) => match right {
@@ -810,7 +798,6 @@ fn hash_symbol_into(symbol: Symbol, hasher: Hasher) -> Hasher {
     NamedTerm(term) => hash_term_into(term, hasher: tagged)
     Lambda(sorts, definition) => hash_term_into(definition, hash_sorts_into(sorts, hasher: tagged))
     Lifted(inner) => hash_symbol_into(inner, hasher: tagged)
-    Unspecified(inner) => hash_symbol_into(inner, hasher: tagged)
     Constructor(value_type, variant) => variant.hash(hash_type_value(value_type, hasher: tagged))
     Field(value_type, variant, field) =>
       field.hash(variant.hash(hash_type_value(value_type, hasher: tagged)))

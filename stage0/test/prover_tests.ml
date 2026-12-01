@@ -3937,12 +3937,14 @@ let () =
       if after_the_edit <> 1 then
         Harness.fail "ran %d queries after the edit, and %d from nothing" after_the_edit
           from_nothing);
-  test "a function defined by a quantified formula reaches the solver as a definition" (fun () ->
+  test "a function defined by a quantified formula reaches the solver as a symbol with an axiom"
+    (fun () ->
       match find_obligation_query Fixtures.Prover.increment_of_a_word_count Overflow with
       | None -> Harness.fail "no obligation of the addition"
       | Some query ->
           let text = Logic.show_query query in
-          if not (String.includes ~affix:"(define-fun " text) then Harness.fail "query %s" text);
+          if String.includes ~affix:"(define-fun " text then
+            Harness.fail "the query inlines a definition: %s" text);
   test "a query's text names nothing by its Truss name" (fun () ->
       let packages = Support.setup [ ("app.main", Fixtures.Prover.addition_that_can_overflow) ] in
       let key = List.hd (Support.list_declarations packages (Support.parse_module "app.main")) in
@@ -4005,7 +4007,7 @@ let () =
             List.exists
               (function
                 | Logic.Function (Logic.Symbol.Can_call _, _, _) -> true
-                | Logic.Function _ | Constant _ | Definition _ | Datatype _ -> false)
+                | Logic.Function _ | Constant _ | Datatype _ -> false)
               query.declarations
           then Harness.fail "the query declares a can-call atom: %s" (Logic.show_query query))
 

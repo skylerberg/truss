@@ -314,12 +314,7 @@ fn assume_can_call(
       )
     }
     let renamed_can_call = logic.substitute(renaming, term: can_call)
-    let applied = logic.substitute(renaming, application.term)
-    let trigger = if query_is_defined(query, application.symbol) {
-      renamed_can_call.copy()
-    } else {
-      own applied
-    }
+    let trigger = logic.substitute(renaming, application.term)
     var covers = logic.is_matchable(trigger)
     if covers {
       for variable in variables {
@@ -459,8 +454,6 @@ type StatedAxiomData(
   smaller: logic.Term,
   readable_clauses: List[ReadableClauseSet],
 )
-
-type FoundDefinition(required: List[logic.Term], body: logic.Term)
 
 fn find_smaller_than_entry(
   query: mut Query,
@@ -642,7 +635,6 @@ fn state_contract_with_trigger(
   application: ContractApplication,
   contract: Contract,
   substitutions: ClauseSubstitutions,
-  result_type: types.Type,
   group_member: Option[path.ItemPath],
   is_triggered: Bool,
 ) -> Result[Unit, ProverAbort]
@@ -730,42 +722,6 @@ fn state_contract_with_trigger(
     )
     logic.and(own can_call, right: own stated.smaller)
   }
-  let definition = if is_triggered && facts.is_empty() && stated.readable_clauses.length() == 1 {
-    let only_set = stated.readable_clauses[0]
-    if only_set.postconditions.length() == 1 {
-      match only_set.postconditions[0].term {
-        Operation(operator: Equal, arguments: eq_args) =>
-          if eq_args.length() == 2 {
-            let candidate_body = if logic.equal_term(eq_args[0], right: applied) {
-              Some(eq_args[1].copy())
-            } else if logic.equal_term(eq_args[1], right: applied) {
-              Some(eq_args[0].copy())
-            } else {
-              None
-            }
-            match candidate_body {
-              Some(body) =>
-                if logic.mentions([symbol.copy()], term: body)
-                  || find_bounds(result_type) is Some(_)
-                  || !logic.has_quantifier(body)
-                {
-                  None
-                } else {
-                  Some(FoundDefinition(required: only_set.required.copy(), body: body.copy()))
-                }
-              None => None
-            }
-          } else {
-            None
-          }
-        _ => None
-      }
-    } else {
-      None
-    }
-  } else {
-    None
-  }
   if is_triggered {
     for clause_set in stated.readable_clauses {
       for ensured in clause_set.postconditions {
@@ -783,90 +739,43 @@ fn state_contract_with_trigger(
       }
     }
   }
-  match definition {
-    Some(found_def) => {
-      let unspecified = logic.Symbol.Unspecified(symbol: symbol.copy())
-      let result_sort = sort_of(result_type)
-      query_declare(
-        mut query,
-        logic.Declaration.Function(
-          symbol: unspecified.copy(),
-          inputs: sorts.copy(),
-          output: result_sort.copy(),
-        ),
-      )
-      var domain_terms = [premise.copy()]
-      mut domain_terms.append_items(found_def.required)
-      query_declare(
-        mut query,
-        logic.Declaration.Definition(
-          symbol: symbol.copy(),
-          parameters: parameters.copy(),
-          result: own result_sort,
-          body: logic.ite(
-            logic.conjunction(own domain_terms),
-            then_branch: found_def.body.copy(),
-            else_branch: logic.Term.Apply(symbol: own unspecified, arguments: inputs.copy()),
-          ),
-        ),
-      )
-      if has_typed_premise {
-        var consequences = typing_facts.copy()
-        mut consequences.append_items(can_call_facts)
-        if !consequences.is_empty() {
-          let can_call = apply_can_call(mut query, application, arguments: inputs)
-          query_add_theorem(
-            mut query,
-            TheoremReason.ProvenBy(item_path: proven_by.copy()),
-            logic.make_forall(
-              own parameters,
-              trigger: [can_call.copy()],
-              body: logic.implies(own can_call, conclusion: logic.nest_under_conditions(consequences)),
-            ),
-          )
-        }
-      }
-    }
-    None => {
-      if has_typed_premise && !typing_facts.is_empty() {
-        let can_call = apply_can_call(mut query, application, arguments: inputs)
-        query_add_theorem(
-          mut query,
-          TheoremReason.ProvenBy(item_path: proven_by.copy()),
-          logic.make_forall(
-            parameters.copy(),
-            trigger: [can_call.copy()],
-            body: logic.implies(own can_call, conclusion: logic.nest_under_conditions(typing_facts)),
-          ),
-        )
-      }
-      var all_consequences = own can_call_facts
-      mut all_consequences.append(own facts)
-      var body_conjuncts: List[logic.Term] = [logic.nest_under_conditions(all_consequences)]
-      for clause_set in stated.readable_clauses {
-        var ensured_terms: List[logic.Term] = []
-        for ensured in clause_set.postconditions {
-          mut ensured_terms.push(ensured.term.copy())
-        }
-        mut body_conjuncts.push(
-          logic.implies(
-            logic.conjunction(clause_set.required.copy()),
-            conclusion: logic.conjunction(own ensured_terms),
-          ),
-        )
-      }
-      let triggers = if is_triggered { [own applied] } else { [] }
-      query_add_theorem(
-        mut query,
-        TheoremReason.ProvenBy(item_path: proven_by.copy()),
-        logic.make_forall(
-          own parameters,
-          trigger: own triggers,
-          body: logic.implies(own premise, conclusion: logic.conjunction(own body_conjuncts)),
-        ),
-      )
-    }
+  if has_typed_premise && !typing_facts.is_empty() {
+    let can_call = apply_can_call(mut query, application, arguments: inputs)
+    query_add_theorem(
+      mut query,
+      TheoremReason.ProvenBy(item_path: proven_by.copy()),
+      logic.make_forall(
+        parameters.copy(),
+        trigger: [can_call.copy()],
+        body: logic.implies(own can_call, conclusion: logic.nest_under_conditions(typing_facts)),
+      ),
+    )
   }
+  var all_consequences = own can_call_facts
+  mut all_consequences.append(own facts)
+  var body_conjuncts: List[logic.Term] = [logic.nest_under_conditions(all_consequences)]
+  for clause_set in stated.readable_clauses {
+    var ensured_terms: List[logic.Term] = []
+    for ensured in clause_set.postconditions {
+      mut ensured_terms.push(ensured.term.copy())
+    }
+    mut body_conjuncts.push(
+      logic.implies(
+        logic.conjunction(clause_set.required.copy()),
+        conclusion: logic.conjunction(own ensured_terms),
+      ),
+    )
+  }
+  let triggers = if is_triggered { [own applied] } else { [] }
+  query_add_theorem(
+    mut query,
+    TheoremReason.ProvenBy(item_path: proven_by.copy()),
+    logic.make_forall(
+      own parameters,
+      trigger: own triggers,
+      body: logic.implies(own premise, conclusion: logic.conjunction(own body_conjuncts)),
+    ),
+  )
   Ok(Unit)
 }
 
@@ -902,7 +811,6 @@ fn state_contract_axiom(
     application,
     contract,
     substitutions,
-    result_type,
     group_member,
     is_triggered,
   )

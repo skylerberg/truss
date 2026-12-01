@@ -31,8 +31,8 @@ let find_signature : Logic.symbol -> (Logic.sort list * Logic.sort) option = fun
   | Block_bytes _ | Method_cost _ | Libc_number _ | Generic_value _ -> Some ([], Int)
   | System _ -> Some ([], Bool)
   | Model _ | Variable _ | Function _ | Limited _ | Can_call _ | Function_value _ | Constant _
-  | Evaluated _ | Named_term _ | Lambda _ | Lifted _ | Unspecified _ | Constructor _ | Field _
-  | Unit | Range_of _ | Opaque_operation _ | Cost_most ->
+  | Evaluated _ | Named_term _ | Lambda _ | Lifted _ | Constructor _ | Field _ | Unit | Range_of _
+  | Opaque_operation _ | Cost_most ->
       None
 
 let list_discriminant_axioms (environment : State.environment) ty =
