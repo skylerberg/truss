@@ -187,7 +187,8 @@ and fold_body ~visiting ~depth ~steps state (mir : Mir.Graph.t)
     project_static_value whole place.projections
   in
   let fold_operand : Mir.operand -> Lowered.static_value option = function
-    | Use { place; _ } | Borrow { place; _ } | Take { place; _ } -> read place
+    | Use { place; _ } | Borrow { place; mode = Read; _ } | Take { place; _ } -> read place
+    | Borrow { mode = Mut | Own; _ } -> None
     | Immediate { value; type_ } -> fold_literal state (Lowering.ground state type_) value
   in
   let fold_rvalue target : Mir.rvalue -> Lowered.static_value option = function
@@ -273,7 +274,12 @@ and fold_body ~visiting ~depth ~steps state (mir : Mir.Graph.t)
                    capacity = List.length elements;
                  })
         | _ -> None)
-    | Function { path; instantiation }, arguments when depth > 0 ->
+    | Function { path; instantiation }, arguments
+      when depth > 0
+           && List.for_all
+                (fun (argument : Mir.argument) ->
+                  match argument.mode with Read | Own -> true | Mut -> false)
+                arguments ->
         let* { form = callee_mir; _ } = Mir.read_graph state.context.lookups.mir path in
         let callee =
           Lowering.enter state.context ~builder:state.builder

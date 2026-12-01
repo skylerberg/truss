@@ -1,0 +1,92 @@
+type Counter(count: Int64)
+
+fn Counter.advance(mut self) -> Int64
+  requires self.count < 100
+{
+  self.count += 1
+  self.count
+}
+
+fn pure_increment(value: Int64) -> Int64
+  requires value < 100
+{
+  value + 1
+}
+
+fn bump(value: mut Int64) -> Int64
+  requires value < 100
+{
+  value += 1
+  value
+}
+
+fn bump_twice(value: mut Int64) -> Int64
+  requires value < 99
+{
+  let _ = bump(mut value)
+  bump(mut value)
+}
+
+fn via_mut_local() -> Int64 {
+  var number = 1
+  let _ = bump(mut number)
+  number
+}
+
+fn via_mut_field() -> Int64 {
+  var counter = Counter(count: 1)
+  let _ = bump(mut counter.count)
+  counter.count
+}
+
+fn via_nested_mut_calls() -> Int64 {
+  var number = 1
+  let _ = bump_twice(mut number)
+  number
+}
+
+fn via_mut_method() -> Int64 {
+  var counter = Counter(count: 1)
+  let _ = mut counter.advance()
+  counter.count
+}
+
+fn via_mut_match() -> Int64 {
+  var number = 1
+  let _ = match mut number {
+    bound => {
+      bound += 1
+      0
+    }
+  }
+  number
+}
+
+fn via_mut_field_match() -> Int64 {
+  var counter = Counter(count: 1)
+  let _ = match mut counter {
+    (count: bound) => {
+      bound += 1
+      0
+    }
+  }
+  counter.count
+}
+
+let from_pure_call: Int64 = pure_increment(1)
+let from_mut_local: Int64 = via_mut_local()
+let from_mut_field: Int64 = via_mut_field()
+let from_nested_mut_calls: Int64 = via_nested_mut_calls()
+let from_mut_method: Int64 = via_mut_method()
+let from_mut_match: Int64 = via_mut_match()
+let from_mut_field_match: Int64 = via_mut_field_match()
+
+test "constants mutating through borrows match runtime evaluation" {
+  assert from_pure_call == 2
+  assert from_mut_local == 2 && from_mut_local == via_mut_local()
+  assert from_mut_field == 2 && from_mut_field == via_mut_field()
+  assert from_nested_mut_calls == 3 && from_nested_mut_calls == via_nested_mut_calls()
+  assert from_mut_method == 2 && from_mut_method == via_mut_method()
+  assert from_mut_match == 2 && from_mut_match == via_mut_match()
+  assert from_mut_field_match == 2 && from_mut_field_match == via_mut_field_match()
+}

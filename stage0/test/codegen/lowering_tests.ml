@@ -101,6 +101,18 @@ let () =
     ~folded:[ "nine" ]
     ~run:[ "squares"; "last"; "word"; "report" ]
     Fixtures.Lowering.constants_computed_by_calls;
+  expect_fold "constants with mut borrows or mut arguments are run instead of folded"
+    ~folded:[ "from_pure_call" ]
+    ~run:
+      [
+        "from_mut_local";
+        "from_mut_field";
+        "from_nested_mut_calls";
+        "from_mut_method";
+        "from_mut_match";
+        "from_mut_field_match";
+      ]
+    Fixtures.Lowering.constants_mutating_through_borrows;
   expect_fold "a constant keeps the capacity of its lists, whether it folds or is run"
     ~folded:[ "folded"; "literal" ] ~run:[ "roomy" ]
     Fixtures.Lowering.constants_keeping_their_capacity;

@@ -1,0 +1,20 @@
+fn bump(value: mut Int64) -> Int64
+  requires value < 100
+{
+  value += 1
+  value
+}
+
+fn twice() -> Int64 {
+  var number = 1
+  let _ = bump(mut number)
+  number
+}
+
+let bumped: Int64 = twice()
+
+fn read_bumped() -> Int64
+  ensures result == 2
+{
+  bumped
+}

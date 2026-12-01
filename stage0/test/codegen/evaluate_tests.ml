@@ -135,7 +135,20 @@ let () =
       expect_proven (list_diagnostics (Codegen_support.make_backend database) database);
       match Backend.For_testing.count_built_programs () - built_before with
       | 2 -> ()
-      | built -> Codegen_support.fail "%d programs for three evaluations in two layers" built)
+      | built -> Codegen_support.fail "%d programs for three evaluations in two layers" built);
+  Codegen_support.test "the prover reads the evaluated value of a constant using a mut call"
+    (fun () ->
+      expect_proven (prove_with_running Fixtures.Evaluate.constant_with_mut_call);
+      let stale =
+        String.replace_first ~sub:"ensures result == 2" ~by:"ensures result == 1"
+          Fixtures.Evaluate.constant_with_mut_call
+      in
+      match prove_with_running stale with
+      | [ diagnostic ] ->
+          Codegen_support.expect_string ~expected:"prover.ensures"
+            (Diagnostic.Code.name diagnostic.code)
+      | actual ->
+          Codegen_support.fail "%d diagnostics: %s" (List.length actual) (show_messages actual))
 
 let load_shout_of_a_name_and_an_identity () =
   Codegen_support.load (shout ^ Fixtures.Evaluate.shout_of_a_name_and_an_identity)
