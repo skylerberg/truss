@@ -162,7 +162,7 @@ type t =
   | Unknown_variant of { at : Source.origin; type_ : Types.ty; variant : string }
   | Variant_without_fields of { at : Source.origin; variant : string }
   | Not_a_record_construction of { at : Source.origin; type_ : Types.ty }
-  | Opaque_construction of { at : Source.origin; type_ : Types.ty }
+  | Opaque_construction of { at : Source.origin; type_ : Types.ty; boundary : Types.field_boundary }
   | Mut_base_of_with of { at : Source.origin }
   | Unknown_label of { label : Source.origin; written : string; owner : owner option }
   | Positional_after_labeled of { argument : Source.origin }
@@ -303,7 +303,7 @@ type t =
     }
   | No_variants of { at : Source.origin; type_ : Types.ty }
   | Unknown_field of { at : Source.origin; base : shown; name : string }
-  | Opaque_field_read of { at : Source.origin; type_ : Types.ty }
+  | Opaque_field_read of { at : Source.origin; type_ : Types.ty; boundary : Types.field_boundary }
   | Method_as_field of { at : Source.origin; name : string }
   | Lending_function_value of { at : Source.origin }
   | View_passed_mut of { at : Source.origin }
@@ -346,7 +346,7 @@ type t =
       fields : string list;
       form : (string option * Source.origin) list option;
     }
-  | Opaque_pattern of { at : Source.origin; type_ : Types.ty }
+  | Opaque_pattern of { at : Source.origin; type_ : Types.ty; boundary : Types.field_boundary }
   | Tuple_pattern_out_of_order of {
       at : Source.origin;
       type_ : Types.ty;

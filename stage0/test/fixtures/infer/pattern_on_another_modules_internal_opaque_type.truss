@@ -1,0 +1,6 @@
+use app.shapes
+
+fn matched_width(size: shapes.Size) -> Int64 {
+  let (width) = size
+  width
+}

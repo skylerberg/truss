@@ -894,20 +894,31 @@ public fn Program.show_name(self, definition_id: DefinitionId) -> String {
   }
 }
 
-public fn Program.locate_package(self, definition_id: DefinitionId) -> path.Package {
+fn Program.find_owning_declaration(self, definition_id: DefinitionId) -> Option[view Declaration] {
   if self.find_declaration(definition_id) is Some(declaration) {
-    return path.locate_package(declaration.item_path)
+    return Some(declaration)
   }
   let owner = match self.defaults.get(definition_id) {
     Some(default_name) => default_name.owner
     None => match self.inherited_methods.get(definition_id) {
       Some(inherited) => inherited.impl_definition
-      None => return path.standard_package()
+      None => return None
     }
   }
-  match self.find_declaration(owner) {
+  self.find_declaration(owner)
+}
+
+public fn Program.locate_package(self, definition_id: DefinitionId) -> path.Package {
+  match self.find_owning_declaration(definition_id) {
     Some(declaration) => path.locate_package(declaration.item_path)
     None => path.standard_package()
+  }
+}
+
+public fn Program.locate_module(self, definition_id: DefinitionId) -> path.ModulePath {
+  match self.find_owning_declaration(definition_id) {
+    Some(declaration) => declaration.module_path.copy()
+    None => path.make_standard_module([])
   }
 }
 
@@ -1163,7 +1174,7 @@ public fn classify_receiver(parameters: List[syntax.Parameter]) -> Option[langua
 
 public fn is_public(visibility: language.Visibility) -> Bool {
   match visibility {
-    Public | PublicOpaque => true
+    Public => true
     Private | Internal => false
   }
 }

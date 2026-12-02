@@ -683,12 +683,13 @@ fn check_pattern_fields_visible(
   definition: names.DefinitionId,
   value_type: types.Type,
 ) {
-  if !are_fields_visible(program, interface_table, state.package, definition) {
+  if interface.find_hidden_field_boundary(interface_table, program, state.declaration.module_path, definition) is Some(boundary) {
     report(
       mut state.diagnostics,
       catalog_inference.InferenceDiagnostic.OpaquePattern(
         origin: origin_node_id(origin),
         type_value: value_type.copy(),
+        boundary: boundary,
       ),
     )
   }
@@ -1046,7 +1047,7 @@ fn is_structural_type(
     Named(definition, arguments) => {
       match interface_table.find_interface(definition) {
         Some(TypeInterface(type_interface)) => {
-          if type_interface.is_opaque && program.locate_package(definition) != state.package {
+          if interface.find_hidden_field_boundary(interface_table, program, state.declaration.module_path, definition) is Some(_) {
             return false
           }
           var derives_equal = false

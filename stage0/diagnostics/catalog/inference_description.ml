@@ -427,11 +427,11 @@ let describe : Inference.t -> Nodes.description = function
         (say
            (Printf.sprintf "`%s` is not a record, so it cannot be built this way."
               (Types.show type_)))
-  | Opaque_construction { at = origin; type_ } ->
+  | Opaque_construction { at = origin; type_; boundary } ->
       make Private_field (Build.at origin)
         (say
-           (Printf.sprintf "`%s` is opaque, so only its own package can build it."
-              (Types.show type_)))
+           (Printf.sprintf "`%s` is opaque, so only its own %s can build it." (Types.show type_)
+              (Types.show_field_boundary boundary)))
   | Mut_base_of_with { at = origin } ->
       make Wrong_mode (Build.at origin)
         (say "`with` takes ownership of its base, so the base is passed `own`, not `mut`.")
@@ -951,11 +951,12 @@ let describe : Inference.t -> Nodes.description = function
   | Unknown_field { at = origin; base; name } ->
       make Unknown_member (Build.at origin)
         (say (Printf.sprintf "%s has no field `%s`." (show_shown_capitalized base) name))
-  | Opaque_field_read { at = origin; type_ } ->
+  | Opaque_field_read { at = origin; type_; boundary } ->
       make Private_field (Build.at origin)
         (say
-           (Printf.sprintf "`%s` is opaque, so its fields can be read only in its own package."
-              (Types.show type_)))
+           (Printf.sprintf "`%s` is opaque, so its fields can be read only in its own %s."
+              (Types.show type_)
+              (Types.show_field_boundary boundary)))
   | Method_as_field { at = origin; name } ->
       make Not_a_value (Build.at origin)
         (say (Printf.sprintf "`%s` is a method, so it is called: `%s()`." name name))
@@ -1110,11 +1111,11 @@ let describe : Inference.t -> Nodes.description = function
                (Printf.sprintf
                   "`%s` is not a tuple type, so its fields, %s, match by name, in parentheses."
                   (Types.show type_) (show_names fields))))
-  | Opaque_pattern { at = origin; type_ } ->
+  | Opaque_pattern { at = origin; type_; boundary } ->
       make Private_field (Build.at origin)
         (say
-           (Printf.sprintf "`%s` is opaque, so only its own package can match on it."
-              (Types.show type_)))
+           (Printf.sprintf "`%s` is opaque, so only its own %s can match on it." (Types.show type_)
+              (Types.show_field_boundary boundary)))
   | Tuple_pattern_out_of_order { at = origin; type_; name; bound_field } ->
       make Out_of_order (Build.at origin)
         (say

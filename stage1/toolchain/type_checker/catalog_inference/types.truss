@@ -218,7 +218,7 @@ public type InferenceDiagnostic =
   | UnknownVariant(origin: UInt64, type_value: types.Type, variant: String)
   | VariantWithoutFields(origin: UInt64, variant: String)
   | NotARecordConstruction(origin: UInt64, type_value: types.Type)
-  | OpaqueConstruction(origin: UInt64, type_value: types.Type)
+  | OpaqueConstruction(origin: UInt64, type_value: types.Type, boundary: types.FieldBoundary)
   | MutBaseOfWith(origin: UInt64)
   | UnknownLabel(label: UInt64, written: String, owner: Option[Owner])
   | PositionalAfterLabeled(argument: UInt64)
@@ -349,7 +349,7 @@ public type InferenceDiagnostic =
   | VariantWithFieldsAsFunction(origin: UInt64, variant: String, fields: List[String])
   | NoVariants(origin: UInt64, type_value: types.Type)
   | UnknownField(origin: UInt64, base: Shown, name: String)
-  | OpaqueFieldRead(origin: UInt64, type_value: types.Type)
+  | OpaqueFieldRead(origin: UInt64, type_value: types.Type, boundary: types.FieldBoundary)
   | MethodAsField(origin: UInt64, name: String)
   | LendingFunctionValue(origin: UInt64)
   | ViewPassedMut(origin: UInt64)
@@ -404,7 +404,7 @@ public type InferenceDiagnostic =
       fields: List[String],
       form: Option[List[LabeledPatternEntry]],
     )
-  | OpaquePattern(origin: UInt64, type_value: types.Type)
+  | OpaquePattern(origin: UInt64, type_value: types.Type, boundary: types.FieldBoundary)
   | TuplePatternOutOfOrder(
       origin: UInt64,
       type_value: types.Type,

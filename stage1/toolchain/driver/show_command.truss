@@ -1,5 +1,4 @@
 use standard.json
-use support.language
 use support.path
 use type_checker.names
 
@@ -105,8 +104,10 @@ fn show_definition(
 ) -> ShownDefinition
   uses Panic
 {
-  let is_opaque = declaration.visibility == language.Visibility.PublicOpaque
-    && !packages.contains(declaration.module_path.package)
+  let is_opaque = match program.read_definition(declaration.id).kind {
+    TypeDefinition(is_opaque, ..) => is_opaque && !packages.contains(declaration.module_path.package)
+    _ => false
+  }
   let file_source = program.read_file(declaration.file).file_source
   let start = program.locate_definition(declaration.id).start
   ShownDefinition(

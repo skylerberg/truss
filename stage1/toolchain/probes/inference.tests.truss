@@ -4878,6 +4878,113 @@ test "an internal method, an internal trait's method, and a public method of ano
   )
 }
 
+fn size_read_built_and_matched_in_its_own_module() -> String {
+  """
+    internal opaque type Size(width: Int64)
+
+    internal fn make_size(width: Int64) -> Size {
+      Size(width: width)
+    }
+
+    internal fn width_of(size: Size) -> Int64 {
+      size.width
+    }
+
+    internal fn matched_width(size: Size) -> Int64 {
+      let (width) = size
+      width
+    }
+
+    """
+}
+
+fn expect_hidden_size_fields(text: String, says: String)
+  uses Environment, FileRead, Panic, RunForever
+{
+  expect_one_diagnostic(
+    text,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.PrivateField),
+    passes: inference_passes,
+    others: [ProbeFile(name: "app.shapes", text: size_read_built_and_matched_in_its_own_module())],
+    says: Some(says),
+  )
+}
+
+test "an internal opaque type's own module reads, builds, and matches its fields" uses Environment, FileRead, Panic, RunForever {
+  expect_no_diagnostics(
+    [ProbeFile(name: "app.shapes", text: size_read_built_and_matched_in_its_own_module())],
+    passes: inference_passes,
+  )
+}
+
+test "another module of its package names an internal opaque type and calls its functions" uses Environment, FileRead, Panic, RunForever {
+  let calls_on_another_modules_internal_opaque_type = """
+    use app.shapes
+
+    fn doubled_width(size: shapes.Size) -> Int64 {
+      shapes.width_of(size) * 2
+    }
+
+    """
+  expect_no_diagnostics(
+    [
+      ProbeFile(name: "app.main", text: calls_on_another_modules_internal_opaque_type.copy()),
+      ProbeFile(name: "app.shapes", text: size_read_built_and_matched_in_its_own_module()),
+    ],
+    passes: inference_passes,
+  )
+}
+
+test "another module of its package cannot read a field of an internal opaque type" uses Environment, FileRead, Panic, RunForever {
+  let field_of_another_modules_internal_opaque_type = """
+    use app.shapes
+
+    fn read_width(size: shapes.Size) -> Int64 {
+      size.width
+    }
+
+    """
+  expect_hidden_size_fields(field_of_another_modules_internal_opaque_type, says: "only in its own module")
+}
+
+test "another module of its package cannot name in `modifies` a field of an internal opaque type" uses Environment, FileRead, Panic, RunForever {
+  let modifies_clause_on_another_modules_internal_opaque_field = """
+    use app.shapes
+
+    fn grow(size: mut shapes.Size)
+      modifies size.width
+    {
+    }
+
+    """
+  expect_hidden_size_fields(modifies_clause_on_another_modules_internal_opaque_field, says: "only in its own module")
+}
+
+test "another module of its package cannot build an internal opaque type" uses Environment, FileRead, Panic, RunForever {
+  let construction_of_another_modules_internal_opaque_type = """
+    use app.shapes
+
+    fn build_size() -> shapes.Size {
+      shapes.Size(width: 1)
+    }
+
+    """
+  expect_hidden_size_fields(construction_of_another_modules_internal_opaque_type, says: "only its own module")
+}
+
+test "another module of its package cannot match on an internal opaque type" uses Environment, FileRead, Panic, RunForever {
+  let pattern_on_another_modules_internal_opaque_type = """
+    use app.shapes
+
+    fn matched_width(size: shapes.Size) -> Int64 {
+      let (width) = size
+      width
+    }
+
+    """
+  expect_hidden_size_fields(pattern_on_another_modules_internal_opaque_type, says: "only its own module")
+}
+
 test "an internal method of another package is not visible" uses Environment, FileRead, Panic, RunForever {
   let call_of_another_packages_internal_method = """
     use tools.shapes

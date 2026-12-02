@@ -8,7 +8,6 @@ let convert_visibility : Syntax.visibility option -> Names.visibility = function
   | None -> Private
   | Some Internal -> Internal
   | Some Public -> Public
-  | Some Public_opaque -> Public_opaque
 
 let convert_intended : Syntax.intended_kind -> Names.named = function
   | Intended_function -> Function
@@ -159,7 +158,7 @@ let restrict_visibility (left : Names.visibility) (right : Names.visibility) : N
   match (left, right) with
   | Private, _ | _, Private -> Private
   | Internal, _ | _, Internal -> Internal
-  | (Public | Public_opaque), (Public | Public_opaque) -> Public
+  | Public, Public -> Public
 
 let rec list_reference_paths (reference : Path.reference) =
   reference.path :: List.concat_map list_argument_paths reference.arguments

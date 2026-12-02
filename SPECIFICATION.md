@@ -327,7 +327,7 @@ module_path = LOWER_NAME { "." LOWER_NAME } ;
 definition = [ visibility ] ( function | type_definition | trait
                             | capability | constant | theorem )
            | impl | test | law_proof ;
-visibility = "public" [ "opaque" ] | "internal" ;
+visibility = ( "public" | "internal" ) [ "opaque" ] ;
 ```
 
 Each directory of a package is a module, and its files share one namespace
@@ -636,8 +636,8 @@ fn Option[Value].take(mut self) -> Option[Value] {
 - **Handles are not `Copyable`,** nor is a type that holds one.
 - `Copyable` and `Plain` are prelude traits that the compiler implements and
   no `impl` can, and `Plain` requires `Copyable`. The compiler derives them
-  from a type's fields, except for an opaque type, which has them only when
-  it declares them with `derives`. The compiler checks the declaration, and
+  from a type's fields, except for a `public opaque` type, which has them
+  only when it declares them with `derives`. The compiler checks the declaration, and
   other packages rely only on it.
 - A generic type implements `Copyable` or `Plain` under the bounds required
   by its fields. Generic code may copy only when a `Copyable` bound allows
@@ -799,8 +799,8 @@ compiler checks the declaration. A type that declares it is one of two kinds:
 
 - **A wrapper** has a field whose type is one of its type parameters. Every
   field's type is a type parameter, or a `Plain` type that holds no `Array`
-  and mentions no type parameter. An opaque type cannot be a wrapper, because
-  other packages could not see the fields that decide its normal form. A
+  and mentions no type parameter. A `public opaque` type cannot be a wrapper,
+  because other packages could not see the fields that decide its normal form. A
   wrapper has no `indirect` variant: its view would build the variant again
   in a new block, which nothing frees, since a view is never dropped.
   `view W[A, B]` is `W[view A, view B]`. `Option`, `Result`, `core.Pair`,
@@ -3042,7 +3042,7 @@ equal exactly when they are the same variant and their fields are equal. The
 built-in integers, `Bool`, `Character`, `Unit`, and `String`, whose `==`
 compares text, have it, and so does a type that derives `Equal` when all its
 fields do. A hand-written `Equal`, float equality, and an opaque type's
-equality outside its package are not structural.
+equality where its fields are hidden are not structural.
 
 A type's equality is *identity* when equal values are `identical`, so
 `a == b` implies `f(a) == f(b)` for every function `f`. The built-in
@@ -3069,7 +3069,7 @@ type Priority =
 | `Default` | For a record, each field's written default, or its type's `default()` for a field without one. The value must meet the type's invariant |
 | `serialization.Serialize` | A record as its fields by name, in declaration order. A variant with no fields as its name, and a variant with fields as a record of them under its name |
 | `serialization.Deserialize` | The same form, read back. A missing field takes its default if it has one, and a missing field of type `Option` is `None`. Cannot be derived for a type with an `invariant` clause |
-| `Copyable`, `Plain` | Nothing: an opaque type declares that it copies (see [Copying](#copying)) |
+| `Copyable`, `Plain` | Nothing: a `public opaque` type declares that it copies (see [Copying](#copying)) |
 
 - Every field has the trait, and a derived trait's required traits are
   derived too: `Ordered` and `Hash` need a derived `Equal`.
@@ -3462,11 +3462,15 @@ and the prelude changes only with a language version.
 - Member lookup (`Shape.unit`, `shape.area()`, `Shape.area(shape)`, pattern
   constants, and `for`/quantifier trait methods) considers only members
   visible to the caller, skipping inaccessible ones.
-- `opaque` appears only between `public` and `type` (`public opaque type`).
-  Outside its package, an opaque type's fields cannot be read, constructed,
-  updated, or matched on.
-- Outside its package, an opaque type's invariant is neither assumed nor
-  proven; external callers rely on the contracts of its public functions.
+- `opaque` appears only on a type definition, after `public` or
+  `internal` (`public opaque type`, `internal opaque type`). Outside its
+  package, a `public opaque` type's fields cannot be read, constructed,
+  updated, or matched on. Outside its module, an `internal opaque` type's
+  fields cannot be either, so a module can keep its representation from the
+  rest of its package.
+- Outside its package, a `public opaque` type's invariant is neither
+  assumed nor proven; external callers rely on the contracts of its public
+  functions.
 - Public signatures cannot mention private or `internal` types; non-opaque
   public types cannot have fields of private or `internal` types.
 - `requires` and `cost` clauses on public functions, public trait or

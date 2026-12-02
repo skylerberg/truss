@@ -33,7 +33,7 @@ let is_constant : kind -> bool = function
   | Constant | Member_constant -> true
   | Function | Type | Trait | Capability | Theorem | Method | Impl | Test | Law_proof -> false
 
-type visibility = Language.Visibility.t = Private | Internal | Public | Public_opaque
+type visibility = Language.Visibility.t = Private | Internal | Public
 type key = Path.key = { module_ : Path.module_; path : Path.t; ordinal : int }
 type declaration = { key : key; kind : kind; visibility : visibility; generic : bool }
 type place = { file : Path.file; base : int }
@@ -58,7 +58,7 @@ let classify_receiver (parameters : Syntax.parameter list) : Language.Mode.t opt
 
 type entry = { name : string; kind : named; visibility : visibility; generic : bool }
 
-let is_public = function Public | Public_opaque -> true | Private | Internal -> false
+let is_public = function Public -> true | Private | Internal -> false
 
 let is_visible_to_package ~(package : Path.package) (module_ : Path.module_) visibility =
   module_.package = package || is_public visibility

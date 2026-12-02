@@ -244,7 +244,7 @@ public type InterfaceDiagnostic =
       type_value: types.Type,
       has_variants: Bool,
     )
-  | OpaquePart(origin: UInt64, type_value: types.Type)
+  | OpaquePart(origin: UInt64, type_value: types.Type, boundary: types.FieldBoundary)
   | UnknownPartField(origin: UInt64, type_value: types.Type, field: String)
   | PartWithoutElements(
       origin: UInt64,
@@ -1168,12 +1168,12 @@ public fn describe_interface(
         ),
       )
     }
-    OpaquePart(origin, type_value) =>
+    OpaquePart(origin, type_value, boundary) =>
       make_interface(
         diagnostic.TypesCode.PrivateField,
         catalog_front.at(origin),
         message: say(
-          "`${types.show(program, type_value)}` is opaque, so its fields can be named only in its own package.",
+          "`${types.show(program, type_value)}` is opaque, so its fields can be named only in its own ${boundary.show()}.",
         ),
       )
     UnknownPartField(origin, type_value, field) =>

@@ -18,12 +18,9 @@ let find_variants (lookups : Lookups.t) path arguments =
   Option.bind (Interface.Definition.find_type_interface lookups.interface path) (fun interface ->
       Types.instantiate_variants interface arguments)
 
-let are_fields_visible (lookups : Lookups.t) ~package (path : Path.t) =
-  Path.locate_package path = package
-  ||
-  match Interface.Definition.find_type_interface lookups.interface path with
-  | Some { opaque; _ } -> not opaque
-  | None -> true
+let find_hidden_field_boundary (state : State.state) (path : Path.t) =
+  Interface.Definition.find_hidden_field_boundary state.lookups.interface ~from:state.key.module_
+    path
 
 let is_tuple_type (lookups : Lookups.t) (path : Path.t) =
   match Interface.Definition.find_type_interface lookups.interface path with

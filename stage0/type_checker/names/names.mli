@@ -20,7 +20,7 @@ val is_type_kind : named -> bool
 val is_value_kind : named -> bool
 val is_constant : kind -> bool
 
-type visibility = Language.Visibility.t = Private | Internal | Public | Public_opaque
+type visibility = Language.Visibility.t = Private | Internal | Public
 type key = Path.key = { module_ : Path.module_; path : Path.t; ordinal : int }
 type declaration = { key : key; kind : kind; visibility : visibility; generic : bool }
 type place = { file : Path.file; base : int }

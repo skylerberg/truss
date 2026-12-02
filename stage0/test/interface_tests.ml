@@ -176,7 +176,10 @@ let () =
   Harness.test "a generic type derives under conditions on its parameters" (fun () ->
       expect_no_diagnostics [ ("app.main", "type Box[Value](value: Value)\n  derives Equal\n") ]);
   Harness.test "declaring Copyable on a type that is not opaque is an error" (fun () ->
-      expect_one_diagnostic "type Point(x: Int64)\n  derives Copyable\n" "types.derives_inferred")
+      expect_one_diagnostic "type Point(x: Int64)\n  derives Copyable\n" "types.derives_inferred");
+  Harness.test "declaring Copyable on an internal opaque type is an error" (fun () ->
+      expect_one_diagnostic "internal opaque type Token(code: Int64)\n  derives Copyable\n"
+        "types.derives_inferred")
 
 let () =
   Harness.test "an opaque type cannot declare Copyable when a field is not Copyable" (fun () ->
@@ -736,6 +739,10 @@ let () =
     "public opaque type Id[Entity](value: UInt64)\n  derives Plain\n"
     (fun _ -> Types.make_named (app "Id") [ string ])
     Interface.Impls.is_plain;
+  expect_property "an internal opaque type is Copyable from its fields" true
+    "internal opaque type Token(code: Int64)\n"
+    (fun _ -> Types.make_named (app "Token") [])
+    Interface.Impls.is_copyable;
   expect_property "a view of a List is Plain whatever its elements are" true ""
     (fun _ -> view_of string)
     Interface.Impls.is_plain;
@@ -1250,6 +1257,12 @@ let () =
   Harness.test "a public constant cannot have a private type" (fun () ->
       expect_one_diagnostic Fixtures.Interface.public_constant_of_a_private_type
         "types.private_in_public");
+  Harness.test "a public type cannot have a field of a private type" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.public_type_with_a_field_of_a_private_type
+        "types.private_in_public");
+  Harness.test "a public opaque type can have a field of a private type" (fun () ->
+      expect_no_diagnostics
+        [ ("app.main", Fixtures.Interface.public_opaque_type_with_a_field_of_a_private_type) ]);
   Harness.test "uses names a capability parameter, not a type parameter" (fun () ->
       expect_one_diagnostic Fixtures.Interface.uses_naming_a_type_parameter "types.not_a_capability");
   Harness.test "Never implements no trait" (fun () ->
@@ -1453,6 +1466,8 @@ let () =
   expect_rejected "an opaque type that holds its type parameter directly cannot be a wrapper"
     "public opaque type Tagged[Value](value: Value)\n  derives ViewByValue\n"
     ~says:"other packages cannot see the hidden field";
+  expect_accepted "an internal opaque type that holds its type parameter directly is a wrapper"
+    "internal opaque type Tagged[Value](value: Value)\n  derives ViewByValue\n";
   expect_rejected "a wrapper cannot hold a field that is neither its parameter nor `Plain`"
     "type Tagged[Value](value: Value, label: String)\n  derives ViewByValue\n"
     ~says:"The field `label` has the type `String`";

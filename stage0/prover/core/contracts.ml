@@ -27,7 +27,7 @@ let is_hidden_from (lookups : Lookups.t) ~(current : Path.module_ option) path =
             ~some:(fun (current : Path.module_) ->
               Path.compare_package current.package key.module_.package <> 0)
             current
-      | Public | Public_opaque -> false)
+      | Public -> false)
 
 let names_hidden_definition (environment : State.environment) (clause : Mir.formula) =
   let lookups = environment.lookups in

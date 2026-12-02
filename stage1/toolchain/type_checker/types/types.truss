@@ -185,14 +185,28 @@ public type Shape =
   | TodoType
   | BuiltinType(builtin_type: language.BuiltinType)
 
+public type FieldBoundary = Package | Module
+  derives Equal
+
+public fn FieldBoundary.show(self) -> String {
+  match self {
+    Package => "package"
+    Module => "module"
+  }
+}
+
 public type TypeInterface(
   type_generics: List[Generic],
   shape: Shape,
-  is_opaque: Bool,
+  field_boundary: Option[FieldBoundary],
   is_tuple: Bool,
   derives_traits: List[names.DefinitionId],
   declares_potential: Bool,
 )
+
+public fn TypeInterface.hides_fields_from_other_packages(self) -> Bool {
+  self.field_boundary == Some(FieldBoundary.Package)
+}
 
 public type AssociatedType(associated_name: String, associated_bounds: List[TraitReference])
 

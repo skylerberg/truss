@@ -1,0 +1,3 @@
+type Secret(code: Int64)
+
+public opaque type Vault(secret: Secret)

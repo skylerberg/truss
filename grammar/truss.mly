@@ -90,6 +90,7 @@ visibility_opt:
   | PUBLIC { () }
   | PUBLIC OPAQUE { () }
   | INTERNAL { () }
+  | INTERNAL OPAQUE { () }
 
 function_definition:
   | FN function_name generics_opt parameters result_opt list(clause)

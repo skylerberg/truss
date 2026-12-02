@@ -928,7 +928,7 @@ fn find_place_type(
         interface.find_field_path_type(
           interface_table,
           program,
-          context.package,
+          context.module_path,
           normalized_type,
           field_path,
         )

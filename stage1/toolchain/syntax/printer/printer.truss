@@ -907,7 +907,6 @@ fn spell_visibility(visibility: syntax.Visibility) -> view String {
   match visibility {
     Internal => "internal"
     Public => "public"
-    PublicOpaque => "public opaque"
   }
 }
 
@@ -1094,8 +1093,15 @@ fn write_definition_body(
       write_signature_parts(signature, mut output)
       mut output.push(")")
     }
-    TypeDefinition(is_tuple, name, generics, body, clauses) => {
-      mut output.push(if is_tuple { "(tuple type " } else { "(type " })
+    TypeDefinition(is_opaque, is_tuple, name, generics, body, clauses) => {
+      mut output.push("(")
+      if is_opaque {
+        mut output.push("opaque ")
+      }
+      if is_tuple {
+        mut output.push("tuple ")
+      }
+      mut output.push("type ")
       mut output.push(name.text)
       write_generics(generics, mut output)
       mut output.push(" ")

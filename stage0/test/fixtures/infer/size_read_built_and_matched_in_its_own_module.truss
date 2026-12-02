@@ -1,0 +1,14 @@
+internal opaque type Size(width: Int64)
+
+internal fn make_size(width: Int64) -> Size {
+  Size(width: width)
+}
+
+internal fn width_of(size: Size) -> Int64 {
+  size.width
+}
+
+internal fn matched_width(size: Size) -> Int64 {
+  let (width) = size
+  width
+}

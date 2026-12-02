@@ -150,19 +150,22 @@ and check_field state (value : Syntax.expression) base_type (member : Syntax.nam
           match
             List.find_opt (fun (written : Types.field) -> written.field_name = member.text) fields
           with
-          | Some written ->
-              if not (Members.are_fields_visible state.lookups ~package:state.package path) then begin
-                State.make_error_type state
-                  (Opaque_field_read
-                     { at = Written member.id; type_ = State.normalize_known state base_type })
-              end
-              else begin
-                state.tables.resolutions.(value.id) <-
-                  Some (Field_access { type_ = base_type; field = member.text });
-                Solver.flatten state
-                  (Bound { at = Written member.id; of_type = None })
-                  written.field_type
-              end
+          | Some written -> (
+              match Members.find_hidden_field_boundary state path with
+              | Some boundary ->
+                  State.make_error_type state
+                    (Opaque_field_read
+                       {
+                         at = Written member.id;
+                         type_ = State.normalize_known state base_type;
+                         boundary;
+                       })
+              | None ->
+                  state.tables.resolutions.(value.id) <-
+                    Some (Field_access { type_ = base_type; field = member.text });
+                  Solver.flatten state
+                    (Bound { at = Written member.id; of_type = None })
+                    written.field_type)
           | None ->
               if Members.has_visible_method state path member.text then begin
                 State.make_error_type state

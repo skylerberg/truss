@@ -65,7 +65,7 @@ let () =
       Parse_support.expect_definition "type DiscardLog()" "(type DiscardLog ())";
       Parse_support.expect_definition "type Bit = Zero | One" "(type Bit (= Zero One))";
       Parse_support.expect_definition "public opaque type Session = todo"
-        "(public opaque (type Session = todo))";
+        "(public (opaque type Session = todo))";
       Parse_support.expect_definition Fixtures.Parser_rules.types
         "(type Tree[Value] (= Leaf (indirect Node ((left: Tree[Value]) (right: Tree[Value])))) \
          (invariant (call is_balanced self)) (derives Equal Hash) (cost potential (call size \
@@ -188,6 +188,11 @@ let () =
       Parse_support.expect_body_error "let low, high: Span = span" ~code:Unexpected_token ~at:":");
   Harness.test "only a type is opaque" (fun () ->
       Parse_support.expect_error "public opaque fn f() {}" ~code:Misplaced_opaque ~at:"opaque");
+  Harness.test "an internal type can be opaque" (fun () ->
+      Parse_support.expect_definition "internal opaque type Size(width: Int64)"
+        "(internal (opaque type Size ((width: Int64))))");
+  Harness.test "only an internal type is internal opaque" (fun () ->
+      Parse_support.expect_error "internal opaque fn f() {}" ~code:Misplaced_opaque ~at:"opaque");
   Harness.test "an impl with a visibility and a modifier has one diagnostic" (fun () ->
       Parse_support.expect_error "public opaque impl A for B {}" ~code:Misplaced_visibility
         ~at:"public")

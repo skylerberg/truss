@@ -21,7 +21,7 @@ let check_definition (lookups : Lookups.t) (key : Path.key) : result =
   let context : Context.context =
     {
       lookups;
-      package = Path.locate_package key.path;
+      module_ = key.module_;
       list_bounds = Interface.Properties.Bounds.of_known scope.bounds;
       mode_keywords = Hashtbl.create 8;
       places_without_keyword = Hashtbl.create 8;

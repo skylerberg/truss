@@ -1,0 +1,5 @@
+use app.shapes
+
+fn read_width(size: shapes.Size) -> Int64 {
+  size.width
+}

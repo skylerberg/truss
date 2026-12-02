@@ -21,31 +21,41 @@ fn make_definition_node(
 
 type WrittenVisibility =
   | Private
-  | Public(keyword: token.Token)
-  | PublicOpaque(public_keyword: token.Token, opaque_keyword: token.Token)
-  | Internal(keyword: token.Token)
+  | Public(keyword: token.Token, opaque_keyword: Option[token.Token])
+  | Internal(keyword: token.Token, opaque_keyword: Option[token.Token])
   derives Equal
 
 fn WrittenVisibility.visibility(self) -> Option[syntax.Visibility] {
   match self {
     Private => None
-    Public(_) => Some(syntax.Visibility.Public)
-    PublicOpaque(..) => Some(syntax.Visibility.PublicOpaque)
-    Internal(_) => Some(syntax.Visibility.Internal)
+    Public(..) => Some(syntax.Visibility.Public)
+    Internal(..) => Some(syntax.Visibility.Internal)
+  }
+}
+
+fn WrittenVisibility.opaque_keyword(self) -> Option[token.Token] {
+  match self {
+    Private => None
+    Public(opaque_keyword, ..) | Internal(opaque_keyword, ..) => opaque_keyword.copy()
+  }
+}
+
+fn take_opaque_keyword(cursor: mut TokenCursor) -> Option[token.Token] {
+  if cursor.is_keyword(token.Keyword.Opaque) {
+    Some(mut cursor.take())
+  } else {
+    None
   }
 }
 
 fn parse_visibility(cursor: mut TokenCursor) -> WrittenVisibility {
   if cursor.is_keyword(token.Keyword.Public) {
-    let public_keyword = mut cursor.take()
-    if cursor.is_keyword(token.Keyword.Opaque) {
-      let opaque_keyword = mut cursor.take()
-      return WrittenVisibility.PublicOpaque(public_keyword, opaque_keyword)
-    }
-    return WrittenVisibility.Public(keyword: public_keyword)
+    let keyword = mut cursor.take()
+    return WrittenVisibility.Public(keyword, opaque_keyword: take_opaque_keyword(mut cursor))
   }
   if cursor.is_keyword(token.Keyword.Internal) {
-    return WrittenVisibility.Internal(keyword: mut cursor.take())
+    let keyword = mut cursor.take()
+    return WrittenVisibility.Internal(keyword, opaque_keyword: take_opaque_keyword(mut cursor))
   }
   WrittenVisibility.Private
 }
@@ -53,8 +63,10 @@ fn parse_visibility(cursor: mut TokenCursor) -> WrittenVisibility {
 fn report_misplaced_visibility(cursor: mut TokenCursor, code: diagnostic.ParserCode, written: WrittenVisibility, message: String) {
   let span = match written {
     Private => return
-    Public(keyword) | Internal(keyword) => keyword.span
-    PublicOpaque(public_keyword, opaque_keyword) => source.cover(public_keyword.span, second: opaque_keyword.span)
+    Public(keyword, opaque_keyword) | Internal(keyword, opaque_keyword) => match opaque_keyword {
+      Some(opaque_token) => source.cover(keyword.span, second: opaque_token.span)
+      None => keyword.span
+    }
   }
   mut cursor.report(code, span, message)
 }
@@ -697,7 +709,7 @@ fn parse_function_body(cursor: mut TokenCursor, is_method: Bool) -> Result[Funct
 fn finish_definition(cursor: mut TokenCursor, written: WrittenVisibility, allows_opaque: Bool) -> Result[Unit, Failure]
   uses Panic
 {
-  if written is PublicOpaque(opaque_keyword, ..) && !allows_opaque {
+  if written.opaque_keyword() is Some(opaque_keyword) && !allows_opaque {
     mut cursor.report(
       code: diagnostic.ParserCode.MisplacedOpaque,
       span: opaque_keyword.span,
@@ -750,6 +762,7 @@ fn parse_top_level_kind(cursor: mut TokenCursor, written: WrittenVisibility) -> 
         return make_failure(intended, Some(syntax.DefinitionName.PlainName(own name)))
       }
       syntax.DefinitionKind.TypeDefinition(
+        is_opaque: written.opaque_keyword() is Some(_),
         is_tuple: type_body.is_tuple,
         own name,
         generics: own type_body.generics,

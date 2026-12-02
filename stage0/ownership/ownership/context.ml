@@ -17,7 +17,7 @@ type decided_type = {
 
 type context = {
   lookups : Lookups.t;
-  package : Path.package;
+  module_ : Path.module_;
   list_bounds : Interface.Impls.bounds;
   mode_keywords : (Source.node_id, Source.node_id) Hashtbl.t;
   places_without_keyword : (Mir.node, Language.Mode.t) Hashtbl.t;
@@ -106,7 +106,7 @@ let list_modified_parts context (callee : Mir.callee) position (argument_type : 
           | [] -> Some (List.rev resolved)
           | (part : Types.modified) :: rest -> (
               match
-                Interface.Definition.find_field_path_type interface ~package:context.package
+                Interface.Definition.find_field_path_type interface ~from:context.module_
                   argument_type part.field_path
               with
               | Ok part_type ->

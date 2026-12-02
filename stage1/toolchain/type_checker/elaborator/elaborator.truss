@@ -2725,7 +2725,7 @@ fn elaborate_definition(
         own elaborated.modifies_entries,
       )
     }
-    TypeDefinition(is_tuple, generics, body, clauses, ..) => {
+    TypeDefinition(is_opaque, is_tuple, generics, body, clauses, ..) => {
       let type_generics = elaborate_generics(
         table,
         program,
@@ -2778,7 +2778,15 @@ fn elaborate_definition(
           break
         }
       }
-      let is_opaque = program.read_declaration(definition_id).visibility == language.Visibility.PublicOpaque
+      let field_boundary = if !is_opaque {
+        None
+      } else {
+        match program.read_declaration(definition_id).visibility {
+          Public => Some(types.FieldBoundary.Package)
+          Internal => Some(types.FieldBoundary.Module)
+          Private => None
+        }
+      }
       make_elaborated_interface(
         table,
         context,
@@ -2786,7 +2794,7 @@ fn elaborate_definition(
           types.TypeInterface(
             type_generics: own type_generics,
             shape: own shape,
-            is_opaque,
+            field_boundary,
             is_tuple,
             derives_traits: own derives_traits,
             declares_potential,

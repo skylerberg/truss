@@ -41,7 +41,7 @@ public fn write_hidden(item_path: path.ItemPath, visibility: language.Visibility
   let reason = match visibility {
     Private => "private to its module"
     Internal => "internal to its package"
-    Public | PublicOpaque => Panic.crash("${shown} is public, so it is not hidden")
+    Public => Panic.crash("${shown} is public, so it is not hidden")
   }
   "`${shown}` is ${reason}, so it cannot be used here."
 }

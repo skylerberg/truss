@@ -1,1 +1,1 @@
-type t = Private | Internal | Public | Public_opaque
+type t = Private | Internal | Public

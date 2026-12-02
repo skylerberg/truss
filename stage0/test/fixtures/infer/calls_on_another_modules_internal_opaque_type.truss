@@ -1,0 +1,5 @@
+use app.shapes
+
+fn doubled_width(size: shapes.Size) -> Int64 {
+  shapes.width_of(size) * 2
+}

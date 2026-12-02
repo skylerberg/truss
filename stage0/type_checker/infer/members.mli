@@ -6,5 +6,5 @@ val list_trait_generics : Lookups.t -> Path.t -> Types.generic list
 val read_method_signature : Signatures.t -> Lookups.t -> Path.t -> string -> Types.signature
 val find_fields : Lookups.t -> Path.t -> Types.argument list -> Types.field list option
 val find_variants : Lookups.t -> Path.t -> Types.argument list -> Types.variant list option
-val are_fields_visible : Lookups.t -> package:Path.package -> Path.t -> bool
+val find_hidden_field_boundary : State.state -> Path.t -> Types.field_boundary option
 val is_tuple_type : Lookups.t -> Path.t -> bool

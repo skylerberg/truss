@@ -8,7 +8,7 @@ public type FieldPathError =
   | BrokenType
   | NoFields(type_value: types.Type, prefix: List[String])
   | VariantFields(type_value: types.Type, prefix: List[String])
-  | HiddenFields(type_value: types.Type)
+  | HiddenFields(type_value: types.Type, boundary: types.FieldBoundary)
   | UnknownField(type_value: types.Type, field: String)
 
 public fn is_specification(interface: Interface) -> Bool {
@@ -57,7 +57,7 @@ fn make_builtin_shape(builtin: language.BuiltinType) -> types.TypeInterface {
   types.TypeInterface(
     type_generics: own type_generics,
     shape: types.Shape.BuiltinType(builtin_type: builtin),
-    is_opaque: true,
+    field_boundary: Some(types.FieldBoundary.Package),
     is_tuple: false,
     derives_traits: [],
     declares_potential: false,
@@ -145,10 +145,34 @@ public fn read_impl_interface(
   }
 }
 
+public fn find_hidden_field_boundary(
+  table: InterfaceTable,
+  program: names.Program,
+  from: path.ModulePath,
+  definition: names.DefinitionId,
+) -> Option[types.FieldBoundary] {
+  let Some(type_interface) = find_type_interface(table, definition) else {
+    return None
+  }
+  match type_interface.field_boundary {
+    Some(Package) => if program.locate_package(definition) == from.package {
+      None
+    } else {
+      Some(types.FieldBoundary.Package)
+    }
+    Some(Module) => if program.locate_module(definition) == from {
+      None
+    } else {
+      Some(types.FieldBoundary.Module)
+    }
+    None => None
+  }
+}
+
 public fn find_field_path_type(
   table: InterfaceTable,
   program: names.Program,
-  package: path.Package,
+  from: path.ModulePath,
   parameter_type: types.Type,
   field_path: List[String],
 ) -> Result[types.Type, FieldPathError]
@@ -162,8 +186,8 @@ public fn find_field_path_type(
       Named(definition, arguments) => match find_type_interface(table, definition) {
         Some(type_interface) => match type_interface.shape {
           Record(_) => {
-            if type_interface.is_opaque && program.locate_package(definition) != package {
-              return Err(FieldPathError.HiddenFields(type_value: current.copy()))
+            if find_hidden_field_boundary(table, program, from, definition) is Some(boundary) {
+              return Err(FieldPathError.HiddenFields(type_value: current.copy(), boundary: boundary))
             }
             let fields_of_type = match types.instantiate_fields(type_interface, arguments) {
               Some(fields) => fields

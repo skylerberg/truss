@@ -1,0 +1,5 @@
+use app.shapes
+
+fn build_size() -> shapes.Size {
+  shapes.Size(width: 1)
+}

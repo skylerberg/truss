@@ -1,0 +1,6 @@
+use app.shapes
+
+fn grow(size: mut shapes.Size)
+  modifies size.width
+{
+}

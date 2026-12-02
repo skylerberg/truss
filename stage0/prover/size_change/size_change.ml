@@ -255,7 +255,7 @@ let rec classify interface ~parameter ~visiting (ty : Types.ty) =
         else if List.exists (Path.equal path) visiting then Within
         else
           match Interface.Definition.find_type_interface interface path with
-          | Some type_interface when not type_interface.opaque ->
+          | Some type_interface when not (Types.hides_fields_from_other_packages type_interface) ->
               List.fold_left
                 (fun occurrence field ->
                   combine occurrence

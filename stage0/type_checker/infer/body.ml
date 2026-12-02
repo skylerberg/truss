@@ -432,7 +432,7 @@ let infer (state : State.state) context check =
   in
   report_interface_diagnostics (Interface.Elaborator.list_diagnostics context);
   report_interface_diagnostics
-    (Interface.Check.list_application_diagnostics state.lookups.interface ~package:state.package
+    (Interface.Check.list_application_diagnostics state.lookups.interface ~from:state.key.module_
        ~list_bounds:(State.lookup_bounds state)
        (Interface.Elaborator.list_applications context))
 

@@ -106,7 +106,7 @@ let find_visible_type_entry (environment : State.environment) (ty : Types.ty) =
           let visible =
             Option.bind (find_type_interface environment ty) (fun (interface, substitution) ->
                 if
-                  (not interface.opaque)
+                  (not (Types.hides_fields_from_other_packages interface))
                   || Path.locate_package path = Path.locate_package environment.current
                 then
                   Some

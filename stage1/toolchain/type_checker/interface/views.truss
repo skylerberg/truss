@@ -20,7 +20,7 @@ fn holds_parameter_directly(type_interface: types.TypeInterface) -> Bool {
 public fn classify_view_by_value(type_interface: types.TypeInterface) -> Option[ViewByValueKind] {
   if !declares_view_by_value(type_interface) {
     None
-  } else if !type_interface.is_opaque && holds_parameter_directly(type_interface) {
+  } else if !type_interface.hides_fields_from_other_packages() && holds_parameter_directly(type_interface) {
     Some(ViewByValueKind.Wrapper)
   } else {
     Some(ViewByValueKind.Header)

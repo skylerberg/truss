@@ -262,7 +262,7 @@ public fn list_uses(definition: core.Definition) -> List[names.DefinitionId] {
 
 fn must_be_used(declaration: names.Declaration) -> Bool {
   let is_visible_outside_package = match declaration.visibility {
-    Public | PublicOpaque => true
+    Public => true
     Private | Internal => false
   }
   let is_checked_kind = match declaration.kind {

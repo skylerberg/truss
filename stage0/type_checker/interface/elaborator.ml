@@ -1518,7 +1518,7 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
                 elaborate_signature context ~owner:path ~head ~self_type signature
               in
               make_elaborated_interface ~modifies_entries context (Function_interface elaborated)
-          | Type_definition { is_tuple; generics; body; clauses; _ } ->
+          | Type_definition { is_opaque; is_tuple; generics; body; clauses; _ } ->
               let type_generics = elaborate_generics context path generics in
               let self =
                 Types.Named { path; arguments = Types.list_generic_arguments type_generics }
@@ -1544,12 +1544,18 @@ let elaborate_definition (lookups : Lookups.elaboration) (key : Names.key) =
                   (fun (_, _, trait) -> trait)
                   (Definition.list_derives_entries context.resolved clauses)
               in
+              let field_boundary : Types.field_boundary option =
+                match (is_opaque, (lookups.names.read_declaration key).visibility) with
+                | true, Public -> Some Package
+                | true, Internal -> Some Module
+                | true, Private | false, _ -> None
+              in
               make_elaborated_interface context
                 (Type_interface
                    {
                      type_generics;
                      shape;
-                     opaque = (lookups.names.read_declaration key).visibility = Public_opaque;
+                     field_boundary;
                      is_tuple;
                      derives;
                      declares_potential =

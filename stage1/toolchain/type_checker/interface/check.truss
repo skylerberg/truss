@@ -148,7 +148,7 @@ fn list_ambiguous_declarations(
 public fn list_application_diagnostics(
   table: InterfaceTable,
   program: names.Program,
-  package: path.Package,
+  from: path.ModulePath,
   bounds: Bounds,
   applications: List[ApplicationEntry],
 ) -> Result[List[catalog_interface.InterfaceDiagnostic], catalog_interface.InterfaceDiagnostic]
@@ -163,7 +163,7 @@ public fn list_application_diagnostics(
           for item in list_bound_diagnostics(
             table,
             program,
-            package,
+            from.package,
             bounds,
             origin,
             definition,
@@ -179,7 +179,7 @@ public fn list_application_diagnostics(
           for item in list_bound_diagnostics(
             table,
             program,
-            package,
+            from.package,
             bounds,
             origin,
             trait_reference.trait_definition,
@@ -208,7 +208,7 @@ public fn list_application_diagnostics(
         for field in named_fields {
           mut field_names.push(field.name.copy())
         }
-        match find_field_path_type(table, program, package, root_type, field_names) {
+        match find_field_path_type(table, program, from, root_type, field_names) {
           Ok(type_value) => {
             if
               is_elements
@@ -249,9 +249,9 @@ public fn list_application_diagnostics(
                 has_variants: true,
               ),
             )
-          Err(HiddenFields(type_value)) =>
+          Err(HiddenFields(type_value, boundary)) =>
             mut diagnostics.push(
-              catalog_interface.InterfaceDiagnostic.OpaquePart(origin, type_value: own type_value),
+              catalog_interface.InterfaceDiagnostic.OpaquePart(origin, type_value: own type_value, boundary: boundary),
             )
           Err(UnknownField(type_value, field)) => {
             var field_origin = origin
@@ -593,7 +593,7 @@ fn find_view_by_value_rejection(
   let parameter_field = fields.find(fn(field) { field.field_type is Parameter(_) }).copy()
   match parameter_field {
     Some(held) => {
-      if type_interface.is_opaque {
+      if type_interface.hides_fields_from_other_packages() {
         let parameter = match held.field_type {
           Parameter(parameter) => parameter.name.copy()
           _ => ""
@@ -704,7 +704,7 @@ fn check_derives(
       names.is_well_known(well_known.Item.Copyable, trait_definition)
         || names.is_well_known(well_known.Item.Plain, trait_definition)
     {
-      if !type_interface.is_opaque {
+      if !type_interface.hides_fields_from_other_packages() {
         report_check(
           mut state,
           catalog_interface.InterfaceDiagnostic.DerivesInferred(
@@ -1188,7 +1188,7 @@ fn check_definition(
   let app_diagnostics = list_application_diagnostics(
     table,
     program,
-    state.declaration.module_path.package,
+    state.declaration.module_path,
     list_checking_bounds(table, state),
     table.read_elaborated(state.declaration.id).applications,
   )?
@@ -1359,7 +1359,7 @@ fn check_definition(
         TypeTodo => {}
       }
       check_derives(table, program, mut state, type_interface)?
-      if visibility == language.Visibility.Public {
+      if visibility == language.Visibility.Public && !type_interface.hides_fields_from_other_packages() {
         var field_definitions: List[names.DefinitionId] = []
         for field_type in types.list_field_types(type_interface) {
           collect_mentioned_definitions(field_type, mut field_definitions)

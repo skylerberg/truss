@@ -227,5 +227,5 @@ public type ProofMethod = BitVector | Evaluation
 public type Quantifier = Forall | Exists
   derives Equal, Hash, Ordered
 
-public type Visibility = Private | Internal | Public | PublicOpaque
+public type Visibility = Private | Internal | Public
   derives Equal, Hash, Ordered

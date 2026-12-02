@@ -4,21 +4,25 @@ let make_definition_node cursor start visibility kind : Syntax.definition =
 type written_visibility = {
   visibility : Syntax.visibility option;
   tokens : Token.t list;
-  opaque : Token.t option;
+  opaque_keyword : Token.t option;
 }
 
 let parse_visibility cursor =
+  let parse_written (visibility : Syntax.visibility) =
+    let keyword = Cursor.take cursor in
+    let opaque_keyword =
+      if Cursor.is_keyword cursor Opaque then Some (Cursor.take cursor) else None
+    in
+    {
+      visibility = Some visibility;
+      tokens = keyword :: Option.to_list opaque_keyword;
+      opaque_keyword;
+    }
+  in
   match Cursor.peek_kind cursor with
-  | Keyword Public -> (
-      let public = Cursor.take cursor in
-      match Cursor.peek_kind cursor with
-      | Keyword Opaque ->
-          let opaque = Cursor.take cursor in
-          { visibility = Some Public_opaque; tokens = [ public; opaque ]; opaque = Some opaque }
-      | _ -> { visibility = Some Public; tokens = [ public ]; opaque = None })
-  | Keyword Internal ->
-      { visibility = Some Internal; tokens = [ Cursor.take cursor ]; opaque = None }
-  | _ -> { visibility = None; tokens = []; opaque = None }
+  | Keyword Public -> parse_written Public
+  | Keyword Internal -> parse_written Internal
+  | _ -> { visibility = None; tokens = []; opaque_keyword = None }
 
 let report_misplaced_visibility cursor (tokens : Token.t list) owner =
   match tokens with
@@ -271,7 +275,7 @@ let parse_type_clauses cursor =
   in
   gather []
 
-let parse_type_definition cursor ~name ~(tuple : Source.span option) =
+let parse_type_definition cursor ~name ~is_opaque ~(tuple : Source.span option) =
   let generics = Parse_expression.parse_generics cursor in
   let body =
     if Cursor.is_punctuation cursor (Open Paren) then Syntax.Fields (parse_fields cursor)
@@ -287,7 +291,8 @@ let parse_type_definition cursor ~name ~(tuple : Source.span option) =
         Cursor.report cursor word One_field_tuple;
         false
   in
-  Syntax.Type_definition { is_tuple; name; generics; body; clauses = parse_type_clauses cursor }
+  Syntax.Type_definition
+    { is_opaque; is_tuple; name; generics; body; clauses = parse_type_clauses cursor }
 
 let parse_trait cursor ~name =
   let generics = Parse_expression.parse_generics cursor in
@@ -366,15 +371,13 @@ type empty = |
 
 let parse_top_level cursor ~parse_function =
   let start = Cursor.index cursor in
-  let { visibility; tokens = visibility_tokens; opaque } = parse_visibility cursor in
+  let { visibility; tokens = visibility_tokens; opaque_keyword } = parse_visibility cursor in
   let reject_visibility owner = report_misplaced_visibility cursor visibility_tokens owner in
   let finish_definition kind =
-    (match (visibility, opaque, kind) with
-    | _, None, _
-    | Some Public_opaque, Some _, Either.Left (Syntax.Type_definition _, _)
-    | _, Some _, Left ((Impl _ | Test _ | Law_proof _), _) ->
-        ()
-    | _, Some opaque, _ -> Cursor.report cursor opaque.span Misplaced_opaque);
+    (match (opaque_keyword, kind) with
+    | None, _ -> ()
+    | Some _, Either.Left ((Syntax.Type_definition _ | Impl _ | Test _ | Law_proof _), _) -> ()
+    | Some opaque_keyword, _ -> Cursor.report cursor opaque_keyword.span Misplaced_opaque);
     if not (Cursor.is_at_end cursor) then Cursor.fail cursor Line_break_after_definition;
     kind
   in
@@ -398,7 +401,8 @@ let parse_top_level cursor ~parse_function =
   let parse_type tuple =
     parse_named Intended_type ~parse_name:(parse_upper Defined_type_name)
       ~make_written_name:make_plain ~parse:(fun name ->
-        Either.Left (parse_type_definition cursor ~name ~tuple, []))
+        Either.Left
+          (parse_type_definition cursor ~name ~is_opaque:(Option.is_some opaque_keyword) ~tuple, []))
   in
   let kind =
     match Cursor.peek_kind cursor with

@@ -764,20 +764,25 @@ fn find_opaque_error(
 ) -> Option[types.Type]
   uses Panic, RunForever
 {
-  if are_fields_visible(program, interface_table, state.package, type_definition) {
-    None
-  } else {
-    let shown = normalize_known(mut state, program, interface_table, value_type)
-    Some(
-      make_error_type(
-        mut state.diagnostics,
-        catalog_inference.InferenceDiagnostic.OpaqueConstruction(
-          origin: origin_node_id(origin),
-          type_value: own shown,
-        ),
-      ),
-    )
+  let Some(boundary) = interface.find_hidden_field_boundary(
+    interface_table,
+    program,
+    state.declaration.module_path,
+    type_definition,
+  ) else {
+    return None
   }
+  let shown = normalize_known(mut state, program, interface_table, value_type)
+  Some(
+    make_error_type(
+      mut state.diagnostics,
+      catalog_inference.InferenceDiagnostic.OpaqueConstruction(
+        origin: origin_node_id(origin),
+        type_value: own shown,
+        boundary: boundary,
+      ),
+    ),
+  )
 }
 
 fn make_field_parameters(
@@ -812,7 +817,7 @@ fn builds_view_of(
       Named(definition, ..) =>
         definition == type_definition
           && interface.is_header(interface_table, viewed)
-          && are_fields_visible(program, interface_table, state.package, type_definition)
+          && interface.find_hidden_field_boundary(interface_table, program, state.declaration.module_path, type_definition) is None
       _ => false
     }
     None => false

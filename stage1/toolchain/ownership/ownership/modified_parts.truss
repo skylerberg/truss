@@ -41,14 +41,14 @@ fn is_trait_method(
 fn find_storage_field(
   interface_table: interface.InterfaceTable,
   program: names.Program,
-  package: path.Package,
+  from: path.ModulePath,
   parameter_type: types.Type,
   container: types.Modified,
 ) -> Option[String]
   uses Panic
 {
   match
-    interface.find_field_path_type(interface_table, program, package, parameter_type, container.field_path)
+    interface.find_field_path_type(interface_table, program, from, parameter_type, container.field_path)
   {
     Ok(Named(definition, arguments)) => match interface.find_type_interface(interface_table, definition) {
       Some(type_interface) => match types.instantiate_fields(type_interface, arguments) {
@@ -65,7 +65,7 @@ fn find_storage_field(
 fn is_named_by(
   interface_table: interface.InterfaceTable,
   program: names.Program,
-  package: path.Package,
+  from: path.ModulePath,
   parameter_type: types.Type,
   container: types.Modified,
   part: types.Modified,
@@ -76,7 +76,7 @@ fn is_named_by(
     return true
   }
   if container.is_elements && part.is_elements {
-    match find_storage_field(interface_table, program, package, parameter_type, container) {
+    match find_storage_field(interface_table, program, from, parameter_type, container) {
       Some(storage) => {
         var expected = container.field_path.copy()
         mut expected.push(own storage)
@@ -93,7 +93,6 @@ fn check_modified_body(
   context: mut CheckContext,
   interface_table: interface.InterfaceTable,
   program: names.Program,
-  package: path.Package,
   callee: Option[names.DefinitionId],
   modified_parts: List[types.Modified],
   parameter_types: List[types.Type],
@@ -121,7 +120,7 @@ fn check_modified_body(
             interface.find_field_path_type(
               interface_table,
               program,
-              package,
+              context.module_path,
               parameter_types[position],
               part.field_path,
             )
@@ -184,7 +183,7 @@ fn check_modified_body(
           && is_named_by(
             interface_table,
             program,
-            package,
+            context.module_path,
             parameter_types[allowed.position],
             container: allowed,
             part: change.part,
@@ -278,7 +277,6 @@ fn check_modified_parts(
 )
   uses Panic, RunForever
 {
-  let package = program.locate_package(definition_id)
   let identity = program.find_original(definition_id)
   match read_callee_signature(mut context, interface_table, program, identity) {
     Some(signature) => {
@@ -303,7 +301,6 @@ fn check_modified_parts(
         mut context,
         interface_table,
         program,
-        package,
         Some(identity),
         signature.modified_parts,
         parameter_types,
@@ -331,7 +328,6 @@ fn check_modified_parts(
         mut context,
         interface_table,
         program,
-        package,
         callee: None,
         modified_parts: lambda.modified_parts,
         parameter_types: parameter_types,

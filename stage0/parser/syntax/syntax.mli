@@ -220,7 +220,7 @@ and range_end_kind = End_literal of literal | End_constant of constant
 and pattern_field = pattern_field_kind node
 and pattern_field_kind = Named_field of name * pattern | Field of pattern | Rest
 
-type visibility = Internal | Public | Public_opaque
+type visibility = Internal | Public
 type type_head = { path : path; generics : generic_parameter list; id : id }
 type definition_name = Plain_name of name | Member_name of type_head * name
 
@@ -291,6 +291,7 @@ type definition_kind =
   | Function of function_definition
   | Method_declaration of signature
   | Type_definition of {
+      is_opaque : bool;
       is_tuple : bool;
       name : name;
       generics : generic_parameter list;

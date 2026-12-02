@@ -12,7 +12,7 @@ let is_trait_method (interface : Interface.Lookups.t) key =
       Option.is_some (Interface.Definition.find_trait_interface interface container.path)
   | None -> false
 
-let check_body (context : Context.context) ~package ~function_ ~(modifies : Types.modified list)
+let check_body (context : Context.context) ~function_ ~(modifies : Types.modified list)
     ~parameter_type ~parameter_name ~modifies_entries (body : Mir.body) =
   let interface = context.lookups.interface in
   let has_valid_parts position =
@@ -21,8 +21,8 @@ let check_body (context : Context.context) ~package ~function_ ~(modifies : Type
         part.position <> position
         ||
         match
-          Interface.Definition.find_field_path_type interface ~package (parameter_type position)
-            part.field_path
+          Interface.Definition.find_field_path_type interface ~from:context.module_
+            (parameter_type position) part.field_path
         with
         | Ok _ | Error (Hidden_fields _) -> true
         | Error (Broken_type | No_fields _ | Variant_fields _ | Unknown_field _) -> false)
@@ -37,7 +37,7 @@ let check_body (context : Context.context) ~package ~function_ ~(modifies : Type
   | _ :: _ -> (
       let find_storage_field (container : Types.modified) =
         match
-          Interface.Definition.find_field_path_type interface ~package
+          Interface.Definition.find_field_path_type interface ~from:context.module_
             (parameter_type container.position)
             container.field_path
         with
@@ -139,10 +139,9 @@ let name_lambda_parameter (body : Mir.body) position =
 
 let check (context : Context.context) (key : Path.key) (tree : Mir.t) =
   let interface = context.lookups.interface in
-  let package = Path.locate_package key.path in
   Option.iter
     (fun (signature : Types.signature) ->
-      check_body context ~package ~function_:(Some key.path) ~modifies:signature.modifies
+      check_body context ~function_:(Some key.path) ~modifies:signature.modifies
         ~parameter_type:(fun position -> (Types.read_parameter_at signature position).type_)
         ~parameter_name:(fun position -> (Types.read_parameter_at signature position).name)
         ~modifies_entries:
@@ -153,7 +152,7 @@ let check (context : Context.context) (key : Path.key) (tree : Mir.t) =
   Array.iter
     (fun (lambda : Mir.body) ->
       if lambda.modifies <> [] then
-        check_body context ~package ~function_:None ~modifies:lambda.modifies
+        check_body context ~function_:None ~modifies:lambda.modifies
           ~parameter_type:(fun position ->
             lambda.locals.(List.nth lambda.parameters position).type_)
           ~parameter_name:(name_lambda_parameter lambda) ~modifies_entries:[] lambda)

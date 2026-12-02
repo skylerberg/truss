@@ -96,7 +96,7 @@ fn check_definition(
     _ => false
   }
   var context = CheckContext(
-    package: program.locate_package(definition_id),
+    module_path: program.locate_module(definition_id),
     list_bounds: interface.Bounds.of_known(scope.bounds),
     mode_keywords: Map.with_capacity(8),
     places_without_keyword: Map.with_capacity(8),

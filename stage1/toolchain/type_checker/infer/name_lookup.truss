@@ -320,13 +320,14 @@ fn check_field(
     if find_fields(interface_table, definition, arguments) is Some(fields) {
       for written in fields {
         if written.field_name == member.text {
-          if !are_fields_visible(program, interface_table, state.package, definition) {
+          if interface.find_hidden_field_boundary(interface_table, program, state.declaration.module_path, definition) is Some(boundary) {
             let shown = normalize_known(mut state, program, interface_table, value_type: stripped)
             return make_error_type(
               mut state.diagnostics,
               catalog_inference.InferenceDiagnostic.OpaqueFieldRead(
                 origin: member.id,
                 type_value: own shown,
+                boundary: boundary,
               ),
             )
           }

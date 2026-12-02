@@ -54,8 +54,12 @@ let show_definition snapshot database (names : Names.lookups) packages ~body ~im
     (declaration : Names.declaration) =
   let source_lookups = Database.make_source_lookups database in
   let key = declaration.key in
-  let opaque =
-    declaration.visibility = Public_opaque && not (List.mem key.module_.package packages)
+  let is_opaque =
+    match (names.read_definition key).kind with
+    | Type_definition { is_opaque; _ } -> is_opaque && not (List.mem key.module_.package packages)
+    | Function _ | Method_declaration _ | Trait _ | Impl _ | Capability _ | Constant _ | Test _
+    | Theorem _ | Law_proof _ | Definition_error _ ->
+        false
   in
   let ({ file = written; base } : Names.place) = source_lookups.read_place key in
   let source = Command_packages.read_source snapshot database written in
@@ -64,7 +68,7 @@ let show_definition snapshot database (names : Names.lookups) packages ~body ~im
     impl;
     file = Source.path source;
     line = fst (Source.compute_position source base);
-    text = Signatures.render_signature names source_lookups ~body ~opaque key;
+    text = Signatures.render_signature names source_lookups ~body ~opaque:is_opaque key;
   }
 
 let find snapshot database names packages ~body text =

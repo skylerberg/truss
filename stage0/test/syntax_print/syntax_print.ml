@@ -386,7 +386,6 @@ let show_visibility : Syntax.visibility option -> string = function
   | None -> ""
   | Some Internal -> "internal"
   | Some Public -> "public"
-  | Some Public_opaque -> "public opaque"
 
 let show_type_head (head : Syntax.type_head) = show_path head.path ^ show_generics head.generics
 
@@ -447,7 +446,7 @@ let show_definition ?(methods = []) (definition : Syntax.definition) =
     match definition.kind with
     | Function function_ -> show_function_definition function_
     | Method_declaration declared -> make_form "fn" (show_signature declared)
-    | Type_definition { is_tuple; name; generics = parameters; body; clauses } ->
+    | Type_definition { is_opaque; is_tuple; name; generics = parameters; body; clauses } ->
         let body =
           match body with
           | Fields list_ -> show_fields list_
@@ -474,7 +473,7 @@ let show_definition ?(methods = []) (definition : Syntax.definition) =
             clauses
         in
         make_form
-          (if is_tuple then "tuple type" else "type")
+          ((if is_opaque then "opaque " else "") ^ (if is_tuple then "tuple " else "") ^ "type")
           ([ name.text ^ show_generics parameters; body ] @ clauses)
     | Trait { name; generics = parameters; requires; members = trait_members } ->
         make_form "trait"

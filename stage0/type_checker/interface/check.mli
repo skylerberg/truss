@@ -1,6 +1,6 @@
 val list_application_diagnostics :
   Lookups.t ->
-  package:Path.package ->
+  from:Path.module_ ->
   list_bounds:Impls.bounds ->
   (Syntax.id * Types.application) list ->
   Catalog.Interface.t list

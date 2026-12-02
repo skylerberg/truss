@@ -446,7 +446,7 @@ fn is_hidden_from(
           Some(current_module) => current_module.package != module_path.package
           None => true
         }
-        Public | PublicOpaque => false
+        Public => false
       }
     }
     None => false

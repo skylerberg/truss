@@ -164,7 +164,7 @@ fn classify(
         Occurrence.Within
       } else {
         match interface.find_type_interface(interface_table, definition) {
-          Some(type_interface) if !type_interface.is_opaque => {
+          Some(type_interface) if !type_interface.hides_fields_from_other_packages() => {
             var next_visiting = visiting.copy()
             mut next_visiting.push(definition)
             var occurrence = Occurrence.Absent

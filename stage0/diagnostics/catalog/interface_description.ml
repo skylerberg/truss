@@ -616,11 +616,12 @@ let describe : Interface.t -> Nodes.description = function
                  (Build.show_field_path parameter prefix)
                  (Types.show type_) reason
                  (Build.show_field_path parameter prefix)))
-  | Opaque_part { at = origin; type_ } ->
+  | Opaque_part { at = origin; type_; boundary } ->
       make Private_field (Build.at origin)
         (say
-           (Printf.sprintf "`%s` is opaque, so its fields can be named only in its own package."
-              (Types.show type_)))
+           (Printf.sprintf "`%s` is opaque, so its fields can be named only in its own %s."
+              (Types.show type_)
+              (Types.show_field_boundary boundary)))
   | Unknown_part_field { at = origin; type_; field } ->
       make Unknown_member (Build.at origin)
         (say (Printf.sprintf "`%s` has no field `%s`." (Types.show type_) field))

@@ -980,7 +980,7 @@ fn compute_facts(
   }
   let is_declared = fn(trait_definition: names.DefinitionId) { type_interface.derives_traits.contains(trait_definition) }
   let is_undeclared = fn(property: types.Property) {
-    type_interface.is_opaque
+    type_interface.hides_fields_from_other_packages()
       && !(is_declared(names.make_well_known_id(well_known.Item.Plain))
         || (property == types.Property.Copyable
           && is_declared(names.make_well_known_id(well_known.Item.Copyable))))

@@ -8,7 +8,7 @@ type decided_type
 
 type context = {
   lookups : Lookups.t;
-  package : Path.package;
+  module_ : Path.module_;
   list_bounds : Interface.Impls.bounds;
   mode_keywords : (Source.node_id, Source.node_id) Hashtbl.t;
   places_without_keyword : (Mir.node, Language.Mode.t) Hashtbl.t;

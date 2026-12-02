@@ -4094,3 +4094,31 @@ test "a method of an unknown type keeps its head's generic parameters" uses Envi
     passes: interface_passes,
   )
 }
+
+test "a public type cannot have a field of a private type" uses Environment, FileRead, Panic, RunForever {
+  let public_type_with_a_field_of_a_private_type = """
+    type Secret(code: Int64)
+
+    public type Vault(secret: Secret)
+
+    """
+  expect_one_diagnostic(
+    public_type_with_a_field_of_a_private_type,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.PrivateInPublic),
+    passes: interface_passes,
+  )
+}
+
+test "a public opaque type can have a field of a private type" uses Environment, FileRead, Panic, RunForever {
+  let public_opaque_type_with_a_field_of_a_private_type = """
+    type Secret(code: Int64)
+
+    public opaque type Vault(secret: Secret)
+
+    """
+  expect_no_diagnostics(
+    [ProbeFile(name: "app.main", text: public_opaque_type_with_a_field_of_a_private_type.copy())],
+    passes: interface_passes,
+  )
+}
+

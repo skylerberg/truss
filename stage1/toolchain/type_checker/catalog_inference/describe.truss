@@ -161,11 +161,11 @@ public fn describe(program: names.Program, item: InferenceDiagnostic) -> diagnos
         catalog_front.at(origin),
         message: say("`${types.show(program, type_value)}` is not a record, so it cannot be built this way."),
       )
-    OpaqueConstruction(origin, type_value) =>
+    OpaqueConstruction(origin, type_value, boundary) =>
       make_types(
         diagnostic.TypesCode.PrivateField,
         catalog_front.at(origin),
-        message: say("`${types.show(program, type_value)}` is opaque, so only its own package can build it."),
+        message: say("`${types.show(program, type_value)}` is opaque, so only its own ${boundary.show()} can build it."),
       )
     MutBaseOfWith(origin) =>
       make_types(
@@ -895,12 +895,12 @@ public fn describe(program: names.Program, item: InferenceDiagnostic) -> diagnos
         catalog_front.at(origin),
         message: say("${show_shown_capitalized(program, base)} has no field `${name}`."),
       )
-    OpaqueFieldRead(origin, type_value) =>
+    OpaqueFieldRead(origin, type_value, boundary) =>
       make_types(
         diagnostic.TypesCode.PrivateField,
         catalog_front.at(origin),
         message: say(
-          "`${types.show(program, type_value)}` is opaque, so its fields can be read only in its own package.",
+          "`${types.show(program, type_value)}` is opaque, so its fields can be read only in its own ${boundary.show()}.",
         ),
       )
     MethodAsField(origin, name) =>
@@ -1089,12 +1089,12 @@ public fn describe(program: names.Program, item: InferenceDiagnostic) -> diagnos
           ),
         )
     }
-    OpaquePattern(origin, type_value) =>
+    OpaquePattern(origin, type_value, boundary) =>
       make_types(
         diagnostic.TypesCode.PrivateField,
         catalog_front.at(origin),
         message: say(
-          "`${types.show(program, type_value)}` is opaque, so only its own package can match on it.",
+          "`${types.show(program, type_value)}` is opaque, so only its own ${boundary.show()} can match on it.",
         ),
       )
     TuplePatternOutOfOrder(origin, type_value, name, bound_field) =>

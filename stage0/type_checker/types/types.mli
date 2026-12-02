@@ -263,15 +263,19 @@ type shape =
   | Todo_type
   | Builtin_type of Language.Builtin_type.t
 
+type field_boundary = Package | Module
+
 type type_interface = {
   type_generics : generic list;
   shape : shape;
-  opaque : bool;
+  field_boundary : field_boundary option;
   is_tuple : bool;
   derives : Path.t list;
   declares_potential : bool;
 }
 
+val show_field_boundary : field_boundary -> string
+val hides_fields_from_other_packages : type_interface -> bool
 val instantiate_fields : type_interface -> argument list -> field list option
 val instantiate_variants : type_interface -> argument list -> variant list option
 val list_field_types : type_interface -> ty list

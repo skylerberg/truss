@@ -227,7 +227,7 @@ type t =
       type_ : Types.ty;
       has_variants : bool;
     }
-  | Opaque_part of { at : Source.origin; type_ : Types.ty }
+  | Opaque_part of { at : Source.origin; type_ : Types.ty; boundary : Types.field_boundary }
   | Unknown_part_field of { at : Source.origin; type_ : Types.ty; field : string }
   | Part_without_elements of {
       at : Source.origin;

@@ -467,11 +467,11 @@ and report_not_a_record state at type_ =
     (Not_a_record_construction { at; type_ = State.normalize_known state type_ })
 
 and find_opaque_error state at type_path type_ =
-  if Members.are_fields_visible state.lookups ~package:state.package type_path then None
-  else
-    Some
-      (State.make_error_type state
-         (Opaque_construction { at; type_ = State.normalize_known state type_ }))
+  Option.map
+    (fun boundary ->
+      State.make_error_type state
+        (Opaque_construction { at; type_ = State.normalize_known state type_; boundary }))
+    (Members.find_hidden_field_boundary state type_path)
 
 and make_field_parameters ~keeps_unlisted (fields : Types.field list) =
   List.map

@@ -13,7 +13,7 @@ let kinds : Names.kind list =
     Law_proof;
   ]
 
-let visibilities : Names.visibility list = [ Private; Internal; Public; Public_opaque ]
+let visibilities : Names.visibility list = [ Private; Internal; Public ]
 let named_kinds : Names.named list = [ Function; Type; Trait; Capability; Constant; Theorem ]
 
 let rank values value =

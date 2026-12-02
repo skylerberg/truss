@@ -127,16 +127,10 @@ let make_lowered name = Lowered (make_code_item name)
 let make_test_key name = Test_key (make_code_item name)
 let make_unit profile name = Unit (profile, make_code_item name)
 
-let rec locate_module : Path.t -> Path.module_ = function
-  | Top { module_; _ } | Impl { module_; _ } | Test { module_; _ } | Law_proof { module_; _ } ->
-      module_
-  | Method { owner; _ } | Member_constant { owner; _ } | Default { owner; _ } -> locate_module owner
-  | Unresolved { file; _ } -> file.module_
-
 let list_units_of definitions : Database.For_testing.computed list =
   List.concat_map
     (fun path ->
-      let key : Names.key = { module_ = locate_module path; path; ordinal = 0 } in
+      let key : Names.key = { module_ = Path.locate_module path; path; ordinal = 0 } in
       List.concat_map
         (fun stage : Database.For_testing.computed list ->
           [

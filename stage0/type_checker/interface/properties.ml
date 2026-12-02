@@ -339,7 +339,7 @@ let compute_facts lookups ~facts_of (interface : Types.type_interface) : Environ
     | _ -> false
   in
   let is_undeclared property =
-    interface.opaque
+    Types.hides_fields_from_other_packages interface
     && not
          (is_declared (Well_known.make_path Plain)
          || (property = Copyable && is_declared (Well_known.make_path Copyable)))

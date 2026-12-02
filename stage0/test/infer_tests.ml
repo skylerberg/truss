@@ -1120,6 +1120,36 @@ let () =
         ~others:[ ("tools.shapes", shapes) ]
         Fixtures.Infer.call_of_another_packages_internal_method "types.member_not_visible"
         ~says:"internal to its package");
+  let sizes = ("app.shapes", Fixtures.Infer.size_read_built_and_matched_in_its_own_module) in
+  Harness.test "an internal opaque type's own module reads, builds, and matches its fields"
+    (fun () -> expect_no_diagnostics [ sizes ]);
+  Harness.test "another module of its package names an internal opaque type and calls its functions"
+    (fun () ->
+      expect_no_diagnostics
+        [ ("app.main", Fixtures.Infer.calls_on_another_modules_internal_opaque_type); sizes ]);
+  List.iter
+    (fun (access, fixture) ->
+      Harness.test
+        (Printf.sprintf "another module of its package cannot %s an internal opaque type" access)
+        (fun () ->
+          expect_one_diagnostic ~others:[ sizes ] fixture "types.private_field"
+            ~says:"only in its own module"))
+    [
+      ("read a field of", Fixtures.Infer.field_of_another_modules_internal_opaque_type);
+      ( "name in `modifies` a field of",
+        Fixtures.Infer.modifies_clause_on_another_modules_internal_opaque_field );
+    ];
+  List.iter
+    (fun (access, fixture) ->
+      Harness.test
+        (Printf.sprintf "another module of its package cannot %s an internal opaque type" access)
+        (fun () ->
+          expect_one_diagnostic ~others:[ sizes ] fixture "types.private_field"
+            ~says:"only its own module"))
+    [
+      ("build", Fixtures.Infer.construction_of_another_modules_internal_opaque_type);
+      ("match on", Fixtures.Infer.pattern_on_another_modules_internal_opaque_type);
+    ];
   List.iter
     (fun (call, fixture, method_) ->
       Harness.test

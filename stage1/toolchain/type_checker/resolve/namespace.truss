@@ -69,7 +69,6 @@ fn convert_visibility(visibility: Option[syntax.Visibility]) -> language.Visibil
     None => language.Visibility.Private
     Some(Internal) => language.Visibility.Internal
     Some(Public) => language.Visibility.Public
-    Some(PublicOpaque) => language.Visibility.PublicOpaque
   }
 }
 
@@ -465,7 +464,7 @@ fn restrict_visibility(
     _, Private => language.Visibility.Private
     Internal, _ => language.Visibility.Internal
     _, Internal => language.Visibility.Internal
-    Public | PublicOpaque, Public | PublicOpaque => language.Visibility.Public
+    Public, Public => language.Visibility.Public
   }
 }
 

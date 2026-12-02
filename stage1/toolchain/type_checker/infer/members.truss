@@ -1,5 +1,4 @@
 use support.language
-use support.path
 use type_checker.catalog_inference
 use type_checker.core
 use type_checker.interface
@@ -69,22 +68,6 @@ fn find_variants(
   match interface.find_type_interface(interface_table, definition) {
     Some(type_interface) => types.instantiate_variants(type_interface, arguments)
     None => None
-  }
-}
-
-fn are_fields_visible(
-  program: names.Program,
-  interface_table: interface.InterfaceTable,
-  package: path.Package,
-  definition: names.DefinitionId,
-) -> Bool {
-  if program.locate_package(definition) == package {
-    true
-  } else {
-    match interface.find_type_interface(interface_table, definition) {
-      Some(type_interface) => !type_interface.is_opaque
-      None => true
-    }
   }
 }
 

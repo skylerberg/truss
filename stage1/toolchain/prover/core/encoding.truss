@@ -217,7 +217,7 @@ fn find_visible_type(
       if types.find_builtin(value_type) is None {
         match find_type_interface_for(context, value_type) {
           Some(visible) =>
-            if !visible.type_interface.is_opaque
+            if !visible.type_interface.hides_fields_from_other_packages()
               || context.call_context.program.locate_package(definition)
                 == context.call_context.program.locate_package(environment.current)
             {

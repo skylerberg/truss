@@ -1709,7 +1709,7 @@ test "types" uses Panic, RunForever {
   )
   expect_definition("type DiscardLog()", "(type DiscardLog ())")
   expect_definition("type Bit = Zero | One", "(type Bit (= Zero One))")
-  expect_definition("public opaque type Session = todo", "(public opaque (type Session = todo))")
+  expect_definition("public opaque type Session = todo", "(public (opaque type Session = todo))")
   expect_definition(
     types,
     "(type Tree[Value] (= Leaf (indirect Node ((left: Tree[Value]) (right: Tree[Value])))) (invariant (call is_balanced self)) (derives Equal Hash) (cost potential (call size self)))",
@@ -2025,6 +2025,14 @@ test "a tuple pattern takes no type annotation" uses Panic, RunForever {
 
 test "only a type is opaque" uses Panic, RunForever {
   expect_error("public opaque fn f() {}", code: diagnostic.ParserCode.MisplacedOpaque, at: "opaque")
+}
+
+test "an internal type can be opaque" uses Panic, RunForever {
+  expect_definition("internal opaque type Size(width: Int64)", "(internal (opaque type Size ((width: Int64))))")
+}
+
+test "only an internal type is internal opaque" uses Panic, RunForever {
+  expect_error("internal opaque fn f() {}", code: diagnostic.ParserCode.MisplacedOpaque, at: "opaque")
 }
 
 test "an impl with a visibility and a modifier has one diagnostic" uses Panic, RunForever {

@@ -245,7 +245,7 @@ public type PatternField(kind: PatternFieldKind, id: UInt64)
 
 public type PatternFieldKind = NamedField(name: Name, pattern: Pattern) | Field(pattern: Pattern) | Rest
 
-public type Visibility = Internal | Public | PublicOpaque
+public type Visibility = Internal | Public
   derives Equal
 
 public type TypeHead(path: NamePath, generics: List[GenericParameter], id: UInt64)
@@ -314,7 +314,7 @@ public type IntendedKind =
 public type DefinitionKind =
   | indirect Function(definition: FunctionDefinition)
   | indirect MethodDeclaration(signature: Signature)
-  | indirect TypeDefinition(is_tuple: Bool, name: Name, generics: List[GenericParameter], body: TypeBody, clauses: List[TypeClause])
+  | indirect TypeDefinition(is_opaque: Bool, is_tuple: Bool, name: Name, generics: List[GenericParameter], body: TypeBody, clauses: List[TypeClause])
   | indirect Trait(
     name: Name,
     generics: List[GenericParameter],

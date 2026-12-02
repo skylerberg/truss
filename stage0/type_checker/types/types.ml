@@ -1008,14 +1008,19 @@ type shape =
   | Todo_type
   | Builtin_type of Language.Builtin_type.t
 
+type field_boundary = Package | Module
+
 type type_interface = {
   type_generics : generic list;
   shape : shape;
-  opaque : bool;
+  field_boundary : field_boundary option;
   is_tuple : bool;
   derives : Path.t list;
   declares_potential : bool;
 }
+
+let show_field_boundary = function Package -> "package" | Module -> "module"
+let hides_fields_from_other_packages interface = interface.field_boundary = Some Package
 
 let substitute_fields interface arguments fields =
   let substitution = make_substitution interface.type_generics arguments in
