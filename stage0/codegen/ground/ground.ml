@@ -40,30 +40,34 @@ let rec erase_views ty =
             }
       | Function _ | Never -> ty)
 
-let rec to_string = function
+let rec show_type ~show_path = function
   | Named { path; arguments = [ Type viewed ] } when Well_known.find_builtin_type path = Some View
     ->
-      "view " ^ to_string viewed
-  | Named { path; arguments = [] } -> Path.show_name path
-  | Named { path; arguments } -> Path.show_name path ^ show_arguments arguments
+      "view " ^ show_type ~show_path viewed
+  | Named { path; arguments = [] } -> show_path path
+  | Named { path; arguments } -> show_path path ^ show_type_arguments ~show_path arguments
   | Function function_type ->
       let parameters =
         List.map
-          (fun (mode, ty) -> Language.Mode.show_prefix mode ^ to_string ty)
+          (fun (mode, ty) -> Language.Mode.show_prefix mode ^ show_type ~show_path ty)
           function_type.parameters
       in
       let result =
         match function_type.result with
         | Named { path; arguments = [] } when Well_known.find_builtin_type path = Some Unit -> ""
-        | ty -> " -> " ^ to_string ty
+        | ty -> " -> " ^ show_type ~show_path ty
       in
       let text = "fn(" ^ String.concat ", " parameters ^ ")" ^ result in
       if function_type.uses = [] then text
-      else
-        "(" ^ text ^ " uses "
-        ^ String.concat ", " (List.map Path.show_name function_type.uses)
-        ^ ")"
+      else "(" ^ text ^ " uses " ^ String.concat ", " (List.map show_path function_type.uses) ^ ")"
   | Never -> "Never"
 
-and show_argument = function Type ty -> to_string ty | Value value -> Z.to_string value
-and show_arguments arguments = "[" ^ String.concat ", " (List.map show_argument arguments) ^ "]"
+and show_type_argument ~show_path = function
+  | Type ty -> show_type ~show_path ty
+  | Value value -> Z.to_string value
+
+and show_type_arguments ~show_path arguments =
+  "[" ^ String.concat ", " (List.map (show_type_argument ~show_path) arguments) ^ "]"
+
+let to_string ?(show_path = Path.show_name) ty = show_type ~show_path ty
+let show_argument argument = show_type_argument ~show_path:Path.show_name argument

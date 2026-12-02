@@ -1,0 +1,12 @@
+(executable
+ (name type_sizes)
+ (libraries
+  path
+  ground
+  memory_layout
+  profile
+  lowered
+  emit_c
+  lowering
+  database
+  workspace))
