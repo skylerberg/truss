@@ -2310,3 +2310,18 @@ let () =
       expect_one_diagnostic ~says:"is modified by a lambda passed to"
         Fixtures.Ownership.lambda_modifying_a_variable_that_a_captured_lambda_reads
         "ownership.conflicting_loan")
+
+let () =
+  Harness.test "a let view of a place conflicts with mut of its owner in the same call" (fun () ->
+      expect_one_diagnostic Fixtures.Ownership.let_view_of_a_place_passed_beside_mut_of_its_owner
+        "ownership.conflicting_loan");
+  Harness.test "a lambda in an invariant may name a field directly" (fun () ->
+      expect_fine Fixtures.Ownership.invariant_with_a_lambda_naming_a_field);
+  Harness.test "a lambda in a law proof may name a law parameter" (fun () ->
+      expect_fine Fixtures.Ownership.law_proof_with_a_lambda_naming_a_law_parameter);
+  Harness.test "an unreached todo does not decide the type of a literal it is joined with"
+    (fun () -> expect_fine Fixtures.Ownership.literal_list_joined_with_todo_in_a_branch);
+  Harness.test "a for loop binds an or-pattern" (fun () ->
+      expect_fine Fixtures.Ownership.loop_over_an_or_pattern);
+  Harness.test "a lambda parameter binds an or-pattern" (fun () ->
+      expect_fine Fixtures.Ownership.lambda_parameter_with_an_or_pattern)

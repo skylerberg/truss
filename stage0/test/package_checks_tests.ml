@@ -448,3 +448,35 @@ let () =
       expect_used Fixtures.Package_checks.private_function_called_by_a_test);
   Harness.test "the `main` of a package's root module is used" (fun () ->
       expect_used ~file:"app" Fixtures.Package_checks.entry_point_alone)
+
+let () =
+  let expect_instantiation_cycle fixture =
+    Support.expect_one_diagnostic ~check:check_package fixture "package.instantiation_cycle"
+  in
+  Harness.test "impls at view Int64 and at Int64 overlap, since view Int64 is Int64" (fun () ->
+      expect_one_diagnostic Fixtures.Package_checks.impls_at_view_int64_and_int64
+        "package.overlapping_impls");
+  Harness.test "a type method generic through its type head cannot recurse on a box of its type"
+    (fun () ->
+      expect_instantiation_cycle Fixtures.Package_checks.method_recursing_on_a_box_of_its_type);
+  Harness.test "a generic function cannot recurse on a function type of its parameter" (fun () ->
+      expect_instantiation_cycle
+        Fixtures.Package_checks.generic_recursing_on_a_function_of_its_parameter);
+  Harness.test "an impl method generic through its impl cannot recurse on a box of its type"
+    (fun () ->
+      expect_instantiation_cycle Fixtures.Package_checks.impl_method_recursing_on_a_box_of_its_type);
+  Harness.test "a generic function cannot recurse through itself as a function value" (fun () ->
+      expect_instantiation_cycle Fixtures.Package_checks.generic_recursing_through_a_function_value);
+  Harness.test "a type that grows behind a value parameter is a growing type" (fun () ->
+      expect_one_diagnostic Fixtures.Package_checks.types_growing_behind_a_value_parameter
+        "package.growing_type");
+  Harness.test "an inherent copy clashes with Copyable's copy" (fun () ->
+      expect_one_diagnostic Fixtures.Package_checks.inherent_copy_on_a_copyable_type
+        "package.method_name_clash");
+  Harness.test "two modules cannot each define a method of one name on one type" (fun () ->
+      expect_one_diagnostic
+        ~others:[ ("app.shapes", Fixtures.Package_checks.others_box_with_a_size) ]
+        Fixtures.Package_checks.method_size_on_a_shared_box "resolve.duplicate_definition");
+  Harness.test "a method and a member constant of one type cannot share a name" (fun () ->
+      expect_one_diagnostic Fixtures.Package_checks.method_and_member_constant_of_one_name
+        "resolve.duplicate_definition")

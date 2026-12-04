@@ -1,0 +1,2 @@
+public type Bag(items: List[Int64], limit: Int64)
+  invariant items.all(fn(item) { item < limit })

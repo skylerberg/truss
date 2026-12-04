@@ -1468,3 +1468,12 @@ let () =
   expect_rejected "a wrapper with an `indirect` variant cannot derive `ViewByValue`"
     "type Boxed[Value] =\n  | Empty\n  | indirect Held(value: Value)\n  derives ViewByValue\n"
     ~says:"The variant `Held` is `indirect`"
+
+let () =
+  Harness.test "a public impl cannot define an associated type as a private type" (fun () ->
+      expect_one_diagnostic
+        ~others:[ ("app.producers", Fixtures.Interface.others_public_producer) ]
+        Fixtures.Interface.public_impl_defining_a_private_associated_type "types.private_in_public");
+  Harness.test "a field type nested sixty-six levels deep is accepted" (fun () ->
+      expect_no_diagnostics
+        [ ("app.main", Fixtures.Interface.field_of_an_option_nested_sixty_six_deep) ])

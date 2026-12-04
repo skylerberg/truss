@@ -1,0 +1,9 @@
+fn shout()
+  uses Console
+{
+  Console.print("shouting\n")
+}
+
+public fn make() -> (fn() uses Console) {
+  shout
+}

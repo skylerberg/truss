@@ -1,0 +1,10 @@
+type Secret(value: Int64)
+
+public type Maker(seed: Int64)
+
+impl app.producers.Producer for Maker {
+  type Output = Secret
+  fn produce(self) -> Secret {
+    Secret(value: self.seed)
+  }
+}

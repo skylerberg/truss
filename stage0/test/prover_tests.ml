@@ -5600,3 +5600,8 @@ let () =
   Harness.test "a type invariant checks preconditions of calls inside it" (fun () ->
       expect_codes Fixtures.Prover.type_invariant_checks_call_preconditions
         [ "prover.ensures"; "prover.invariant" ])
+
+let () =
+  Harness.test "an ensures that reads result inside a lambda is not proven when false of the result"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.ensures_comparing_result_inside_a_lambda "prover.ensures")

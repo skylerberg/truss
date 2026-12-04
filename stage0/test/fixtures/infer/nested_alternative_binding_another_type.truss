@@ -1,0 +1,5 @@
+fn pick(value: Result[Int64, Result[Int64, String]]) -> Int64 {
+  match value {
+    Ok(x) | Err(Ok(x) | Err(x)) => x
+  }
+}

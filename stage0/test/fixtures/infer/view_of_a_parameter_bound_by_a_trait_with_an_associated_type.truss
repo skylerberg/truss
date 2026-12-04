@@ -1,0 +1,16 @@
+trait Measure {
+  type Unit
+  fn size(self) -> Int64
+}
+
+fn measure[M: Measure](item: M) -> Int64 {
+  item.size()
+}
+
+fn f[T: Measure](items: List[T]) -> Int64 {
+  if items.length() == 0 {
+    return 0
+  }
+  let first: view T = items[0]
+  measure(first)
+}

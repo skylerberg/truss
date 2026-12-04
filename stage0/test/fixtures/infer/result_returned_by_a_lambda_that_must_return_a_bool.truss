@@ -1,0 +1,5 @@
+fn f(n: Int64) -> Int64
+  ensures Some(n).filter(fn(v) { result }) == Some(n)
+{
+  n
+}

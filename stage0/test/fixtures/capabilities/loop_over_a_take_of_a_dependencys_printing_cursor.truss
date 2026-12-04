@@ -1,0 +1,7 @@
+fn f()
+  uses Console
+{
+  for item in noisy_library.cursors.make().take(5) {
+    let _ = item
+  }
+}

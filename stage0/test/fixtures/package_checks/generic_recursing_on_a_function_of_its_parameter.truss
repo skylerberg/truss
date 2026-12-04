@@ -1,0 +1,10 @@
+public fn id[T](value: own T) -> T {
+  value
+}
+
+public fn grow[T](value: own T, depth: UInt64) -> UInt64
+  uses RunForever
+{
+  let _ = own value
+  if depth == 0 { 0 } else { grow(id[T], depth - 1) }
+}

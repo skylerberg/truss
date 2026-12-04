@@ -1,0 +1,8 @@
+type Cell(count: Int64, words: List[String])
+
+fn f(frozen: Cell) {
+  var cells: List[view Cell] = [frozen]
+  for (count, words) in mut cells {
+    count = 99
+  }
+}

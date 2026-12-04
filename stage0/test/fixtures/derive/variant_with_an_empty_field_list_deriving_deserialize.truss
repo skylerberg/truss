@@ -1,0 +1,6 @@
+use standard.serialization
+
+type Signal =
+  | Stop()
+  | Go
+  derives serialization.Deserialize

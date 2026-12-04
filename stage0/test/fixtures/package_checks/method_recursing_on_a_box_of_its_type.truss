@@ -1,0 +1,7 @@
+public type Box[Value](value: Value)
+
+public fn Box[Value].nest(own self, depth: UInt64) -> UInt64
+  uses RunForever
+{
+  if depth == 0 { 0 } else { Box(value: own self).nest(depth - 1) }
+}

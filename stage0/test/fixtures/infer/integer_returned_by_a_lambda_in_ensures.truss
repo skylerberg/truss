@@ -1,0 +1,9 @@
+fn apply(visit: fn(Int64) -> Int64, x: Int64) -> Int64 {
+  visit(x)
+}
+
+fn half(x: Int64) -> Int64
+  ensures result == apply(fn(y) { y / 2 }, x)
+{
+  apply(fn(y) { y / 2 }, x)
+}

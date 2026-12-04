@@ -456,3 +456,18 @@ let () =
         \  assert !are_numbers(table)\n\
          }\n"
         "test 0 passed\ntest 1 passed\n")
+
+let () =
+  Codegen_support.test "a generic call finds the impl at view T for a plain T" (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.generic_call_through_an_impl_at_a_view_argument
+        "test 0 passed\n");
+  Codegen_support.test "a nested alternative of a later alternative binds its field" (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.nested_alternatives_binding_a_variant_field
+        "test 0 passed\n");
+  Codegen_support.test "a literal joined with an unreached todo keeps its integer type" (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.literal_joined_with_an_unreached_todo
+        "test 0 passed\n");
+  Codegen_support.test "a tuple type's derived Default gives each field its written default"
+    (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.tuple_type_default_from_written_defaults
+        "test 0 passed\n")

@@ -909,3 +909,41 @@ let () =
         ("use standard.intrinsic\n\n" ^ Fixtures.Infer.tally
        ^ Fixtures.Capabilities.shared_count_updated_under_a_tally_provided_without_tasks)
         "capabilities.monitor_needs_tasks" ~at:("mut tally {", 1))
+
+let () =
+  Harness.test "a view of a type parameter uses the parameter's capability set" (fun () ->
+      expect_fine Fixtures.Capabilities.view_of_a_parameter_passed_to_a_bound_using_its_set);
+  Harness.test "an implementation's lambda cannot call the capability it implements" (fun () ->
+      expect_one_diagnostic
+        Fixtures.Capabilities.implementation_calling_its_capability_through_a_lambda
+        "capabilities.not_available");
+  Harness.test "an implementation that uses its parameter's capability set can be provided"
+    (fun () -> expect_fine Fixtures.Capabilities.implementation_using_its_parameters_capability_set);
+  Harness.test "a callback contract's ensures may use no capability" (fun () ->
+      expect_one_diagnostic Fixtures.Capabilities.callback_ensures_calling_a_printing_function
+        "capabilities.not_available")
+
+let () =
+  let expect_not_granted main (module_, library) =
+    let packages =
+      Support.with_dependencies
+        (Support.setup [ ("app.main", main); (module_, library) ])
+        [ "app" ]
+        [ { package = [ "noisy_library" ]; capabilities = [] } ]
+    in
+    match Support.list_codes (check packages (Support.parse_file "app.main")) with
+    | [ "capabilities.not_granted" ] -> ()
+    | actual -> Harness.fail "found [%s]" (String.concat "; " actual)
+  in
+  let cursors = ("noisy_library.cursors", Fixtures.Capabilities.library_printing_cursor) in
+  Harness.test "a dependency's inherited cursor method needs the grant of the impl's capabilities"
+    (fun () ->
+      expect_not_granted Fixtures.Capabilities.count_of_a_dependencys_printing_cursor cursors);
+  Harness.test "a standard adapter over a dependency's cursor needs the grant of its capabilities"
+    (fun () ->
+      expect_not_granted Fixtures.Capabilities.loop_over_a_take_of_a_dependencys_printing_cursor
+        cursors);
+  Harness.test "a function value from a dependency needs the grant of the capabilities it uses"
+    (fun () ->
+      expect_not_granted Fixtures.Capabilities.call_of_a_dependencys_printing_function
+        ("noisy_library.actions", Fixtures.Capabilities.library_handing_out_a_printing_function))

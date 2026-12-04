@@ -1,0 +1,12 @@
+public type Box[Value](value: Value)
+
+public fn grow[T](value: own T, depth: UInt64) -> UInt64
+  uses RunForever
+{
+  if depth == 0 {
+    0
+  } else {
+    let next = grow[Box[T]]
+    next(Box(value: own value), depth - 1)
+  }
+}

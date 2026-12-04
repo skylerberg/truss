@@ -1,0 +1,7 @@
+public opaque type Amount =
+  | Positive(value: Int64)
+  | Zero
+  invariant match self {
+    Positive(value) => value > 0
+    Zero => false
+  }

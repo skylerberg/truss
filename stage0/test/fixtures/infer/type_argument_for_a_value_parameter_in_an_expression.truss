@@ -1,0 +1,6 @@
+type Bounded[n: UInt64](count: UInt64)
+
+fn f() -> UInt64 {
+  let made = Bounded[Int64](count: 5)
+  made.count
+}

@@ -1,0 +1,7 @@
+tuple type Pair(first: Int64 = 7, second: Int64 = 9)
+  derives Equal, Default
+
+test "a tuple type's derived Default gives each field its written default" {
+  let pair: Pair = Default.default()
+  assert pair == Pair(7, 9)
+}

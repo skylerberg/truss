@@ -1,0 +1,11 @@
+fn noisy(value: UInt64) -> UInt64
+  uses Console
+  ensures result == value
+{
+  Console.print("noisy\n")
+  value
+}
+
+fn pick(choose: (fn(count: UInt64) -> UInt64 ensures result <= noisy(count))) -> UInt64 {
+  choose(5)
+}

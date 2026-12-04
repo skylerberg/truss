@@ -1,0 +1,5 @@
+public fn yes() -> Bool
+  ensures [1, 2].all(fn(_) { result == false })
+{
+  true
+}

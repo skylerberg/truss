@@ -1,0 +1,17 @@
+type Inner =
+  | First(value: Int64)
+  | Second(value: Int64)
+
+type Outer =
+  | Plain(value: Int64)
+  | Nested(inner: Inner)
+
+fn pick(outer: Outer) -> Int64 {
+  match outer {
+    Plain(x) | Nested(First(x) | Second(x)) => x
+  }
+}
+
+test "a nested alternative of a later alternative binds its field" {
+  assert pick(Outer.Nested(Inner.Second(3))) == 3
+}

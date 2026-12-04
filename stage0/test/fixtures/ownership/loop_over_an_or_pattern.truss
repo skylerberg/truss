@@ -1,0 +1,7 @@
+public fn f() -> Int64 {
+  var total: Int64 = 0
+  for Ok(x) | Err(x) in [Ok(1), Err(2)] {
+    total = total.saturating_add(x)
+  }
+  total
+}

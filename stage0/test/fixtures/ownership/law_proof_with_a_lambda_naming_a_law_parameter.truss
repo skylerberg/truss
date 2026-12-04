@@ -1,0 +1,16 @@
+public trait Thing {
+  fn get(self) -> Int64
+  law same(a: Self) {
+    a.get() == a.get()
+  }
+}
+
+public type Box(value: Int64)
+
+impl Thing for Box {
+  fn get(self) -> Int64 { self.value }
+}
+
+proof Thing.same for Box {
+  assert Some(1).filter(fn(v) { a.get() == a.get() }) is Some(_) || true
+}

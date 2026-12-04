@@ -1,0 +1,25 @@
+capability Relay {
+  fn go()
+}
+
+type Relayer()
+
+impl capability Relay for Relayer uses Counter, Tasks {
+  fn go(self) {
+    concurrent {
+      count_once()
+      count_once()
+    }
+  }
+}
+
+fn g()
+  uses Tasks
+{
+  var tally = Tally(count: 0)
+  provide mut tally {
+    provide Relayer() {
+      Relay.go()
+    }
+  }
+}

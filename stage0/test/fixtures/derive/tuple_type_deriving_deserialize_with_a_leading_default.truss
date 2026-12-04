@@ -1,0 +1,4 @@
+use standard.serialization
+
+tuple type Pair(label: String = "none", count: Int64)
+  derives Equal, serialization.Serialize, serialization.Deserialize

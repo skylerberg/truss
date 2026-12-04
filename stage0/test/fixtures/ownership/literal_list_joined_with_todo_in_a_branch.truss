@@ -1,0 +1,12 @@
+public fn f(flag: Bool) -> UInt64 {
+  let n = [1, 2, 3]
+  if flag {
+    let t = todo
+    let _ = [n, t]
+  }
+  var count: UInt64 = 0
+  for _ in n {
+    count = count.saturating_add(1)
+  }
+  count
+}

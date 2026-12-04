@@ -3192,3 +3192,90 @@ let () =
       expect_one_diagnostic Fixtures.Infer.lambda_assigning_a_listed_function "types.not_assignable");
   Harness.test "a function whose parameter may modify its captures is bound by a let" (fun () ->
       expect_fine Fixtures.Infer.function_taking_a_capture_modifying_parameter_bound_by_let)
+
+let () =
+  Harness.test "a field destructured from a view element of a mut loop is not assignable" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.view_element_fields_destructured_by_a_mut_loop
+        "types.not_assignable");
+  Harness.test "a field of an index whose output is a view is not assignable" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.field_written_through_an_index_of_views
+        "types.not_assignable");
+  Harness.test
+    "a view does not satisfy a bound whose method takes a list of Self, since a list of views is \
+     not a list of values" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.views_given_to_a_bound_whose_method_takes_a_list_of_self
+        "types.unsatisfied_bound");
+  Harness.test
+    "a view receiver does not take a function of its view where the method takes a function of the \
+     viewed type" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.view_receiver_given_a_function_of_the_viewed_type
+        "types.mismatch");
+  Harness.test "an impl of a trait at view Int64 implements the trait at Int64" (fun () ->
+      expect_fine Fixtures.Infer.view_trait_argument_of_a_plain_type);
+  Harness.test
+    "a view of a type parameter satisfies its bound when the bound's trait has an associated type"
+    (fun () ->
+      expect_fine Fixtures.Infer.view_of_a_parameter_bound_by_a_trait_with_an_associated_type);
+  Harness.test "an array literal's length must equal a count given by a value parameter" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.array_literal_for_a_count_parameter "types.mismatch");
+  Harness.test "a nested alternative of a later alternative binds its names at the same types"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.nested_alternative_binding_another_type "types.mismatch");
+  Harness.test "a value argument for a type parameter in an expression is of the wrong kind"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.value_argument_for_a_type_parameter_in_an_expression
+        "types.argument_kind");
+  Harness.test "a type argument for a value parameter in an expression is of the wrong kind"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.type_argument_for_a_value_parameter_in_an_expression
+        "types.argument_kind");
+  Harness.test "a string pattern's tag must be a tag of its scrutinee's type" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.pattern_tagged_with_a_type_that_is_not_a_tag
+        "types.no_impl");
+  Harness.test "a specification-only type is not an explicit type argument of code that runs"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.specification_type_as_an_explicit_type_argument
+        "types.specification_only");
+  Harness.test "result inside a lambda in ensures is the function's return value" (fun () ->
+      expect_fine Fixtures.Infer.result_compared_inside_a_lambda_in_ensures);
+  Harness.test "result inside a lambda in ensures has the function's return type, not the lambda's"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Infer.result_returned_by_a_lambda_that_must_return_a_bool
+        "types.mismatch");
+  Harness.test "a theorem parameter's callback contract is type-checked" (fun () ->
+      expect_fine Fixtures.Infer.theorem_parameter_with_a_callback_contract);
+  Harness.test "a law parameter's default must have the parameter's type" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.law_parameter_default_of_the_wrong_type "types.mismatch");
+  Harness.test "a law parameter's callback contract is type-checked" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.law_callback_contract_adding_a_string
+        "types.string_addition");
+  Harness.test "an Integer sum converts to a narrow integer at a let in a theorem" (fun () ->
+      expect_fine Fixtures.Infer.integer_sum_bound_to_a_narrow_local_in_a_theorem);
+  Harness.test "an Integer converts to a shift amount in ensures" (fun () ->
+      expect_fine Fixtures.Infer.integer_shift_amount_in_ensures);
+  Harness.test "an Integer converts to a lambda's return type in ensures" (fun () ->
+      expect_fine Fixtures.Infer.integer_returned_by_a_lambda_in_ensures);
+  Harness.test "a compound shift of a signed integer takes an unsigned literal amount" (fun () ->
+      expect_fine Fixtures.Infer.compound_shift_of_a_signed_integer);
+  Harness.test "the expected type does not choose the impl of a trait's type arguments" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.impl_chosen_by_the_expected_type "types.cannot_infer");
+  Harness.test "a constant shift discards the bits shifted past the type's width" (fun () ->
+      expect_fine Fixtures.Infer.constant_shifted_into_the_sign_bit);
+  Harness.test "a public requires cannot match against a private constant" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.private_constant_in_a_public_requires_pattern
+        "types.private_in_public");
+  Harness.test "a full call of a restated trait method checks the trait's type arguments" (fun () ->
+      expect_one_diagnostic Fixtures.Infer.restated_trait_method_called_with_trait_arguments
+        "types.arity")
+
+let () =
+  let expect_private_field fixture =
+    expect_one_diagnostic
+      ~setup:(Support.setup ~dependencies:[ ("app", "tools") ])
+      ~others:[ ("tools.amounts", Fixtures.Infer.others_opaque_amount) ]
+      fixture "types.private_field"
+  in
+  Harness.test "a fieldless variant of another package's opaque type cannot be built" (fun () ->
+      expect_private_field Fixtures.Infer.fieldless_variant_of_another_packages_opaque_type);
+  Harness.test "a variant of another package's opaque type is not a function value" (fun () ->
+      expect_private_field Fixtures.Infer.variant_of_another_packages_opaque_type_as_a_value)

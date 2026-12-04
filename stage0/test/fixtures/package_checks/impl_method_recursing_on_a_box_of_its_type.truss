@@ -1,0 +1,20 @@
+public trait Grow {
+  fn grow(own self, depth: UInt64) -> UInt64
+    uses RunForever
+}
+
+public type Box[Value](value: Value)
+
+impl Grow for Box[Value] {
+  fn grow(own self, depth: UInt64) -> UInt64
+    uses RunForever
+  {
+    if depth == 0 { 0 } else { Box(value: own self).grow(depth - 1) }
+  }
+}
+
+public fn start() -> UInt64
+  uses RunForever
+{
+  Box(value: 1).grow(3)
+}

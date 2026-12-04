@@ -1,0 +1,5 @@
+public type Box(value: Int64)
+
+fn Box.size(self) -> Int64 {
+  2
+}

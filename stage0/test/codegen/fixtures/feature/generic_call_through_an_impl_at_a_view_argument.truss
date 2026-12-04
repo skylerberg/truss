@@ -1,0 +1,24 @@
+trait Holds[Item] {
+  fn first(self) -> Item
+}
+
+type Wrap[T](item: T)
+
+impl Holds[view T] for Wrap[T] {
+  fn first(self) -> view T {
+    self.item
+  }
+}
+
+fn pick[Item, H: Holds[Item]](holder: H) -> Item {
+  holder.first()
+}
+
+fn first_of[T](wrap: Wrap[T]) -> view T {
+  pick[view T, Wrap[T]](wrap)
+}
+
+test "a generic call finds the impl at view T for a plain T" {
+  let numbers: Wrap[Int64] = Wrap(item: 7)
+  assert first_of(numbers) == 7
+}

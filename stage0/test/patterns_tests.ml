@@ -175,3 +175,10 @@ let () =
       | actual -> Harness.fail "found [%s]" (String.concat "; " actual));
   Harness.test "an anonymous tuple pattern with rest is rejected" (fun () ->
       expect_one_diagnostic Fixtures.Patterns.anonymous_tuple_rest "types.arity")
+
+let () =
+  Harness.test
+    "a match whose arm names a constant the compiler cannot evaluate still covers every case"
+    (fun () ->
+      expect_one_diagnostic Fixtures.Patterns.match_on_a_constant_comparing_a_complement
+        "patterns.not_covered")

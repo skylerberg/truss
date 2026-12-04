@@ -1,0 +1,8 @@
+type Point(x: Int64, y: Int64)
+  derives Equal, Hash
+
+impl Encode for Point {
+  fn encoding(self) -> Sequence[UInt64] {
+    todo
+  }
+}

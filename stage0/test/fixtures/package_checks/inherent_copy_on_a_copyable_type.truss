@@ -1,0 +1,5 @@
+type P(v: Int64)
+
+fn P.copy(self) -> P {
+  P(v: 99)
+}

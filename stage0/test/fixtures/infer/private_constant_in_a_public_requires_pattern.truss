@@ -1,0 +1,7 @@
+let secret: Int64 = 7
+
+public fn first(value: Int64) -> Int64
+  requires !(value is app.main.secret)
+{
+  value
+}

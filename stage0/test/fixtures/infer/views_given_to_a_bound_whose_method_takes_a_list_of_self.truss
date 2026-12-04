@@ -1,0 +1,22 @@
+trait Measure {
+  fn measure(self, others: List[Self]) -> UInt64
+}
+
+type Wrap(text: String)
+
+impl Measure for Wrap {
+  fn measure(self, others: List[Self]) -> UInt64 {
+    others.length()
+  }
+}
+
+fn go[T: Measure](item: T, items: List[T]) -> UInt64 {
+  item.measure(items)
+}
+
+fn f(views: List[view Wrap]) -> UInt64 {
+  if views.length() == 0 {
+    return 0
+  }
+  go(views[0], items: views)
+}

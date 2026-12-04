@@ -1,0 +1,21 @@
+trait Act {
+  capability Uses
+  fn act(self) -> Int64
+    uses Self.Uses
+}
+
+fn run_it[A: Act](a: A) -> Int64
+  uses A.Uses
+{
+  a.act()
+}
+
+fn each[T: Act](items: List[T]) -> Int64
+  uses T.Uses
+{
+  if items.length() == 0 {
+    return 0
+  }
+  let first: view T = items[0]
+  run_it(first)
+}

@@ -1,0 +1,5 @@
+fn largest(items: List[Int64]) -> Int64
+  ensures items.all(fn(item) { item <= result })
+{
+  todo
+}

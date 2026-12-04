@@ -1,0 +1,29 @@
+trait Source {
+  capability Uses
+  fn pull(self) -> UInt64
+    uses Self.Uses
+}
+
+type Quiet()
+
+impl Source for Quiet {
+  fn pull(self) -> UInt64
+    uses Self.Uses
+  {
+    5
+  }
+}
+
+type FromSource[Inner: Source](inner: Inner)
+
+impl capability Random for FromSource[Inner: Source] uses Inner.Uses {
+  fn next(self) -> UInt64 {
+    self.inner.pull()
+  }
+}
+
+fn roll() -> UInt64 {
+  provide FromSource(inner: Quiet()) {
+    Random.next()
+  }
+}

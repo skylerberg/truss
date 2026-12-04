@@ -1,0 +1,3 @@
+public fn f() -> List[Int64] {
+  [Ok(1), Err(2)].map(fn(Ok(x) | Err(x)) { x })
+}

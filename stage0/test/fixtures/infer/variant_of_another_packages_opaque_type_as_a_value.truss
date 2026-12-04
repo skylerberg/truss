@@ -1,0 +1,4 @@
+fn f() -> tools.amounts.Amount {
+  let make = tools.amounts.Amount.Positive
+  make(-5)
+}

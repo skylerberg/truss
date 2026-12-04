@@ -1,0 +1,4 @@
+public trait Producer {
+  type Output
+  fn produce(self) -> Self.Output
+}

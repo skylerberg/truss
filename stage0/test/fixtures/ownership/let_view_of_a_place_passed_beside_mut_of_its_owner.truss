@@ -1,0 +1,10 @@
+public fn unchanged(a: List[Int64], b: mut List[Int64]) -> Bool {
+  b = []
+  a.length() == 0
+}
+
+public fn f() -> Bool {
+  var items: List[Int64] = [1, 2, 3, 4]
+  let v = items
+  unchanged(v, mut items)
+}

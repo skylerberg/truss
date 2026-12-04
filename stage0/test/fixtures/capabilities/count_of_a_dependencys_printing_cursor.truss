@@ -1,0 +1,5 @@
+fn f() -> UInt64
+  uses Console, RunForever
+{
+  noisy_library.cursors.make().count()
+}

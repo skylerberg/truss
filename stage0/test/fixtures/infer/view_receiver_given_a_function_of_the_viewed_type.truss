@@ -1,0 +1,16 @@
+trait Apply {
+  fn apply(self, visit: fn(Self) -> UInt64) -> UInt64
+}
+
+type Holder(name: String, extra: UInt64)
+
+impl Apply for Holder {
+  fn apply(self, visit: fn(Holder) -> UInt64) -> UInt64 {
+    visit(self)
+  }
+}
+
+fn f(first: Holder) -> UInt64 {
+  let viewed: view Holder = first
+  viewed.apply(fn(holder) { holder.extra })
+}

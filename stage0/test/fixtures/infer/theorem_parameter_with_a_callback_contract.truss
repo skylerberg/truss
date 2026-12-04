@@ -1,0 +1,5 @@
+theorem t(g: (fn(x: Int64) -> Int64 requires x > 0 ensures result > x), n: Int64)
+  requires n > 0
+  ensures n + 1 > n
+{
+}

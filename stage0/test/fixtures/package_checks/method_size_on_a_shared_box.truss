@@ -1,0 +1,3 @@
+fn app.shapes.Box.size(self) -> Int64 {
+  1
+}

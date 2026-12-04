@@ -1,0 +1,5 @@
+type G[m: UInt64, T] =
+  | Leaf
+  | indirect Node(h: H[3, List[T]])
+
+type H[n: UInt64, U](g: G[4, U])

@@ -1425,7 +1425,25 @@ let () =
           | Provide { can_use_tasks; _ } -> provides := can_use_tasks :: !provides
           | _ -> ())
         built;
-      if !provides <> [ true ] then Harness.fail "the `provide` cannot use tasks")
+      if !provides <> [ true ] then Harness.fail "the `provide` cannot use tasks");
+  Harness.test
+    "a `provide mut` whose body provides an implementation that uses `Tasks` can use tasks, so it \
+     locks what it provides `mut`" (fun () ->
+      let built, _ =
+        lower_tree_and_graph
+          (Fixtures.Infer.tally
+         ^ Fixtures.Mir.provide_of_a_tally_around_a_provide_of_a_relay_using_tasks)
+      in
+      let mut_provides = ref [] in
+      Mir.iter_code
+        (fun (statement : Mir.statement) ->
+          match statement.kind with
+          | Provide { can_use_tasks; provided; _ }
+            when List.exists (fun (each : Mir.provided) -> each.mode = Mut) provided ->
+              mut_provides := can_use_tasks :: !mut_provides
+          | _ -> ())
+        built;
+      if !mut_provides <> [ true ] then Harness.fail "the `provide mut` cannot use tasks")
 
 let () =
   let count_edges operator length =

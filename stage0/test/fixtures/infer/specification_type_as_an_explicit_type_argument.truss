@@ -1,0 +1,8 @@
+fn tag[T]() -> UInt64 {
+  let items: List[T] = []
+  items.length()
+}
+
+fn f() -> UInt64 {
+  tag[Integer]()
+}

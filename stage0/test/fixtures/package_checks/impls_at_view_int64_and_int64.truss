@@ -1,0 +1,13 @@
+trait Tag[Argument] {
+  fn tag(self, argument: Argument) -> Int64
+}
+
+type Marker(value: Int64)
+
+impl Tag[view Int64] for Marker {
+  fn tag(self, argument: view Int64) -> Int64 { 1 }
+}
+
+impl Tag[Int64] for Marker {
+  fn tag(self, argument: Int64) -> Int64 { 2 }
+}

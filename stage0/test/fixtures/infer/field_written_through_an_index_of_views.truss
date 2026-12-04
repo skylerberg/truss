@@ -1,0 +1,9 @@
+type Cell(words: List[String], count: Int64)
+
+fn f(frozen: Cell) {
+  var index: Map[String, view Cell] = [:]
+  mut index.insert("a".copy(), value: frozen)
+  if index.contains_key("a") {
+    index["a"].count = 99
+  }
+}

@@ -1,0 +1,6 @@
+trait Thing {
+  fn get(self) -> Int64
+  law same(a: Self, visit: (fn(x: Int64) -> Bool requires x + "a" > 0)) {
+    a.get() == a.get()
+  }
+}

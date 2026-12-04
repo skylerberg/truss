@@ -1,0 +1,18 @@
+trait Make[Out] {
+  fn make(self) -> Out
+}
+
+type Maker(v: Int64)
+
+impl Make[Int64] for Maker {
+  fn make(self) -> Int64 { 1 }
+}
+
+impl Make[String] for Maker {
+  fn make(self) -> String { "text" }
+}
+
+fn f(maker: Maker) -> Int64 {
+  let number: Int64 = maker.make()
+  number
+}

@@ -1,0 +1,16 @@
+fn same[T](first: T, second: T) -> Bool {
+  true
+}
+
+fn keep(flag: Bool) -> Int64 {
+  let n = 5
+  if flag {
+    let t = todo
+    let _ = same(n, t)
+  }
+  n
+}
+
+test "a literal joined with an unreached todo keeps its integer type" {
+  assert keep(false) == 5
+}

@@ -1,0 +1,6 @@
+fn halve_twice(x: UInt64, n: UInt64) -> UInt64
+  requires n < 10
+  ensures result == (x >> (n + 1))
+{
+  x >> (n + 1)
+}
