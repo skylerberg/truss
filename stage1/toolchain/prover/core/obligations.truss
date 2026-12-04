@@ -297,14 +297,6 @@ fn oblige(
         && fact_list_holds(query.facts, condition, goal)
   }
   if is_held {
-    assume_fact(
-      mut query.facts,
-      mut query.scopes,
-      scope.bound,
-      symbolic_state.condition,
-      term: goal,
-      under: Some(own condition),
-    )
     return
   }
   let with_quantifiers = query_add_quantifier_facts(query, list_binder_names(scope.binders), term: goal)

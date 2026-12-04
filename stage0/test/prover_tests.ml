@@ -1625,7 +1625,12 @@ let () =
       let shows = "`first.length() >= 0` may not hold." in
       Harness.expect_string
         ~expected:(find_query Fixtures.Prover.branch_that_reads_sequence_lengths ~shows)
-        (find_query Fixtures.Prover.branch_that_reads_identical_sequences ~shows))
+        (find_query Fixtures.Prover.branch_that_reads_identical_sequences ~shows));
+  Harness.test "an assertion of a fact that already holds adds nothing to a later query" (fun () ->
+      let shows = "`count > 1` may not hold." in
+      Harness.expect_string
+        ~expected:(find_query Fixtures.Prover.branch_that_asserts_nothing ~shows)
+        (find_query Fixtures.Prover.branch_that_asserts_a_held_fact ~shows))
 
 let () =
   Harness.test "a value or itself is itself, bit for bit" (fun () ->

@@ -115,8 +115,7 @@ let oblige ?cited ?(is_proven_by_evaluation = false) ?holds_when ?under
                 || Logic.mentions symbolic_state.bound condition))
           && Query.holds symbolic_state.query ~under:condition goal
     in
-    if is_held then Facts.assume ~under:condition symbolic_state goal
-    else
+    if not is_held then
       match
         make_deferred_under ~condition ?holds_when symbolic_state location obligation
           (Query.add_quantifier_facts symbolic_state.query

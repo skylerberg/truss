@@ -1,0 +1,8 @@
+theorem branches(pick: Bool, count: Integer)
+  requires count > 0
+{
+  if pick {
+    assert count > 0
+  }
+  assert count > 1
+}

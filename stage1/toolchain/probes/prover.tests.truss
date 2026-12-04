@@ -3086,6 +3086,40 @@ test "identical sequences in one branch add nothing to the other branch's query"
   }
 }
 
+test "an assertion of a fact that already holds adds nothing to a later query" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let branch_that_asserts_a_held_fact = """
+    theorem branches(pick: Bool, count: Integer)
+      requires count > 0
+    {
+      if pick {
+        assert count > 0
+      }
+      assert count > 1
+    }
+
+    """
+  let branch_that_asserts_nothing = """
+    theorem branches(pick: Bool, count: Integer)
+      requires count > 0
+    {
+      if pick {
+      }
+      assert count > 1
+    }
+
+    """
+  let expected = list_obligation_queries(branch_that_asserts_nothing, code: diagnostic.ProverCode.Assertion)
+  let actual = list_obligation_queries(branch_that_asserts_a_held_fact, code: diagnostic.ProverCode.Assertion)
+  if expected.length() != 1 || actual.length() != 1 {
+    Panic.crash("${expected.length()} and ${actual.length()} assertions")
+  }
+  let expected_text = logic.show_query(expected[0])
+  let actual_text = logic.show_query(actual[0])
+  if actual_text != expected_text {
+    Panic.crash("expected ${expected_text}, got ${actual_text}")
+  }
+}
+
 fn write_composite_types(depth: UInt64) -> String {
   var types = "type Level0(items: List[UInt8])\n".copy()
   for index in 0..depth {
