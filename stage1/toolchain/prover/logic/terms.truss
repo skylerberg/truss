@@ -195,6 +195,21 @@ public fn ite(condition: own Term, then_branch: own Term, else_branch: own Term)
   }
 }
 
+public fn test_constructor(constructor: own Symbol, argument: own Term) -> Term {
+  let decided = match constructor {
+    Constructor(value_type: tested_type, variant: tested) => match argument {
+      Apply(symbol: Constructor(value_type: built_type, variant: built), ..) if built_type == tested_type =>
+        Some(built == tested)
+      _ => None
+    }
+    _ => None
+  }
+  match decided {
+    Some(holds) => Term.Boolean(value: holds)
+    None => Term.Is(constructor: own constructor, argument: own argument)
+  }
+}
+
 public fn negate(value: own Term) -> Term {
   Term.Operation(operator: Operator.Negate, arguments: [own value])
 }

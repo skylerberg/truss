@@ -415,7 +415,7 @@ fn test_variant(
   uses Panic
 {
   if !is_hidden_type(current, declaration_table, interface_table, value_type) {
-    return logic.Term.Is(constructor: make_constructor_symbol(value_type, Some(variant)), argument: term.copy())
+    return logic.test_constructor(make_constructor_symbol(value_type, Some(variant)), argument: term.copy())
   }
   query_note_hidden_type(mut query, value_type)
   logic.equal(

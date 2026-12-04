@@ -1,0 +1,14 @@
+fn measure_chosen(first: own Span, is_emptied: Bool) -> UInt64 {
+  var chosen = own first
+  if is_emptied {
+    chosen.stop = 0
+  }
+  measure(chosen)
+}
+
+type Span(start: UInt64, stop: UInt64)
+  invariant start <= stop
+
+fn measure(span: Span) -> UInt64 {
+  span.stop - span.start
+}

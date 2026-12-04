@@ -32,6 +32,17 @@ val make_validity :
 val assume_valid :
   ?includes_part_predicates:bool -> State.symbolic_state -> Types.ty -> Logic.term -> unit
 
+val is_known_valid : State.symbolic_state -> Types.ty -> Logic.term -> bool
+
+val assume_valid_part :
+  State.symbolic_state ->
+  whole_type:Types.ty ->
+  variant:string option ->
+  whole:Logic.term ->
+  Types.ty ->
+  Logic.term ->
+  unit
+
 val assume_parts_valid : State.symbolic_state -> Types.ty -> Logic.term -> unit
 
 val check_valid :

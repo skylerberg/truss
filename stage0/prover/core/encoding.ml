@@ -220,7 +220,7 @@ let test_variant (environment : State.environment) query ty variant term =
             Logic.equal (Logic.Apply (Logic.Symbol.Discriminant ty, [ term ])) (Logic.int index)
         | None -> Facts.raise_bug "`%s` has no variant `%s`" (Types.show ty) variant)
     | _ -> Facts.raise_bug "a variant test of `%s`, which has no variants" (Types.show ty)
-  else Logic.Is (make_constructor_symbol ty (Some variant), term)
+  else Logic.test_constructor (make_constructor_symbol ty (Some variant)) term
 
 let rec is_equality_identity (environment : State.environment) ?(seen = []) (ty : Types.ty) =
   ignore seen;

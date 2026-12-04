@@ -1,0 +1,18 @@
+fn consume_inner(term: Term) -> Int64 {
+  match term {
+    Wrap(inner) => consume(inner)
+    Leaf(_) => 0
+  }
+}
+
+type Term =
+  | Leaf(value: Int64)
+  | indirect Wrap(inner: Term)
+  invariant match self {
+    Leaf(value) => value >= 0
+    Wrap(_) => true
+  }
+
+fn consume(term: Term) -> Int64 {
+  0
+}

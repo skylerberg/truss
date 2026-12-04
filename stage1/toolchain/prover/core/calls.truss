@@ -368,12 +368,19 @@ fn assume_changed_validity(
   for passed in values {
     if passed.mode == language.Mode.Mut {
       if find_position_term(changed, passed.position) is Some(term) {
-        let valid = make_validity(mut query, context, environment, scope, symbolic_state: after, assuming: true, value_type: passed.value_type, term: term)?
-        let fact = match left_valid {
-          Some(left) => logic.implies(left.copy(), conclusion: own valid)
-          None => own valid
+        match left_valid {
+          Some(left) => {
+            let valid = make_validity(mut query, context, environment, scope, symbolic_state: after, assuming: true, value_type: passed.value_type, term: term)?
+            assume_fact(
+              mut query.facts,
+              mut query.scopes,
+              bound: scope.bound,
+              path_condition: after.condition,
+              term: logic.implies(left.copy(), conclusion: own valid),
+            )
+          }
+          None => assume_valid(mut query, context, environment, scope, symbolic_state: after, value_type: passed.value_type, term: term)?
         }
-        assume_fact(mut query.facts, mut query.scopes, bound: scope.bound, path_condition: after.condition, term: fact)
       }
     }
   }

@@ -43,12 +43,15 @@ fn is_known_valid(
 
 fn note_valid(
   valid_values: mut Map[logic.Term, List[ValidEntry]],
-  bound: List[logic.Symbol],
+  scope: SymbolicScope,
   path_condition: logic.Term,
   value_type: types.Type,
   term: logic.Term,
 ) {
-  if !logic.mentions(bound, term) && !logic.mentions(bound, term: path_condition) {
+  if !logic.mentions(scope.bound, term)
+    && !logic.mentions(scope.bound, term: path_condition)
+    && !is_type_in_list(value_type, scope.validating)
+  {
     var existing = list_valid_at(valid_values, term)
     mut existing.push(ValidEntry(value_type: value_type.copy(), condition: path_condition.copy()))
     mut valid_values.insert(term.copy(), value: own existing)
@@ -772,10 +775,7 @@ fn guard_variant(
     _ => match variant {
       Some(_) =>
         logic.implies(
-          logic.Term.Is(
-            constructor: make_constructor_symbol(value_type, variant),
-            argument: term.copy(),
-          ),
+          logic.test_constructor(make_constructor_symbol(value_type, variant), argument: term.copy()),
           conclusion: part.copy(),
         )
       None => part.copy()
@@ -795,15 +795,8 @@ fn map_type_parts(
 {
   var results: List[logic.Term] = []
   for shape in list_type_parts(current, declaration_table, interface_table, value_type) {
-    let is_possible = match term {
-      Apply(symbol: Constructor(value_type: built_type, variant: built_variant), ..) =>
-        if built_type == value_type {
-          built_variant == shape.variant
-        } else {
-          true
-        }
-      _ => true
-    }
+    let is_possible = logic.test_constructor(make_constructor_symbol(value_type, shape.variant), argument: term.copy())
+      != logic.Term.Boolean(value: false)
     if is_possible {
       for field in shape.fields {
         let selected = select_field(
@@ -1360,7 +1353,50 @@ fn assume_valid(
     includes_part_predicates: includes_part_predicates,
   )?
   assume_fact(mut query.facts, mut query.scopes, scope.bound, symbolic_state.condition, term: valid)
-  note_valid(mut query.valid_values, scope.bound, symbolic_state.condition, value_type, term)
+  note_valid(mut query.valid_values, scope, symbolic_state.condition, value_type, term)
+  Ok(Unit)
+}
+
+fn assume_valid_part(
+  query: mut Query,
+  context: ProverContext,
+  environment: ProofEnvironment,
+  scope: SymbolicScope,
+  symbolic_state: SymbolicState,
+  whole_type: types.Type,
+  variant: Option[types.VariantIndex],
+  whole: logic.Term,
+  part_type: types.Type,
+  part: logic.Term,
+) -> Result[Unit, ProverAbort]
+  uses Panic, RunForever
+{
+  if !has_invariants(mut query.type_declarations, context, environment, part_type)
+    || !is_known_valid(query.valid_values, symbolic_state.condition, whole_type, whole)
+  {
+    return Ok(Unit)
+  }
+  let is_variant_tested = match variant {
+    Some(tested_variant) => {
+      let variant_test = test_variant(
+        mut query,
+        environment.current,
+        context.declaration_table,
+        context.interface_table,
+        whole_type,
+        tested_variant,
+        whole,
+      )
+      match variant_test {
+        Boolean(value: holds) => holds
+        _ => logic.list_conjuncts(symbolic_state.condition).contains(variant_test)
+      }
+    }
+    None => true
+  }
+  if is_variant_tested {
+    assume_valid(mut query, context, environment, scope, symbolic_state, part_type, part)?
+  }
   Ok(Unit)
 }
 
@@ -1436,7 +1472,7 @@ fn check_valid(
     if deep {
       let typed = make_typed_validity(mut query, context, environment, scope, symbolic_state, includes_ranges: false, value_type: value_type, term: term)?
       assume_fact(mut query.facts, mut query.scopes, scope.bound, symbolic_state.condition, term: typed)
-      note_valid(mut query.valid_values, scope.bound, symbolic_state.condition, value_type, term)
+      note_valid(mut query.valid_values, scope, symbolic_state.condition, value_type, term)
     }
   }
   Ok(Unit)

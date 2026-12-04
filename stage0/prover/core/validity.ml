@@ -32,11 +32,14 @@ let is_known_valid (symbolic_state : State.symbolic_state) ty term =
          || Fact_list.encloses condition ~inner:symbolic_state.condition))
     (list_valid_at symbolic_state.query term)
 
+let is_among (ty : Types.ty) types = List.exists (Types.equal ty) types
+
 let note_valid (symbolic_state : State.symbolic_state) ty term =
   if
     not
       (Logic.mentions symbolic_state.bound term
-      || Logic.mentions symbolic_state.bound symbolic_state.condition)
+      || Logic.mentions symbolic_state.bound symbolic_state.condition
+      || is_among ty symbolic_state.validating)
   then
     Tables.Term_table.replace
       (Query.read_private_state symbolic_state.query private_state).valid_values term
@@ -210,8 +213,6 @@ let find_invariants (environment : State.environment) (ty : Types.ty) =
       Some (source, List.map (fun (invariant : Mir.requirement) -> invariant.clause) invariants)
   | _ -> None
 
-let is_among (ty : Types.ty) types = List.exists (Types.equal ty) types
-
 let list_parts (environment : State.environment) ty =
   Option.value (Encoding.find_constructors environment ty) ~default:[]
 
@@ -310,17 +311,13 @@ let read_invariants (symbolic_state : State.symbolic_state) ty term =
 let guard_variant ty variant term part =
   match (variant, part) with
   | _, Logic.Boolean true -> part
-  | Some name, _ ->
-      Logic.( ==> ) (Logic.Is (Encoding.make_constructor_symbol ty (Some name), term)) part
+  | Some _, _ ->
+      Logic.( ==> ) (Logic.test_constructor (Encoding.make_constructor_symbol ty variant) term) part
   | None, _ -> part
 
 let map_parts (environment : State.environment) ty term make =
   let is_possible variant =
-    match term with
-    | Logic.Apply (Logic.Symbol.Constructor { type_; variant = built }, _) when Types.equal type_ ty
-      ->
-        built = variant
-    | _ -> true
+    Logic.test_constructor (Encoding.make_constructor_symbol ty variant) term <> Logic.Boolean false
   in
   List.concat_map
     (fun (variant, fields) ->
@@ -504,6 +501,23 @@ let assume_valid ?includes_part_predicates (symbolic_state : State.symbolic_stat
   Facts.assume symbolic_state
     (make_validity symbolic_state ~assuming:true ?includes_part_predicates ty term);
   note_valid symbolic_state ty term
+
+let assume_valid_part (symbolic_state : State.symbolic_state) ~whole_type ~variant ~whole part_type
+    part =
+  let environment = symbolic_state.environment in
+  let is_variant_tested () =
+    match variant with
+    | None -> true
+    | Some name -> (
+        match Encoding.test_variant environment symbolic_state.query whole_type name whole with
+        | Logic.Boolean holds -> holds
+        | test -> List.mem test (Logic.list_conjuncts symbolic_state.condition))
+  in
+  if
+    has_invariants environment part_type
+    && is_known_valid symbolic_state whole_type whole
+    && is_variant_tested ()
+  then assume_valid symbolic_state part_type part
 
 let assume_parts_valid (symbolic_state : State.symbolic_state) ty term =
   Facts.assume symbolic_state

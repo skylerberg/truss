@@ -3394,6 +3394,169 @@ test "a call in an ensures poses no query for an invariant that the return prove
   }
 }
 
+fn expect_no_invariant_check(text: String)
+  uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks
+{
+  var checks: UInt64 = 0
+  for obligation in list_first_obligations(text) {
+    if obligation.obligation is InvariantMayFail(..) || obligation.obligation is PreservedInvariant(..) {
+      checks += 1
+    }
+  }
+  if checks != 0 {
+    Panic.crash("${checks} invariant checks are posed, and none was expected")
+  }
+}
+
+test "an argument that a `mut` call left valid poses no invariant query" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  expect_no_invariant_check("""
+    fn advance_twice(cursor: mut Cursor) {
+      advance(mut cursor)
+      advance(mut cursor)
+    }
+
+    type Cursor(index: UInt64, stop: UInt64)
+      invariant index <= stop
+
+    fn advance(cursor: mut Cursor) {
+      if cursor.index < cursor.stop {
+        cursor = Cursor(index: cursor.index + 1, stop: cursor.stop)
+      }
+    }
+
+    """)
+}
+
+test "a part of a valid value poses no invariant query when it is passed" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  expect_no_invariant_check("""
+    fn measure_first(pair: Pair) -> UInt64 {
+      measure(pair.first)
+    }
+
+    type Pair(first: Span, second: Span)
+
+    type Span(start: UInt64, stop: UInt64)
+      invariant start <= stop
+
+    fn measure(span: Span) -> UInt64 {
+      span.stop - span.start
+    }
+
+    """)
+  expect_no_invariant_check("""
+    fn consume_inner(term: Term) -> Int64 {
+      match term {
+        Wrap(inner) => consume(inner)
+        Leaf(_) => 0
+      }
+    }
+
+    type Term =
+      | Leaf(value: Int64)
+      | indirect Wrap(inner: Term)
+      invariant match self {
+        Leaf(value) => value >= 0
+        Wrap(_) => true
+      }
+
+    fn consume(term: Term) -> Int64 {
+      0
+    }
+
+    """)
+}
+
+test "a value joined from valid values poses no invariant query when it is passed" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  expect_no_invariant_check("""
+    fn measure_chosen(first: own Span, second: own Span, is_first: Bool) -> UInt64 {
+      var chosen = own first
+      if !is_first {
+        chosen = own second
+      }
+      measure(chosen)
+    }
+
+    type Span(start: UInt64, stop: UInt64)
+      invariant start <= stop
+
+    fn measure(span: Span) -> UInt64 {
+      span.stop - span.start
+    }
+
+    """)
+}
+
+test "a value joined from a value changed in place is checked when it is passed" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let value_joined_from_a_changed_value_passed = """
+    fn measure_chosen(first: own Span, is_emptied: Bool) -> UInt64 {
+      var chosen = own first
+      if is_emptied {
+        chosen.stop = 0
+      }
+      measure(chosen)
+    }
+
+    type Span(start: UInt64, stop: UInt64)
+      invariant start <= stop
+
+    fn measure(span: Span) -> UInt64 {
+      span.stop - span.start
+    }
+
+    """
+  expect_not_proven(value_joined_from_a_changed_value_passed, code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant), at: Some("measure(chosen)"))
+}
+
+test "a test of the variant that built a value poses no query" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  expect_no_invariant_check("""
+    fn consume_wrapped(inner: own Term) -> Int64 {
+      consume(Term.Wrap(own inner))
+    }
+
+    type Term =
+      | Leaf(value: Int64)
+      | indirect Wrap(inner: Term)
+      invariant match self {
+        Leaf(value) => value >= 0
+        Wrap(_) => true
+      }
+
+    fn consume(term: Term) -> Int64 {
+      0
+    }
+
+    """)
+}
+
+test "a loop that keeps an argument valid by `mut` calls poses no invariant query" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  expect_no_invariant_check("""
+    fn advance_each(cursor: mut Cursor, count: UInt64) {
+      var remaining = count
+      while remaining > 0
+        decreases remaining
+      {
+        inspect(cursor)
+        advance(mut cursor)
+        remaining = remaining - 1
+      }
+      inspect(cursor)
+    }
+
+    type Cursor(index: UInt64, stop: UInt64)
+      invariant index <= stop
+
+    fn advance(cursor: mut Cursor) {
+      if cursor.index < cursor.stop {
+        cursor = Cursor(index: cursor.index + 1, stop: cursor.stop)
+      }
+    }
+
+    fn inspect(cursor: Cursor) {
+    }
+
+    """)
+}
+
 test "an untriggered fact of the standard library is not named" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
   let list_index_from_a_map = """
     fn group(words: List[String]) -> List[List[String]] {

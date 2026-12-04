@@ -324,6 +324,7 @@ let project_field (symbolic_state : State.symbolic_state) ty variant field field
          (Models.rank symbolic_state.environment symbolic_state.query field_type part)
          (Models.rank symbolic_state.environment symbolic_state.query ty term))
   end;
+  Validity.assume_valid_part symbolic_state ~whole_type:ty ~variant ~whole:term field_type part;
   part
 
 let find_constant_owner (path : Path.t) =

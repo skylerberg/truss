@@ -797,7 +797,7 @@ fn project_field(
   field: types.FieldIndex,
   field_type: types.Type,
   term: logic.Term,
-) -> logic.Term
+) -> Result[logic.Term, ProverAbort]
   uses Panic, RunForever
 {
   if is_hidden_type(environment.current, context.declaration_table, context.interface_table, value_type) {
@@ -852,7 +852,19 @@ fn project_field(
       logic.less(own part_rank, right: own whole_rank),
     )
   }
-  part
+  assume_valid_part(
+    mut query,
+    context,
+    environment,
+    scope,
+    symbolic_state,
+    whole_type: value_type,
+    variant: variant,
+    whole: term,
+    part_type: field_type,
+    part: part,
+  )?
+  Ok(own part)
 }
 
 fn evaluate_constant(

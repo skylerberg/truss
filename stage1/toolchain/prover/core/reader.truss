@@ -416,15 +416,15 @@ fn read_resolved_place(
     term = match projection {
       Field(field) => {
         let field_type = compute_place_type(scope, context, environment, infos, projected)?
-        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: field_type, term: term)
+        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: field_type, term: term)?
       }
       TupleElement(index) => {
         let field_type = compute_place_type(scope, context, environment, infos, projected)?
-        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: types.FieldIndex(index: index), field_type: field_type, term: term)
+        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: types.FieldIndex(index: index), field_type: field_type, term: term)?
       }
       VariantField(variant, field) => {
         let field_type = compute_place_type(scope, context, environment, infos, projected)?
-        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: Some(variant), field: field, field_type: field_type, term: term)
+        project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: Some(variant), field: field, field_type: field_type, term: term)?
       }
       Element(node, index, origin, ..) => {
         let index_term = read_index_operand(mut query, context, environment, scope, symbolic_state, infos, index)?
@@ -606,7 +606,7 @@ fn rebuild_place_projections(
   let has_more = remaining_start + 1 < place.projections.length()
   match projection {
     Field(field) => {
-      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: part_type, term: whole)
+      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: part_type, term: whole)?
       let rebuilt = rebuild_place_projections(
         mut query,
         context,
@@ -635,7 +635,7 @@ fn rebuild_place_projections(
     }
     TupleElement(index) => {
       let field = types.FieldIndex(index: index)
-      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: part_type, term: whole)
+      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: None, field: field, field_type: part_type, term: whole)?
       let rebuilt = rebuild_place_projections(
         mut query,
         context,
@@ -663,7 +663,7 @@ fn rebuild_place_projections(
       ))
     }
     VariantField(variant, field) => {
-      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: Some(variant), field: field, field_type: part_type, term: whole)
+      let part = project_field(mut query, context, environment, scope, symbolic_state, value_type: base_type, variant: Some(variant), field: field, field_type: part_type, term: whole)?
       let rebuilt = rebuild_place_projections(
         mut query,
         context,
@@ -3586,7 +3586,7 @@ fn prove_cursor_loop(
     field: some_field_index,
     field_type: resolved_element_type,
     term: pulled,
-  )
+  )?
   if find_cursor_model(mut query, head)? is Some(model)
     && find_cursor_model(mut query, after)? is Some(model_after)
   {

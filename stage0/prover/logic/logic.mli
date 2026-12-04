@@ -136,6 +136,7 @@ val ( ==> ) : term -> term -> term
 val not_ : term -> term
 val equal : term -> term -> term
 val ite : term -> term -> term -> term
+val test_constructor : symbol -> term -> term
 val negate : term -> term
 val add : term -> term -> term
 val subtract : term -> term -> term

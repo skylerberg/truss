@@ -4816,19 +4816,26 @@ let () =
     (fun () -> expect_proven (ticker ^ Fixtures.Prover.tick_twice_of_a_countdown_in_constant_time))
 
 let () =
-  let list_obligations text =
+  let list_obligations text ~name =
     let packages = Support.setup [ ("app.main", text) ] in
-    let key = List.hd (Support.list_declarations packages (Support.parse_module "app.main")) in
+    let declaration =
+      List.find
+        (fun (declaration : Names.declaration) ->
+          Path.equal declaration.key.path (Support.make_top_path "app.main" name))
+        (Support.list_declarations packages (Support.parse_module "app.main"))
+    in
     match
-      Support.read_proofs (Support.make_database packages) (Support.parse_file "app.main") key.key
+      Support.read_proofs (Support.make_database packages) (Support.parse_file "app.main")
+        declaration.key
     with
     | Obligations { obligations; _ } -> obligations
-    | _ -> Harness.fail "no obligations"
+    | _ -> Harness.fail "`%s` has no obligations" name
   in
   Harness.test "an untriggered fact that the program writes is named when the solver gives up"
     (fun () ->
       let obligations =
         list_obligations Fixtures.Prover.index_after_a_push_under_an_untriggered_requires
+          ~name:"pick"
       in
       if
         not
@@ -4841,6 +4848,7 @@ let () =
       let obligations =
         list_obligations
           Fixtures.Prover.ensures_calling_a_predicate_on_a_mut_parameter_with_an_invariant
+          ~name:"clear"
       in
       if
         List.exists
@@ -4850,8 +4858,41 @@ let () =
             | _ -> false)
           obligations
       then Harness.fail "the argument's invariant is posed again");
+  let expect_no_invariant_check text ~name =
+    let checks =
+      List.filter
+        (fun (obligation : Prover.Obligation.t) ->
+          match obligation.obligation with
+          | Invariant_may_fail _ | Preserved_invariant _ -> true
+          | _ -> false)
+        (list_obligations text ~name)
+    in
+    if checks <> [] then
+      Harness.fail "%d invariant checks are posed, and none was expected" (List.length checks)
+  in
+  Harness.test "an argument that a `mut` call left valid poses no invariant query" (fun () ->
+      expect_no_invariant_check Fixtures.Prover.argument_left_valid_by_mut_calls
+        ~name:"advance_twice");
+  Harness.test "a part of a valid value poses no invariant query when it is passed" (fun () ->
+      expect_no_invariant_check Fixtures.Prover.field_of_a_valid_record_passed ~name:"measure_first";
+      expect_no_invariant_check Fixtures.Prover.variant_field_of_a_valid_value_passed
+        ~name:"consume_inner");
+  Harness.test "a value joined from valid values poses no invariant query when it is passed"
+    (fun () ->
+      expect_no_invariant_check Fixtures.Prover.value_joined_from_valid_values_passed
+        ~name:"measure_chosen");
+  Harness.test "a value joined from a value changed in place is checked when it is passed"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.value_joined_from_a_changed_value_passed "prover.invariant");
+  Harness.test "a test of the variant that built a value poses no query" (fun () ->
+      expect_no_invariant_check Fixtures.Prover.value_built_with_a_variant_passed
+        ~name:"consume_wrapped");
+  Harness.test "a loop that keeps an argument valid by `mut` calls poses no invariant query"
+    (fun () ->
+      expect_no_invariant_check Fixtures.Prover.loop_keeping_an_argument_valid_by_mut_calls
+        ~name:"advance_each");
   Harness.test "an untriggered fact of the standard library is not named" (fun () ->
-      let obligations = list_obligations Fixtures.Prover.list_index_from_a_map in
+      let obligations = list_obligations Fixtures.Prover.list_index_from_a_map ~name:"group" in
       if
         not
           (List.exists

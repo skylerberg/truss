@@ -198,10 +198,13 @@ let assume_changed_validity (after : State.symbolic_state) (values : State.passe
     (fun (passed : State.passed) ->
       if passed.mode = Language.Mode.Mut then
         match List.assoc_opt passed.position changed with
-        | Some term ->
-            let valid = Validity.make_validity after ~assuming:true passed.type_ term in
-            Facts.assume after
-              (match left_valid with Some left -> Logic.( ==> ) left valid | None -> valid)
+        | Some term -> (
+            match left_valid with
+            | Some left ->
+                Facts.assume after
+                  (Logic.( ==> ) left
+                     (Validity.make_validity after ~assuming:true passed.type_ term))
+            | None -> Validity.assume_valid after passed.type_ term)
         | None -> ())
     values
 

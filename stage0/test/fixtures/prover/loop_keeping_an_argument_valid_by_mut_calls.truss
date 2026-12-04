@@ -1,0 +1,23 @@
+fn advance_each(cursor: mut Cursor, count: UInt64) {
+  var remaining = count
+  while remaining > 0
+    decreases remaining
+  {
+    inspect(cursor)
+    advance(mut cursor)
+    remaining = remaining - 1
+  }
+  inspect(cursor)
+}
+
+type Cursor(index: UInt64, stop: UInt64)
+  invariant index <= stop
+
+fn advance(cursor: mut Cursor) {
+  if cursor.index < cursor.stop {
+    cursor = Cursor(index: cursor.index + 1, stop: cursor.stop)
+  }
+}
+
+fn inspect(cursor: Cursor) {
+}

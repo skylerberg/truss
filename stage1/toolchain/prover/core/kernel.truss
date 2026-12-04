@@ -193,8 +193,10 @@ fn define_merged_term(
   is_expression: Bool,
   prefix: String,
   sort: logic.Sort,
+  value_type: Option[types.Type],
   paths: List[ConditionalState],
   terms: List[logic.Term],
+  valid_joins: mut List[TypedTerm],
 ) -> Result[logic.Term, ProverAbort]
   uses Panic, RunForever
   requires terms.length() == paths.length()
@@ -254,6 +256,19 @@ fn define_merged_term(
       ),
     )
   }
+  if value_type is Some(joined_type)
+    && has_invariants(mut query.type_declarations, context, environment, joined_type)
+  {
+    var is_each_valid = true
+    for index in 0..terms.length() {
+      if !is_known_valid(query.valid_values, paths[index].symbolic_state.condition, joined_type, terms[index]) {
+        is_each_valid = false
+      }
+    }
+    if is_each_valid {
+      mut valid_joins.push(TypedTerm(value_type: joined_type.copy(), term: symbol.copy()))
+    }
+  }
   Ok(own symbol)
 }
 
@@ -283,6 +298,7 @@ fn merge_paths(
       }
     }
   }
+  var valid_joins: List[TypedTerm] = []
   var merged_locals: Map[LocalKey, logic.Term] = [:]
   for key in own local_keys {
     var held_terms: List[logic.Term] = []
@@ -292,8 +308,9 @@ fn merge_paths(
       }
     }
     if held_terms.length() == paths.length() {
-      let sort = match find_local_type(scope.substitution, first.types, context, environment.bounds, key) {
-        Some(local_type) => sort_of(local_type)
+      let local_type = find_local_type(scope.substitution, first.types, context, environment.bounds, key)
+      let sort = match local_type {
+        Some(known_type) => sort_of(known_type)
         None =>
           if !held_terms.is_empty() && held_terms[0] is Boolean(_) {
             logic.Sort.Bool
@@ -309,8 +326,10 @@ fn merge_paths(
         is_expression,
         prefix: "joined",
         sort: sort,
+        value_type: local_type,
         paths: paths,
         terms: held_terms,
+        valid_joins: mut valid_joins,
       )?
       mut merged_locals.insert(own key, own merged)
     } else if !held_terms.is_empty() {
@@ -380,8 +399,10 @@ fn merge_paths(
             is_expression,
             prefix: "value",
             sort: sort_of(expected_type),
+            value_type: Some(expected_type.copy()),
             paths: paths,
             terms: value_terms,
+            valid_joins: mut valid_joins,
           )?,
         )
       None => Some(choose_path_term(paths, value_terms))
@@ -405,8 +426,10 @@ fn merge_paths(
             is_expression,
             prefix: "part",
             sort: sort_of(part_type),
+            value_type: Some(part_type.copy()),
             paths: paths,
             terms: part_terms,
+            valid_joins: mut valid_joins,
           )?,
         )
       } else {
@@ -433,8 +456,10 @@ fn merge_paths(
             is_expression,
             prefix: "part",
             sort: sort_of(part_type),
+            value_type: Some(part_type.copy()),
             paths: paths,
             terms: part_terms,
+            valid_joins: mut valid_joins,
           )?,
         )
       } else {
@@ -453,6 +478,9 @@ fn merge_paths(
     aliases: own known.aliases,
     open_lends: own known.open_lends,
   )
+  for joined in valid_joins {
+    assume_valid(mut query, context, environment, scope, joined_state, joined.value_type, joined.term)?
+  }
   Ok(StateWithValue(symbolic_state: own joined_state, value: own merged_value))
 }
 
@@ -633,16 +661,20 @@ fn list_preserved_validity(
     if mut seen_roots.insert_new(part.root.copy()) {
       if find_root(scope, entry, context, environment.bounds, part.root) is Some(typed) {
         if has_invariants(mut query.type_declarations, context, environment, typed.value_type) {
-          let valid_on_entry = make_validity(
-            mut query,
-            context,
-            environment,
-            scope,
-            symbolic_state: entry,
-            assuming: true,
-            value_type: typed.value_type,
-            term: typed.term,
-          )?
+          let valid_on_entry = if is_known_valid(query.valid_values, entry.condition, typed.value_type, typed.term) {
+            logic.Term.Boolean(value: true)
+          } else {
+            make_validity(
+              mut query,
+              context,
+              environment,
+              scope,
+              symbolic_state: entry,
+              assuming: true,
+              value_type: typed.value_type,
+              term: typed.term,
+            )?
+          }
           mut roots.push(
             PreservedRoot(
               value: part.root_description.copy(),
@@ -670,24 +702,30 @@ fn assume_preserved_validity(
 {
   for entry in preserved.roots {
     if find_root(scope, after, context, environment.bounds, entry.root) is Some(typed) {
-      let valid_after = make_validity(
-        mut query,
-        context,
-        environment,
-        scope,
-        symbolic_state: after,
-        assuming: true,
-        deep: true,
-        value_type: entry.value_type,
-        term: typed.term,
-      )?
-      assume_fact(
-        mut query.facts,
-        mut query.scopes,
-        bound: scope.bound,
-        path_condition: after.condition,
-        term: logic.implies(entry.valid_on_entry.copy(), conclusion: own valid_after),
-      )
+      match entry.valid_on_entry {
+        Boolean(value: true) =>
+          assume_valid(mut query, context, environment, scope, symbolic_state: after, value_type: entry.value_type, term: typed.term)?
+        _ => {
+          let valid_after = make_validity(
+            mut query,
+            context,
+            environment,
+            scope,
+            symbolic_state: after,
+            assuming: true,
+            deep: true,
+            value_type: entry.value_type,
+            term: typed.term,
+          )?
+          assume_fact(
+            mut query.facts,
+            mut query.scopes,
+            bound: scope.bound,
+            path_condition: after.condition,
+            term: logic.implies(entry.valid_on_entry.copy(), conclusion: own valid_after),
+          )
+        }
+      }
     }
   }
   Ok(Unit)
@@ -705,7 +743,9 @@ fn check_preserved_validity(
   uses Panic, RunForever
 {
   for entry in preserved.roots {
-    if find_root(scope, end_state, context, environment.bounds, entry.root) is Some(typed) {
+    if find_root(scope, end_state, context, environment.bounds, entry.root) is Some(typed)
+      && !is_known_valid(query.valid_values, end_state.condition, entry.value_type, typed.term)
+    {
       let valid_after = make_validity(
         mut query,
         context,

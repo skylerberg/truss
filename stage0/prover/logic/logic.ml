@@ -467,6 +467,14 @@ let ite condition then_ else_ =
   | Boolean false -> else_
   | _ -> if then_ = else_ then then_ else Operation (Ite, [ condition; then_; else_ ])
 
+let test_constructor (constructor : symbol) term =
+  match (constructor, term) with
+  | ( Constructor { type_ = tested_type; variant = tested },
+      Apply (Constructor { type_ = built_type; variant = built }, _) )
+    when Types.equal tested_type built_type ->
+      Boolean (tested = built)
+  | _ -> Is (constructor, term)
+
 let negate value = Operation (Negate, [ value ])
 
 let add left right =

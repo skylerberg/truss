@@ -68,7 +68,8 @@ let merge ?value_type ~condition
         List.fold_left (fun otherwise (on, _, term) -> Logic.ite on term otherwise) last earlier
     | [] -> Facts.raise_bug "a value that no path gives"
   in
-  let define prefix sort (values : (Logic.term * State.symbolic_state * Logic.term) list) =
+  let valid_joins = ref [] in
+  let define prefix ~type_ sort (values : (Logic.term * State.symbolic_state * Logic.term) list) =
     (match values with
     | (_, _, term) :: rest when List.exists (fun (_, _, other) -> other <> term) rest ->
         List.iter
@@ -103,6 +104,15 @@ let merge ?value_type ~condition
             Facts.add_theorem first ~because:(Specifies symbol)
               (Logic.( ==> ) symbolic_state.condition (Logic.equal symbol term)))
           values;
+        (match type_ with
+        | Some ty
+          when Validity.has_invariants first.environment ty
+               && List.for_all
+                    (fun (_, symbolic_state, term) ->
+                      Validity.is_known_valid symbolic_state ty term)
+                    values ->
+            valid_joins := (ty, symbol) :: !valid_joins
+        | Some _ | None -> ());
         symbol
   in
   let find_held pick =
@@ -125,13 +135,14 @@ let merge ?value_type ~condition
       (fun id () ->
         match find_held (fun symbolic_state -> Locals.find_opt id symbolic_state.locals) with
         | Some values ->
+            let type_ = Encoding.find_local_type first id in
             let sort =
-              match Encoding.find_local_type first id with
+              match type_ with
               | Some ty -> Encoding.sort_of ty
               | None -> (
                   match values with (_, _, Logic.Boolean _) :: _ -> Logic.Bool | _ -> Logic.Int)
             in
-            define "joined" sort values
+            define "joined" ~type_ sort values
         | None -> (
             match
               List.find_map
@@ -182,18 +193,21 @@ let merge ?value_type ~condition
     if values = [] || List.length values <> List.length paths then None
     else
       match value_type with
-      | Some ty -> Some (define "value" (Encoding.sort_of ty) values)
+      | Some ty -> Some (define "value" ~type_:(Some ty) (Encoding.sort_of ty) values)
       | None -> Some (choose values)
   in
   let merge_part pick =
-    match (Option.map Encoding.sort_of first.lent_part_type, find_held pick) with
-    | Some sort, Some values -> Some (define "part" sort values)
+    match (first.lent_part_type, find_held pick) with
+    | Some ty, Some values -> Some (define "part" ~type_:(Some ty) (Encoding.sort_of ty) values)
     | _ -> pick first
   in
-  ( State.join_state first ~condition ~locals ~types ~aliases ~lends ~spent
-      ~result:(merge_part (fun symbolic_state -> symbolic_state.result))
-      ~final_result:(merge_part (fun symbolic_state -> symbolic_state.final_result)),
-    value )
+  let final_result = merge_part (fun symbolic_state -> symbolic_state.final_result) in
+  let result = merge_part (fun symbolic_state -> symbolic_state.result) in
+  let joined =
+    State.join_state first ~condition ~locals ~types ~aliases ~lends ~spent ~result ~final_result
+  in
+  List.iter (fun (ty, symbol) -> Validity.assume_valid joined ty symbol) !valid_joins;
+  (joined, value)
 
 let join_either ~(outer : State.symbolic_state) ~condition
     ((entered : State.symbolic_state), (after : State.symbolic_state))
@@ -282,7 +296,8 @@ let list_preserved_validity (entry : State.symbolic_state) (changed : State.chan
           Some
             ( root_description,
               ty,
-              Validity.make_validity entry ~assuming:true ty before,
+              (if Validity.is_known_valid entry ty before then Logic.Boolean true
+               else Validity.make_validity entry ~assuming:true ty before),
               fun (at : State.symbolic_state) -> Option.map snd (Encoding.find_root at root) )
       | Some _ | None -> None)
     (List.sort_uniq compare
@@ -292,10 +307,13 @@ let assume_preserved_validity (after : State.symbolic_state) (preserved : preser
   List.iter
     (fun (_, ty, valid_on_entry, read) ->
       match read after with
-      | Some term ->
-          Facts.assume after
-            (Logic.( ==> ) valid_on_entry
-               (Validity.make_validity after ~assuming:true ~deep:true ty term))
+      | Some term -> (
+          match valid_on_entry with
+          | Logic.Boolean true -> Validity.assume_valid after ty term
+          | _ ->
+              Facts.assume after
+                (Logic.( ==> ) valid_on_entry
+                   (Validity.make_validity after ~assuming:true ~deep:true ty term)))
       | None -> ())
     preserved
 
@@ -304,12 +322,12 @@ let check_preserved_validity (end_ : State.symbolic_state) location (preserved :
   List.iter
     (fun (described, ty, valid_on_entry, read) ->
       match read end_ with
-      | Some term ->
+      | Some term when not (Validity.is_known_valid end_ ty term) ->
           Obligations.oblige end_ location
             (Preserved_invariant { type_ = ty; value = described })
             (Logic.( ==> ) valid_on_entry
                (Validity.make_validity end_ ~assuming:false ~deep:true ty term))
-      | None -> ())
+      | Some _ | None -> ())
     preserved
 
 let havoc (symbolic_state : State.symbolic_state) (changed : State.changed_part list) =

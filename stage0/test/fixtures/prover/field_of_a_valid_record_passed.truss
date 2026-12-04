@@ -1,0 +1,12 @@
+fn measure_first(pair: Pair) -> UInt64 {
+  measure(pair.first)
+}
+
+type Pair(first: Span, second: Span)
+
+type Span(start: UInt64, stop: UInt64)
+  invariant start <= stop
+
+fn measure(span: Span) -> UInt64 {
+  span.stop - span.start
+}
