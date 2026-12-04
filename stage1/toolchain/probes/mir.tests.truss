@@ -2789,3 +2789,100 @@ test "size-change rejects a projection through a trait that can fabricate Self" 
     """
   expect_fails_termination(text, names: ["walk_tree"])
 }
+
+test "a `for` loop whose pattern is an or-pattern lowers to valid MIR" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_graph("""
+    type Shape =
+      | Circle(radius: Int64)
+      | Square(side: Int64)
+
+    fn g(shapes: List[Shape]) -> Int64 {
+      var total = 0
+      for Circle(size) | Square(size) in shapes {
+        total = total.saturating_add(size)
+      }
+      total
+    }
+
+    """)
+}
+
+test "a lambda parameter that is an or-pattern lowers to valid MIR" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_graph("""
+    type Shape =
+      | Circle(radius: Int64)
+      | Square(side: Int64)
+
+    fn apply(step: fn(Shape) -> Int64, shape: Shape) -> Int64 {
+      step(shape)
+    }
+
+    fn g(shape: Shape) -> Int64 {
+      apply(fn(Circle(size) | Square(size)) { size }, shape: shape)
+    }
+
+    """)
+}
+
+test "an unreachable loop after a `return` in a branch lowers to valid MIR" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_graph("""
+    fn g(flag: Bool, items: List[Int64]) -> Int64 {
+      if flag {
+        return 1
+        for _ in items {
+        }
+      }
+      2
+    }
+
+    """)
+}
+
+test "a lambda in a law proof captures the law parameter that it reads" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_probe("""
+    trait Combine: Equal {
+      fn empty() -> Self
+
+      law identity(value: Self) {
+        Self.empty() == value
+      }
+    }
+
+    type Maximum(value: Int64)
+      derives Equal
+
+    impl Combine for Maximum {
+      fn empty() -> Maximum {
+        Maximum(value: 0)
+      }
+    }
+
+    proof Combine.identity for Maximum {
+      let same = fn(other: Maximum) { other == value }
+      assert same(value)
+    }
+
+    """)
+}
+
+test "a lambda in a type invariant captures `self` when it reads a field by name" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_probe("""
+    type Bounded(items: List[Int64], limit: Int64)
+      invariant items.all(fn(item) { item < limit })
+
+    """)
+}
+
+test "a record pattern with an or-pattern in each of six fields lowers to valid MIR" uses Environment, FileRead, Panic, RunForever {
+  let _ = lower_graph("""
+    type Digits(a: Int64, b: Int64, c: Int64, d: Int64, e: Int64, f: Int64)
+
+    fn g(digits: Digits) -> Int64 {
+      match digits {
+        (a: 0 | 1 | 2 | 3, b: 0 | 1 | 2 | 3, c: 0 | 1 | 2 | 3, d: 0 | 1 | 2 | 3, e: 0 | 1 | 2 | 3, f: 0 | 1 | 2 | 3) => 1
+        _ => 0
+      }
+    }
+
+    """)
+}

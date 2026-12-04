@@ -3353,3 +3353,160 @@ test "check reports an unused private function as a warning, and passes" uses En
     Panic.crash("the unused function is an error")
   }
 }
+
+test "a development build of a main that reaches a type defined as todo is refused" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let main_reaching_a_todo_type = """
+    type Session = todo
+
+    fn open_session() -> Session {
+      todo
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = open_session()
+      ExitCode.success
+    }
+
+    """
+  let built = with_scratch_directory(fn(directory) {
+    build_example_main(main_reaching_a_todo_type, directory: directory, build_profile: profile.Profile.Development)
+  })
+  match built {
+    Ok(_) => Panic.crash("built a program that reaches a type defined as todo")
+    Err(message) => if !message.contains("the type `example.Session` is defined as todo, and `main` can reach it") {
+      Panic.crash("refused for another reason: ${message}")
+    }
+  }
+}
+
+test "a lambda in an anonymous tuple is called after the tuple is destructured" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_in_a_tuple = $$"""
+    fn main(arguments: List[String]) -> ExitCode
+      uses Console
+    {
+      let pair = (fn(value: Int64) { value }, 4)
+      let function, argument = pair
+      Console.print_line("${function(argument)}")
+      ExitCode.success
+    }
+
+    """
+  expect_main_output(lambda_in_a_tuple, expected: "4\n")
+}
+
+test "a program whose main reads a computed constant prints the constant's value" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let main_reading_a_computed_constant = $$"""
+    let greeting_length: UInt64 = "hello".length()
+
+    fn main(arguments: List[String]) -> ExitCode
+      uses Console
+    {
+      Console.print_line("${greeting_length}")
+      ExitCode.success
+    }
+
+    """
+  expect_main_output(main_reading_a_computed_constant, expected: "5\n")
+}
+
+test "a program that provides a capability with a lending method is refused as not yet buildable" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let capability_with_a_lending_method = """
+    capability Cells {
+      fn cell(index: UInt64) lends mut Int64
+      fn size() -> UInt64
+    }
+
+    type Memory(value: Int64)
+
+    impl Cells for Memory {
+      fn cell(mut self, index: UInt64) lends mut Int64 {
+        mut self.value
+      }
+
+      fn size(self) -> UInt64 {
+        1
+      }
+    }
+
+    fn measure() -> UInt64
+      uses Cells
+    {
+      Cells.size()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var memory = Memory(value: 3)
+      let size = provide mut memory {
+        measure()
+      }
+      if size == 1 { ExitCode.success } else { ExitCode.failure }
+    }
+
+    """
+  let built = with_scratch_directory(fn(directory) {
+    build_example_main(capability_with_a_lending_method, directory: directory, build_profile: profile.Profile.Development)
+  })
+  match built {
+    Ok(_) => Panic.crash("built a program that provides a capability with a lending method")
+    Err(message) => if !message.contains("`example.Cells.cell`, a capability method that lends") {
+      Panic.crash("refused for another reason: ${message}")
+    }
+  }
+}
+
+test "a capability method with a type parameter is called with arguments of two types" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let capability_with_a_generic_method = $$"""
+    capability Recorder {
+      fn record[Value: Display](value: Value) -> UInt64
+    }
+
+    type Measuring()
+
+    impl Recorder for Measuring {
+      fn record[Value: Display](self, value: Value) -> UInt64 {
+        "${value}".length()
+      }
+    }
+
+    fn measure() -> UInt64
+      uses Recorder
+    {
+      Recorder.record(12).saturating_add(Recorder.record("abc"))
+    }
+
+    fn main(arguments: List[String]) -> ExitCode
+      uses Console
+    {
+      let total = provide Measuring() {
+        measure()
+      }
+      Console.print_line("${total}")
+      ExitCode.success
+    }
+
+    """
+  expect_main_output(capability_with_a_generic_method, expected: "5\n")
+}
+
+test "a `break` in the condition of a nested `while` exits the enclosing `while true`" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let break_in_a_nested_condition = $$"""
+    fn exit_from_condition(flag: Bool) -> Int64
+      uses RunForever
+    {
+      while true {
+        while (if flag { true } else { break }) {
+        }
+      }
+      5
+    }
+
+    fn main(arguments: List[String]) -> ExitCode
+      uses Console, RunForever
+    {
+      Console.print_line("${exit_from_condition(false)}")
+      ExitCode.success
+    }
+
+    """
+  expect_main_output(break_in_a_nested_condition, expected: "5\n")
+}

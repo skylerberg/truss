@@ -1341,3 +1341,105 @@ test "the `main` of a package's root module is used" uses Environment, FileRead,
     """
   expect_no_diagnostics([ProbeFile(name: "app", text: entry_point_alone.copy())], passes: package_passes)
 }
+
+test "an impl method that calls its trait's method on a growing self type is an instantiation cycle" uses Environment, FileRead, Panic, RunForever {
+  let impl_method_calling_itself_on_a_growing_type = """
+    trait Grow {
+      fn grow(own self) -> UInt64
+        uses RunForever
+    }
+
+    type Box[Value](value: Value)
+
+    impl Grow for Box[Value] {
+      fn grow(own self) -> UInt64
+        uses RunForever
+      {
+        Box(value: own self).grow()
+      }
+    }
+
+    """
+  expect_package_check_codes(make_probe(impl_method_calling_itself_on_a_growing_type), expected: ["package.instantiation_cycle"])
+}
+
+test "a duplicate variant whose field is a function of its type is reported as a duplicate" uses Environment, FileRead, Panic, RunForever {
+  let duplicate_variant_with_a_function_field = """
+    type Thing = First | First(callback: fn(Thing) -> Int64)
+
+    """
+  expect_one_diagnostic(
+    duplicate_variant_with_a_function_field,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.DuplicateMember),
+    passes: interface_passes,
+    at: Some("First(callback"),
+  )
+}
+
+test "a duplicate impl without the original's associated type is reported as a duplicate" uses Environment, FileRead, Panic, RunForever {
+  let duplicate_impl_without_its_associated_type = """
+    trait Base {
+      type Item
+    }
+
+    type Thing(value: Int64)
+
+    impl Base for Thing {
+      type Item = Int64
+    }
+
+    impl Base for Thing {
+    }
+
+    """
+  expect_codes(
+    duplicate_impl_without_its_associated_type,
+    [diagnostic.Code.Resolve(diagnostic.ResolveCode.DuplicateDefinition)],
+    passes: fragment_passes,
+  )
+}
+
+test "a duplicate type of another shape than the original is reported as a duplicate" uses Environment, FileRead, Panic, RunForever {
+  let duplicate_type_of_another_shape = """
+    type Thing(inner: Thing)
+
+    type Thing = First | Second
+
+    """
+  expect_codes(
+    duplicate_type_of_another_shape,
+    [diagnostic.Code.Resolve(diagnostic.ResolveCode.DuplicateDefinition), diagnostic.Code.Package(diagnostic.PackageCode.NeedsIndirect)],
+    passes: fragment_passes,
+  )
+}
+
+test "a generic function that names itself as a function value at a growing type is an instantiation cycle" uses Environment, FileRead, Panic, RunForever {
+  let function_value_of_itself_at_a_growing_type = """
+    fn grow[Value](value: own Value, depth: UInt64) -> UInt64
+      uses RunForever
+    {
+      if depth == 0 {
+        return 0
+      }
+      let next = grow[Option[Value]]
+      next(Some(own value), depth - 1)
+    }
+
+    """
+  expect_package_check_codes(make_probe(function_value_of_itself_at_a_growing_type), expected: ["package.instantiation_cycle"])
+}
+
+test "a generic function that calls itself at a tuple of its type parameter is an instantiation cycle" uses Environment, FileRead, Panic, RunForever {
+  let function_calling_itself_with_a_growing_tuple = """
+    fn grow[Value](value: own Value, depth: UInt64) -> UInt64
+      uses RunForever
+    {
+      if depth == 0 {
+        return 0
+      }
+      grow((own value, 1), depth: depth - 1)
+    }
+
+    """
+  expect_package_check_codes(make_probe(function_calling_itself_with_a_growing_tuple), expected: ["package.instantiation_cycle"])
+}
