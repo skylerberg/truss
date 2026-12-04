@@ -2377,3 +2377,25 @@ test "a bare variant of two types names both" uses Panic, RunForever {
     says: Some("`Empty` is a variant of `Box` and `Bag`"),
   )
 }
+
+test "a method that two modules define on one type is a duplicate definition" uses Panic, RunForever {
+  let frontend = check_probe_frontend_alone(make_resolve_probe([
+    ProbeFile(name: "app.main", text: "use app.sub\n\nfn sub.Thing.size(self) -> Int64 { 1 }\n"),
+    ProbeFile(name: "app.sub", text: "public type Thing(value: Int64)\n\nfn Thing.size(self) -> Int64 { 2 }\n"),
+  ]))
+  testing.expect_codes(
+    select_diagnostics(frontend.diagnostics, passes: resolve_passes),
+    expected: [diagnostic.Code.Resolve(diagnostic.ResolveCode.DuplicateDefinition)],
+  )
+}
+
+test "a member constant that two modules define on one type is a duplicate definition" uses Panic, RunForever {
+  let frontend = check_probe_frontend_alone(make_resolve_probe([
+    ProbeFile(name: "app.main", text: "use app.sub\n\nlet sub.Thing.zero: Int64 = 1\n"),
+    ProbeFile(name: "app.sub", text: "public type Thing(value: Int64)\n\nlet Thing.zero: Int64 = 0\n"),
+  ]))
+  testing.expect_codes(
+    select_diagnostics(frontend.diagnostics, passes: resolve_passes),
+    expected: [diagnostic.Code.Resolve(diagnostic.ResolveCode.DuplicateDefinition)],
+  )
+}

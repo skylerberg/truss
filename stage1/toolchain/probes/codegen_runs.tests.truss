@@ -3352,3 +3352,42 @@ test "check reports an unused private function as a warning, and passes" uses En
     Panic.crash("the unused function is an error")
   }
 }
+
+test "a time limit above `UInt32.maximum` milliseconds does not time out a passing test" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let passing_test = """
+    test "adds" {
+      assert 1 + 1 == 2
+    }
+
+    """
+  match try_run_probe_tests(make_example_probe(passing_test), time_limit_ms: 536_870_912_000) {
+    Ok(records) => testing.expect_strings("records", expected: ["test 0 passed\n"], actual: [render_records(records)])
+    Err(message) => Panic.crash(message)
+  }
+}
+
+test "a map keyed by `view Item` counts distinct keys when `Item` is a view type" uses Environment, FileRead, FileWrite, Panic, Processes, Random, RunForever, Tasks {
+  let distinct_count_of_views = $$"""
+    type User(name: String)
+      derives Equal, Hash
+
+    fn count_distinct[Item: Hash](items: List[Item]) -> UInt64 {
+      var seen: Map[view Item, UInt64] = [:]
+      for item in items {
+        mut seen.insert(item, value: 1)
+      }
+      seen.length()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode
+      uses Console
+    {
+      let users = [User(name: "b"), User(name: "a")]
+      let user_views: List[view User] = [users[0], users[1]]
+      Console.print_line("${count_distinct(user_views)}")
+      ExitCode.success
+    }
+
+    """
+  expect_main_output(distinct_count_of_views, expected: "2\n")
+}
