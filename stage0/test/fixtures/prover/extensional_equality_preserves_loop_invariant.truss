@@ -1,0 +1,24 @@
+type Digit(value: UInt8)
+  invariant value >= 1 && value <= 9
+
+fn same_int_sets(a: FiniteSet[Int64], b: FiniteSet[Int64])
+  requires forall d: Int64 => a.contains(d) == b.contains(d)
+  ensures identical(a, b)
+{
+}
+
+fn same_digit_sets(a: FiniteSet[Digit], b: FiniteSet[Digit])
+  requires forall d: Digit => a.contains(d) == b.contains(d)
+  ensures identical(a, b)
+{
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  proof {
+    let ei: FiniteSet[Int64] = []
+    same_int_sets(ei, ei)
+    let ed: FiniteSet[Digit] = []
+    same_digit_sets(ed, ed)
+  }
+  ExitCode.success
+}

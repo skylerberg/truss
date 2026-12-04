@@ -5363,3 +5363,212 @@ let () =
         "prover.termination");
   Harness.test "a lambda that calls a listed callback costs the callback's time" (fun () ->
       expect_proven Fixtures.Prover.lambda_relaying_a_capture_modifying_callback)
+
+let () =
+  Harness.test "an array literal checks the type invariant of a mutated element" (fun () ->
+      expect_not_proven Fixtures.Prover.array_literal_checks_mutated_element_invariant
+        "prover.invariant");
+  Harness.test "an associated capability unless condition is checked at the call" (fun () ->
+      expect_not_proven Fixtures.Prover.associated_capability_unless_condition_checked
+        "prover.capability_condition");
+  Harness.test "a satisfied associated capability unless condition proves" (fun () ->
+      expect_proven Fixtures.Prover.associated_capability_unless_condition_proves);
+  Harness.test "an assumed quantifier with a literal bound proves" (fun () ->
+      expect_proven Fixtures.Prover.assumed_quantifier_with_literal_proves);
+  Harness.test "a definition axiom does not expose unguarded facts" (fun () ->
+      expect_not_proven Fixtures.Prover.definition_axiom_guards_function_facts "prover.ensures");
+  Harness.test "a conditional mutable index checks its bounds" (fun () ->
+      expect_not_proven Fixtures.Prover.conditional_mutable_index_checks_bounds
+        "prover.out_of_bounds");
+  Harness.test "a constructor checks the type invariant of a mutated argument" (fun () ->
+      expect_not_proven Fixtures.Prover.constructor_argument_checks_broken_invariant
+        "prover.invariant");
+  Harness.test "a bit-vector assertion reads the entry value for old" (fun () ->
+      expect_not_proven Fixtures.Prover.bit_vector_assertion_reads_entry_old_value "prover.ensures");
+  Harness.test "a function calling a callback proves its calls cost bound" (fun () ->
+      expect_proven Fixtures.Prover.callback_calls_cost_bound_proves);
+  Harness.test "a capability-polymorphic function value is not conflated across capabilities"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.capability_polymorphic_function_value_not_conflated
+        "prover.ensures");
+  Harness.test "a callback over an erased type parameter proves" (fun () ->
+      expect_proven Fixtures.Prover.callback_over_erased_type_parameter_proves);
+  Harness.test "a let-bound lambda passed as a callback preserves its facts" (fun () ->
+      expect_proven Fixtures.Prover.let_bound_lambda_passed_as_callback_proves);
+  Harness.test "a callback checks its second requires clause" (fun () ->
+      expect_not_proven Fixtures.Prover.second_callback_requires_clause_checked "prover.requires");
+  Harness.test "a recursive call through a returned callback fails termination" (fun () ->
+      expect_not_proven Fixtures.Prover.recursive_call_through_returned_callback_fails_termination
+        "prover.termination");
+  Harness.test "a callee's conditional precondition is checked when its condition holds" (fun () ->
+      expect_not_proven Fixtures.Prover.callee_conditional_precondition_keeps_condition
+        "prover.requires");
+  Harness.test "a calls cost bound counts indirect and nested calls" (fun () ->
+      expect_not_proven Fixtures.Prover.calls_cost_bound_counts_nested_calls "prover.cost");
+  Harness.test "a conditional decreases clause checks decrease when its condition holds" (fun () ->
+      expect_not_proven Fixtures.Prover.conditional_decreases_checks_measure_under_condition
+        "prover.termination");
+  Harness.test "a conditional uses clause checks its capability condition" (fun () ->
+      expect_not_proven Fixtures.Prover.conditional_uses_checks_capability_condition
+        "prover.capability_condition");
+  Harness.test "a cost bound with a subtracted constant proves" (fun () ->
+      expect_proven Fixtures.Prover.cost_bound_with_negative_constant_offset_proves);
+  Harness.test "a cost bound referencing result uses requires and ensures facts" (fun () ->
+      expect_proven Fixtures.Prover.cost_bound_using_result_and_contracts_proves);
+  Harness.test "an impl checks preconditions before assuming a decreases measure" (fun () ->
+      expect_not_proven Fixtures.Prover.impl_checks_decreases_with_impl_precondition
+        "prover.requires");
+  Harness.test "extensional equality proves a loop invariant" (fun () ->
+      expect_proven Fixtures.Prover.extensional_equality_preserves_loop_invariant);
+  Harness.test "a finite set literal proves its size" (fun () ->
+      expect_proven Fixtures.Prover.finite_set_literal_size_proves);
+  Harness.test "a fixed-width integer capability condition is checked" (fun () ->
+      expect_not_proven Fixtures.Prover.fixed_width_integer_capability_condition_checked
+        "prover.capability_condition");
+  Harness.test "a generic impl law proof does not assume the law it proves" (fun () ->
+      expect_not_proven Fixtures.Prover.generic_impl_law_proof_does_not_assume_self "prover.law");
+  Harness.test "an impl checks an inherited trait cost clause" (fun () ->
+      expect_not_proven Fixtures.Prover.inherited_trait_cost_checked_in_impl "prover.cost");
+  Harness.test "a type checks its second invariant clause" (fun () ->
+      expect_not_proven Fixtures.Prover.second_type_invariant_clause_checked "prover.invariant");
+  Harness.test "a lambda body's calls are counted in the enclosing calls cost bound" (fun () ->
+      expect_not_proven Fixtures.Prover.lambda_body_calls_counted_in_cost "prover.cost");
+  Harness.test "a lambda capturing an existential witness proves" (fun () ->
+      expect_proven Fixtures.Prover.lambda_capturing_existential_witness_proves);
+  Harness.test "a lambda destructuring a mutable parameter checks its type invariant" (fun () ->
+      expect_not_proven Fixtures.Prover.lambda_destructured_mutable_parameter_checks_invariant
+        "prover.invariant");
+  Harness.test "a lambda in an ensures clause referencing result proves without crashing" (fun () ->
+      expect_proven Fixtures.Prover.lambda_in_ensures_referencing_result_proves);
+  Harness.test "a lambda inside a quantifier preserves its branch condition" (fun () ->
+      expect_proven Fixtures.Prover.lambda_inside_quantifier_preserves_branch_condition);
+  Harness.test "a non-capturing lambda inside a quantifier checks its promise" (fun () ->
+      expect_not_proven Fixtures.Prover.non_capturing_lambda_in_quantifier_checks_promise
+        "prover.ensures");
+  Harness.test "a trait law does not conflate fresh constants across instantiations" (fun () ->
+      expect_not_proven Fixtures.Prover.trait_law_skolemizes_fresh_constants "prover.law");
+  Harness.test "a law proof checks obligations in its body" (fun () ->
+      expect_not_proven Fixtures.Prover.law_proof_checks_body_obligations "prover.overflow");
+  Harness.test "a lending method havocs its second mutable parameter" (fun () ->
+      expect_not_proven Fixtures.Prover.lending_method_havocs_second_mutable_parameter_during_lend
+        "prover.ensures");
+  Harness.test "a lending method with a cost clause referencing result proves without crashing"
+    (fun () -> expect_proven Fixtures.Prover.lending_method_cost_referencing_result_proves);
+  Harness.test "a quantified logarithm and power relationship proves" (fun () ->
+      expect_proven Fixtures.Prover.logarithm_and_power_quantifier_proves);
+  Harness.test "a loop cost bound accounts for work before an early return" (fun () ->
+      expect_not_proven Fixtures.Prover.loop_cost_accounts_for_early_return "prover.cost");
+  Harness.test "a nested lifted lambda proves without crashing" (fun () ->
+      expect_proven Fixtures.Prover.nested_lifted_lambda_proves_without_crashing);
+  Harness.test "a nested lifted lambda checks its obligations" (fun () ->
+      expect_not_proven Fixtures.Prover.nested_lifted_lambda_checks_obligations "prover.ensures");
+  Harness.test "obligations inside an assumed expression are still checked" (fun () ->
+      expect_not_proven Fixtures.Prover.skipped_obligation_does_not_skip_nested_assumes
+        "prover.ensures");
+  Harness.test "a potential expression checks the type invariant of a mutated value" (fun () ->
+      expect_not_proven Fixtures.Prover.potential_checks_broken_type_invariant "prover.invariant");
+  Harness.test "projecting a field does not forge potential credit" (fun () ->
+      expect_not_proven Fixtures.Prover.potential_projection_does_not_forge_credit "prover.cost");
+  Harness.test "facts from a provided capability are available in its body" (fun () ->
+      expect_proven Fixtures.Prover.provided_capability_facts_available_in_body);
+  Harness.test "a contradictory branch prunes unreachable obligations" (fun () ->
+      expect_proven Fixtures.Prover.contradictory_branch_prunes_unreachable_obligation);
+  Harness.test "facts established inside a quantifier body are retained" (fun () ->
+      expect_proven Fixtures.Prover.quantifier_body_facts_retained);
+  Harness.test "a quantifier containing a non-functional lambda proves" (fun () ->
+      expect_proven Fixtures.Prover.quantifier_with_non_functional_lambda_proves);
+  Harness.test "a nested recursive type constructor proves its type invariant" (fun () ->
+      expect_proven Fixtures.Prover.recursive_type_validity_proves_for_nested_constructor);
+  Harness.test "recursive cost analysis counts recursion through a callback" (fun () ->
+      expect_not_proven Fixtures.Prover.recursive_cost_counts_callback_recursion "prover.cost");
+  Harness.test "recursive cost analysis does not collapse distinct lambdas" (fun () ->
+      expect_not_proven Fixtures.Prover.recursive_cost_distinguishes_distinct_lambdas "prover.cost");
+  Harness.test "a function with a conditional capability is not treated as pure logic" (fun () ->
+      expect_not_proven Fixtures.Prover.capability_unless_not_classified_as_pure_logic
+        "prover.ensures");
+  Harness.test "a lambda declaring RunForever does not require a termination measure" (fun () ->
+      expect_proven Fixtures.Prover.lambda_under_run_forever_proves_without_decreases);
+  Harness.test "non-terminating higher-order recursion fails termination" (fun () ->
+      expect_not_proven Fixtures.Prover.higher_order_size_change_recursion_fails_termination
+        "prover.termination");
+  Harness.test "a generic theorem over an integer trait proves without crashing" (fun () ->
+      expect_proven Fixtures.Prover.generic_theorem_over_integer_trait_proves);
+  Harness.test "a trait's conditional requires clause is not assumed without checking" (fun () ->
+      expect_not_proven Fixtures.Prover.trait_conditional_requires_checked_at_impl_call
+        "prover.requires");
+  Harness.test "a trait's ensures clause checks obligations in its expression" (fun () ->
+      expect_not_proven Fixtures.Prover.trait_ensures_checks_specification_obligations
+        "prover.overflow");
+  Harness.test "a trait law checks map literal key disjointness" (fun () ->
+      expect_not_proven Fixtures.Prover.trait_law_checks_map_literal_disjointness "prover.disjoint");
+  Harness.test "a while loop proves the cost of evaluating its condition" (fun () ->
+      expect_proven Fixtures.Prover.while_condition_cost_bound_proves);
+  Harness.test "a trait law with an associated type is not assumed in its own proof" (fun () ->
+      expect_not_proven Fixtures.Prover.law_with_associated_type_not_assumed_in_own_proof
+        "prover.law");
+  Harness.test "a lambda called more than once retains its cost bound" (fun () ->
+      expect_proven Fixtures.Prover.reused_lambda_retains_its_cost_bound);
+  Harness.test "a nested mutable loop preserves the outer loop's counter" (fun () ->
+      expect_proven Fixtures.Prover.nested_mutable_loop_preserves_outer_count);
+  Harness.test "old of a mutable lambda parameter reads its entry value" (fun () ->
+      expect_not_proven Fixtures.Prover.old_of_lambda_parameter_reads_entry_value "prover.ensures");
+  Harness.test "a lambda inside a proof does not inherit Panic to skip overflow checks" (fun () ->
+      expect_not_proven Fixtures.Prover.lambda_in_assuming_proof_checks_overflow "prover.overflow");
+  Harness.test "a lambda with a mutable pattern parameter havocs the mutated value" (fun () ->
+      expect_not_proven Fixtures.Prover.lambda_mutable_pattern_parameter_havocs_value
+        "prover.ensures");
+  Harness.test "a provide block accounts for capabilities used by the provided impl" (fun () ->
+      expect_not_proven Fixtures.Prover.provide_checks_capabilities_used_by_impl
+        "prover.capability_condition");
+  Harness.test "a generic function's default argument value is visible to the prover" (fun () ->
+      expect_proven Fixtures.Prover.generic_function_default_argument_value_proves);
+  Harness.test "a generic integer instantiation retains its conditional decreases clause" (fun () ->
+      expect_proven Fixtures.Prover.generic_integer_instance_retains_conditional_decreases);
+  Harness.test "law induction rejects a circular dependency through a function value" (fun () ->
+      expect_not_proven Fixtures.Prover.law_induction_checks_cycle_through_function_value
+        "prover.circular_proof");
+  Harness.test "a mutable function parameter is not read as consumed before mutation" (fun () ->
+      expect_not_proven Fixtures.Prover.mutable_function_parameter_preserves_post_mutation_value
+        "prover.ensures");
+  Harness.test "matching a mutable recursive field proves structural decrease" (fun () ->
+      expect_proven Fixtures.Prover.match_on_mutable_field_decreases_structurally);
+  Harness.test "a named term inside a lambda preserves its obligations" (fun () ->
+      expect_not_proven Fixtures.Prover.named_term_inside_lambda_not_dropped "prover.ensures");
+  Harness.test "a callback with an order cost bound is not charged a single unit" (fun () ->
+      expect_not_proven Fixtures.Prover.callback_order_cost_bound_not_charged_as_constant
+        "prover.cost");
+  Harness.test "a zero time cost bound rejects bodies that perform calls" (fun () ->
+      expect_not_proven Fixtures.Prover.zero_time_bound_rejects_function_calls "prover.cost");
+  Harness.test "an inherited trait clause substitutes generic instance parameters without crashing"
+    (fun () ->
+      expect_proven Fixtures.Prover.inherited_clause_substitutes_generic_instance_parameters);
+  Harness.test "a supertrait integer bound proves across integer instances without crashing"
+    (fun () -> expect_proven Fixtures.Prover.supertrait_integer_bound_proves_without_crashing);
+  Harness.test "logarithm satisfies its characterizing inequalities" (fun () ->
+      expect_proven Fixtures.Prover.logarithm_characterizing_facts_prove);
+  Harness.test "power satisfies its product law" (fun () ->
+      expect_proven Fixtures.Prover.power_product_law_proves);
+  Harness.test "signed shift operations satisfy their arithmetic facts" (fun () ->
+      expect_proven Fixtures.Prover.signed_shift_facts_prove);
+  Harness.test "bitwise operators satisfy their identity laws" (fun () ->
+      expect_proven Fixtures.Prover.bitwise_operator_identities_prove);
+  Harness.test "bit counts of an integer literal evaluate in proofs" (fun () ->
+      expect_proven Fixtures.Prover.bit_counts_of_literal_prove);
+  Harness.test "finite map literal keys are compared using Equal" (fun () ->
+      expect_proven Fixtures.Prover.finite_map_literal_keys_compared_by_equality);
+  Harness.test "a provided capability method does not assume an unproven impl law" (fun () ->
+      expect_not_proven Fixtures.Prover.provided_method_does_not_assume_unproven_impl_law
+        "prover.law");
+  Harness.test "a concurrent for loop with break checks its postcondition on early exit" (fun () ->
+      expect_not_proven Fixtures.Prover.concurrent_for_break_checks_postcondition_after_early_exit
+        "prover.ensures");
+  Harness.test "a concurrent for loop with break accounts for other iterations' calls" (fun () ->
+      expect_not_proven Fixtures.Prover.concurrent_for_break_counts_other_iterations_cost
+        "prover.cost");
+  Harness.test "a loop calling a method that modifies a hidden field proves without crashing"
+    (fun () ->
+      Support.expect_no_diagnostics ~check
+        [
+          ("app.lib", Fixtures.Prover.opaque_meter_with_hidden_field);
+          ("app.main", Fixtures.Prover.loop_havoc_on_hidden_modified_field);
+        ])

@@ -1,0 +1,10 @@
+fn call_other(f: fn(Int64) -> Int64, g: fn(Bool) -> Bool)
+  cost calls(f) == 0
+{
+  let _ = g(true)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  call_other(fn(x: Int64) { x }, fn(b: Bool) { b })
+  ExitCode.success
+}

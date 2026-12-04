@@ -1,0 +1,17 @@
+fn down(n: UInt64) -> UInt64
+  cost time <= 0
+  decreases n
+{
+  if n == 0 { 0 } else { down(n - 1) }
+}
+
+fn once(n: UInt64) -> UInt64
+  cost time O(1)
+{
+  down(n)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = once(1000000)
+  ExitCode.success
+}

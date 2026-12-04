@@ -1,0 +1,37 @@
+capability Ping {
+  fn ping()
+}
+
+trait Worker {
+  capability Uses
+
+  fn work(self, x: Int64)
+    uses Self.Uses unless x == 0
+}
+
+type Loud()
+
+impl Worker for Loud {
+  capability Uses = Ping
+
+  fn work(self, x: Int64)
+    uses Ping unless x == 1
+  {
+    if x != 1 {
+      Ping.ping()
+    }
+  }
+}
+
+fn run_pure[W: Worker](w: W) {
+  w.work(0)
+}
+
+fn unsound() {
+  run_pure(Loud())
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  unsound()
+  ExitCode.success
+}

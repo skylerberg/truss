@@ -1,0 +1,30 @@
+use standard.tasks
+
+fn after_break(items: own List[Int64]) -> UInt64
+  uses Tasks
+  requires items.length() == 3 && items[0] == 5
+  ensures result == 2
+{
+  var cursor = own items.cursor()
+  concurrent for value in cursor
+    invariant forall index in 0..visited.length() => visited[index] != 5
+  {
+    if value == 5 {
+      break
+    }
+  }
+  cursor.remaining()
+}
+
+test "remaining after a break"
+  uses Panic, RunForever
+{
+  var seen: List[UInt64] = []
+  for seed in 0..40 {
+    let remaining = provide tasks.SeededTasks.new(seed) {
+      after_break([5, 1, 1])
+    }
+    mut seen.push(remaining)
+  }
+  for remaining in seen { assert remaining == 2 }
+}

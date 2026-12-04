@@ -1,0 +1,16 @@
+fn apply(f: fn(Int64) -> Int64, x: Int64) -> Int64
+  ensures result == f(x)
+{
+  f(x)
+}
+
+fn id(x: Int64) -> Int64
+  ensures apply(fn(_) { result }, 0) == x
+{
+  x
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = id(0)
+  ExitCode.success
+}

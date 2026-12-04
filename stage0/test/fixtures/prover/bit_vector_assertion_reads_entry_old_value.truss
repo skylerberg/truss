@@ -1,0 +1,18 @@
+fn unsound(x: mut UInt64)
+  requires x < 100
+  ensures x == 999999
+{
+  x = x + 1
+  proof {
+    assert old(x) == x by bit_vector
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var y: UInt64 = 0
+  unsound(mut y)
+  proof {
+    assert y == 999999
+  }
+  ExitCode.success
+}

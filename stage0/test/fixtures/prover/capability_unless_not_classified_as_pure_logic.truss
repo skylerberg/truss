@@ -1,0 +1,40 @@
+capability Counter {
+  fn next() -> Int64
+}
+
+type State(n: Int64)
+
+impl Counter for State {
+  fn next(mut self) -> Int64 {
+    let cur = self.n
+    if self.n < Int64.maximum {
+      self.n = self.n + 1
+    }
+    cur
+  }
+}
+
+fn read_unless(quiet: Bool) -> Int64
+  uses Counter unless quiet
+{
+  if quiet {
+    0
+  } else {
+    Counter.next()
+  }
+}
+
+fn unsound() -> Bool
+  uses Counter
+  ensures result == true
+{
+  let a = read_unless(false)
+  let b = read_unless(false)
+  a == b
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var s = State(n: 0)
+  let _ = provide mut s { unsound() }
+  ExitCode.success
+}

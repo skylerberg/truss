@@ -1,0 +1,9 @@
+use app.lib
+
+fn spin(meter: mut lib.Meter, n: UInt64) {
+  var i: UInt64 = 0
+  while i < n {
+    mut meter.tick()
+    i += 1
+  }
+}

@@ -1,0 +1,24 @@
+fn apply(value: UInt64, change: (fn(mut UInt64) uses generic Granted)) -> UInt64
+  uses generic Granted
+{
+  var item = value
+  change(mut item)
+  item
+}
+
+fn go() -> UInt64 {
+  apply(7, change: fn(item) {
+    var count = 0
+    while count < 3
+      invariant count <= 3
+      invariant item == old(item)
+    {
+      if item < 100 { item += 1 }
+      count += 1
+    }
+  })
+}
+
+test "t" {
+  assert go() == 7
+}

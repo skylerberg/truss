@@ -1,0 +1,20 @@
+fn from_false_requires()
+  requires false
+  ensures 1 == 2
+{
+}
+
+fn from_unrelated_contradiction(x: Int64, y: Int64)
+  requires x > 0
+  requires x < 0
+  ensures y == 42
+{
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  if false {
+    from_false_requires()
+    from_unrelated_contradiction(0, 0)
+  }
+  ExitCode.success
+}

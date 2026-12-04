@@ -1,0 +1,15 @@
+fn test_log_under_forall()
+  ensures forall x: Int64 => log(x) >= 0
+{
+}
+
+fn test_power_under_forall()
+  ensures forall n: Int64 => n >= 0 ==> power(2, n) >= 1
+{
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  test_log_under_forall()
+  test_power_under_forall()
+  ExitCode.success
+}

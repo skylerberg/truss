@@ -1,0 +1,18 @@
+type Boom(x: Int64)
+  invariant self.x == 0
+  invariant self.x == 0 || {
+    let m: FiniteMap[Int64, Int64] = [self.x: 1, self.x: 2]
+    m.size() == 2
+  }
+
+fn bogus() -> Int64
+  ensures result == 0
+{
+  let b = Boom(x: 1)
+  b.x
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus()
+  ExitCode.success
+}

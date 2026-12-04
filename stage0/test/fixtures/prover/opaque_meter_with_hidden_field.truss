@@ -1,0 +1,11 @@
+public opaque type Meter(ticks: UInt64, label: UInt64)
+
+public fn Meter.new() -> Meter {
+  Meter(ticks: 0, label: 0)
+}
+
+public fn Meter.tick(mut self)
+  modifies self.ticks
+{
+  self.ticks = self.ticks.saturating_add(1)
+}

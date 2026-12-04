@@ -1,0 +1,26 @@
+fn at_least_two(n: UInt64) -> UInt64
+  requires n >= 2
+  ensures log(n) >= 2
+{
+  n
+}
+
+fn bounds(n: UInt64) -> UInt64
+  requires n >= 1
+  ensures n < power(2, log(n))
+{
+  n
+}
+
+fn double(n: UInt64) -> UInt64
+  requires 1 <= n && n <= 1000
+  ensures log(2 * n) == log(n) + 1
+{
+  n
+}
+
+fn literal() -> UInt64
+  ensures log(1000) == 10 && power(3, 4) == 81
+{
+  0
+}

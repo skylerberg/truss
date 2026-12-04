@@ -1,0 +1,15 @@
+fn each(items: List[Int64], visit: fn(Int64))
+  cost calls(visit) == items.length()
+{
+  for item in items {
+    visit(item)
+  }
+}
+
+fn twice(items: List[Int64], visit: fn(Int64))
+  cost calls(visit) == 2 * items.length()
+{
+  let held = fn(item: Int64) { visit(item) }
+  each(items, held)
+  each(items, held)
+}

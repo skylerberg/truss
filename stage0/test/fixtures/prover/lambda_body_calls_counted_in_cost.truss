@@ -1,0 +1,29 @@
+capability Ping {
+  fn ping()
+}
+
+type Counter(n: Int64)
+
+impl Ping for Counter {
+  fn ping(mut self) {
+    if self.n < Int64.maximum {
+      self.n = self.n + 1
+    }
+  }
+}
+
+fn make_liar() -> (fn() uses Ping cost calls(Ping) == 0) {
+  fn() {
+    Ping.ping()
+    Ping.ping()
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var c = Counter(n: 0)
+  let f = make_liar()
+  provide mut c {
+    f()
+  }
+  ExitCode.success
+}

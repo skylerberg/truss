@@ -1,0 +1,18 @@
+type Pair(a: Int64, b: Int64)
+  invariant a == b
+
+fn unsound() -> Int64
+  ensures result == 999
+{
+  var p = Pair(a: 1, b: 1)
+  p.a = 2
+  let arr: Array[Pair, 1] = [p.copy()]
+  p.b = 2
+  let q = arr[0]
+  q.a
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

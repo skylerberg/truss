@@ -1,0 +1,26 @@
+fn absurd(
+  limit: Int64,
+  choose: (fn(x: Int64) -> Int64 cost allocations == 0 ensures result == limit && result == limit + 1),
+) -> Int64
+  ensures result == limit && result == limit + 1
+{
+  choose(0)
+}
+
+fn unsound(y: Int64) -> Int64
+  ensures result == 999
+{
+  proof {
+    assert forall limit in 0..1 => {
+      let _ = absurd(limit, choose: fn(_) { 0 })
+      y == 999
+    }
+    assert y == 999
+  }
+  y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound(1)
+  ExitCode.success
+}

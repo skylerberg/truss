@@ -1,0 +1,25 @@
+fn sq(x: Int64) -> Int64 {
+  x % 7
+}
+
+fn tw(x: Int64) -> Int64 {
+  x % 5
+}
+
+fn apply(f: fn(Int64) -> Int64) -> Int64 {
+  f(3)
+}
+
+fn claim() -> Bool
+  ensures result
+{
+  let _ = apply(fn(x) {
+    for _ in 0..1 {}
+    tw(sq(x))
+  })
+  sq(1) == sq(2)
+}
+
+test "claim is true" {
+  assert claim()
+}

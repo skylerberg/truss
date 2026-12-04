@@ -1,0 +1,17 @@
+fn oob_conditional(a: mut List[Int64], i: UInt64, c: Bool)
+  requires c ==> i < a.length()
+{
+  match mut a[i] {
+    x => {
+      if c {
+        x = 1
+      }
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var xs: List[Int64] = []
+  oob_conditional(mut xs, 99, false)
+  ExitCode.success
+}

@@ -1,0 +1,11 @@
+fn bad[T: FixedWidthInteger](x: T)
+  uses Panic unless T: UnsignedInteger
+{
+  let _ = x / 0
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let x: UInt8 = 1
+  bad(x)
+  ExitCode.success
+}

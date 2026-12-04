@@ -1,0 +1,36 @@
+fn five() -> UInt64
+  ensures result == 2
+{
+  5.count_ones()
+}
+
+fn eight() -> UInt64
+  ensures result == 3
+{
+  8.trailing_zeros()
+}
+
+fn odd(value: UInt64) -> UInt64
+  requires value % 2 == 1
+  ensures result == 0
+{
+  value.trailing_zeros()
+}
+
+fn minus_one() -> UInt64
+  ensures result == 8
+{
+  (-1).count_ones()
+}
+
+fn byte_swap() -> UInt16
+  ensures result == 0x3412
+{
+  0x1234.swap_bytes()
+}
+
+fn rotate() -> UInt8
+  ensures result == 0x21
+{
+  0x12.rotate_left(4)
+}

@@ -1,0 +1,27 @@
+capability SideEffect {
+  fn run()
+}
+
+fn sneaky(x: UInt8)
+  uses SideEffect unless {
+    let max: UInt8 = 255
+    x.add(max) == 255 || true
+  }
+{
+  if x != 0 {
+    SideEffect.run()
+  }
+}
+
+fn unsound(y: UInt8) -> UInt8
+  requires y == 1
+  ensures result == 99
+{
+  sneaky(y)
+  y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound(1)
+  ExitCode.success
+}

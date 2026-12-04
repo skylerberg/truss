@@ -1,0 +1,35 @@
+fn xor_zero(value: UInt8) -> UInt8
+  ensures result == value
+{
+  value ^ 0
+}
+
+fn and_self(value: UInt8) -> UInt8
+  ensures result == value
+{
+  value & value
+}
+
+fn or_self(value: UInt8) -> UInt8
+  ensures result == value
+{
+  value | value
+}
+
+fn and_all(value: UInt8) -> UInt8
+  ensures result == value
+{
+  value & 255
+}
+
+fn or_signed(value: Int8) -> Int8
+  ensures result == value
+{
+  value | 0
+}
+
+fn low_bits(value: UInt8) -> UInt8
+  ensures result == value % 16
+{
+  value & 15
+}

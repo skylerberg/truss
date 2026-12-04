@@ -1,0 +1,22 @@
+trait Tag {}
+
+fn helper(x: Int64) -> Int64
+  requires x == 999
+  ensures result == x
+{
+  x
+}
+
+fn bogus[T](x: Int64) -> Int64
+  ensures helper(x) == 999 && result == 999 when T: Tag
+{
+  x
+}
+
+type Marker()
+impl Tag for Marker {}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus[Marker](0)
+  ExitCode.success
+}

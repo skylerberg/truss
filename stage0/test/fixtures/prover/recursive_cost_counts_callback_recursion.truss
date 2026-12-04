@@ -1,0 +1,26 @@
+type Tree =
+  | Leaf
+  | indirect Node(left: Tree, right: Tree)
+
+fn call_it[T](x: T, g: fn(T))
+  cost time O(time(g))
+{
+  g(x)
+}
+
+fn traverse(t: Tree)
+  cost time O(1)
+{
+  match t {
+    Leaf => {}
+    Node(left, right) => {
+      call_it(left, traverse)
+      call_it(right, traverse)
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  traverse(Tree.Node(left: Tree.Leaf, right: Tree.Leaf))
+  ExitCode.success
+}

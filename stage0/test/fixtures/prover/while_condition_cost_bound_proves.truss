@@ -1,0 +1,19 @@
+fn nested(list: List[Int64], m: Int64)
+  requires m >= 0
+  cost time O(list.length() * m + m)
+{
+  var i: UInt64 = 0
+  while i < list.length()
+    invariant i <= list.length()
+    decreases list.length() - i
+  {
+    for _ in 0..m {
+    }
+    i = i + 1
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  nested([1, 2], 3)
+  ExitCode.success
+}

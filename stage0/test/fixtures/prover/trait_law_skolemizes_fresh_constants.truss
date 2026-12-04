@@ -1,0 +1,40 @@
+trait Bad {
+  fn val(self) -> Int64
+
+  law singleton(x: Self) {
+    let s: Sequence[Int64] = [x.val()]
+    s[0] == x.val()
+  }
+}
+
+type Num(n: Int64)
+
+impl Bad for Num {
+  fn val(self) -> Int64
+    ensures result == self.n
+  {
+    self.n
+  }
+}
+
+fn trigger[T: Bad](a: T, b: T)
+  ensures a.val() == b.val()
+{
+}
+
+fn unsound() -> Int64
+  ensures result == 999
+{
+  let a = Num(n: 1)
+  let b = Num(n: 2)
+  trigger(a, b)
+  proof {
+    assert a.val() == b.val()
+  }
+  a.val()
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

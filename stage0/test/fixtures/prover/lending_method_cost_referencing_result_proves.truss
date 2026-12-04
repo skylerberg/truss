@@ -1,0 +1,14 @@
+type Box(value: Int64)
+
+fn Box.slot(mut self) lends mut Int64
+  requires self.value >= 0
+  cost time <= result + 10
+{
+  mut self.value
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var b = Box(value: 0)
+  let _ = mut b.slot()
+  ExitCode.success
+}

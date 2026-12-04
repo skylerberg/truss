@@ -1,0 +1,23 @@
+type Pair(first: UInt64, second: UInt64)
+
+fn change_it(value: Pair, change: (fn(item: mut Pair) uses generic Granted ensures item.first == old(item.first))) -> Pair
+  uses generic Granted
+  ensures result.first == value.first
+{
+  var item = value
+  change(mut item)
+  item
+}
+
+fn go(value: Pair) -> Pair
+  ensures result.first == value.first
+{
+  change_it(value, change: fn((first, second: _): mut Pair) {
+    first = 5
+  })
+}
+
+test "t" {
+  let result = go(Pair(first: 1, second: 2))
+  assert result.first == 1
+}

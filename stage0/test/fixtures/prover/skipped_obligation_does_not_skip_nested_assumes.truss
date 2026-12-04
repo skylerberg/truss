@@ -1,0 +1,25 @@
+trait Tag {}
+type Marker()
+impl Tag for Marker {}
+
+fn need_zero(x: Int64) -> Int64
+  requires x == 0
+{
+  0
+}
+
+type Boom(x: Int64)
+  invariant self.x == 0
+  invariant self.x == 0 || need_zero(self.x) == 0
+
+fn bogus[T](y: Int64) -> Int64
+  requires y == 1
+  ensures Boom(x: y).x == 0 && result == 999 when T: Tag
+{
+  y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus[Marker](1)
+  ExitCode.success
+}

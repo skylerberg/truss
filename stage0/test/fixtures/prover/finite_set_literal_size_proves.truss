@@ -1,0 +1,11 @@
+fn test_set_size() {
+  proof {
+    let s: FiniteSet[Int64] = [1, 2]
+    assert s.size() == 2
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  test_set_size()
+  ExitCode.success
+}

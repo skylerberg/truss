@@ -1,0 +1,35 @@
+fn zero(x: Int64) -> Int64
+  ensures result == 0
+{
+  0
+}
+
+trait Any {
+  fn bad(self, x: Int64) -> Int64
+    ensures result == 999
+}
+
+type S()
+
+impl Any for S {
+  fn bad(self, x: Int64) -> Int64
+    requires zero(x) == 1
+    decreases {
+      let m: FiniteMap[Int64, Int64] = [zero(x): 1, 0: 2]
+      m.size()
+    }
+  {
+    x
+  }
+}
+
+fn call_bad[T: Any](t: T, x: Int64) -> Int64
+  ensures result == 999
+{
+  t.bad(x)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = call_bad(S(), 0)
+  ExitCode.success
+}

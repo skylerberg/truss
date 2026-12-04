@@ -1,0 +1,22 @@
+type Tree =
+  | Leaf
+  | indirect Node(child: Tree)
+
+fn run[T](x: T, provider: fn(fn(T)), callback: fn(T)) {
+  let _ = x
+  provider(callback)
+}
+
+fn infinite(t: Tree) {
+  match t {
+    Leaf => {}
+    Node(child) => {
+      run(child, fn(cb: fn(Tree)) { cb(t) }, infinite)
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  infinite(Tree.Node(child: Tree.Leaf))
+  ExitCode.success
+}

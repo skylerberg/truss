@@ -1,0 +1,20 @@
+fn thousand() -> UInt64
+  cost time O(1)
+{
+  var total: UInt64 = 0
+  for _ in 0..1000 {
+    total = total.saturating_add(1)
+  }
+  total
+}
+
+fn apply(visit: (fn() -> UInt64 cost time O(1))) -> UInt64
+  cost time <= 1
+{
+  visit()
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = apply(thousand)
+  ExitCode.success
+}

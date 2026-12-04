@@ -1,0 +1,16 @@
+trait Doubler {
+  fn is_small(self) -> Bool
+  fn doubled(self) -> Self
+    requires self.is_small()
+}
+
+type Box[T: FixedWidthInteger](value: T)
+
+impl Doubler for Box[T: FixedWidthInteger] {
+  fn is_small(self) -> Bool {
+    true
+  }
+  fn doubled(self) -> Box[T] {
+    Box(self.value + self.value)
+  }
+}

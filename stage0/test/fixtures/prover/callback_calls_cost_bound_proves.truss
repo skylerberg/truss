@@ -1,0 +1,25 @@
+capability Ping {
+  fn ping()
+}
+
+type Noop()
+
+impl Ping for Noop {
+  fn ping(self) {
+  }
+}
+
+fn call_it(g: (fn() uses Ping cost calls(Ping) == 0))
+  uses Ping
+  cost calls(Ping) == 0
+{
+  g()
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let n = Noop()
+  provide n {
+    call_it(fn() {})
+  }
+  ExitCode.success
+}

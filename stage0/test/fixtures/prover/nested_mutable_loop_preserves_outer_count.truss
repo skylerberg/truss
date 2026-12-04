@@ -1,0 +1,13 @@
+fn nested(rows: mut List[List[Int64]]) {
+  for row in mut rows {
+    for cell in mut row {
+      cell = 1
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var rows: List[List[Int64]] = []
+  nested(mut rows)
+  ExitCode.success
+}

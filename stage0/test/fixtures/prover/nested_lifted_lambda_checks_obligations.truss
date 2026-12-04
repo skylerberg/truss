@@ -1,0 +1,36 @@
+fn apply(f: fn(Int64) -> Int64, x: Int64) -> Int64
+  ensures result == f(x)
+{
+  f(x)
+}
+
+fn bogus(x: Int64) -> Int64
+  ensures result == 999
+{
+  let outer = fn(a: Int64) {
+    fn(b: Int64) {
+      var r: Int64 = a
+      var i: Int64 = 0
+      while i < 1
+        invariant r == a && 0 <= i && i <= 1
+        decreases 1 - i
+      {
+        r = a
+        i += 1
+      }
+      if b == 0 { r } else { r }
+    }
+  }
+  let f0 = outer(0)
+  let f1 = outer(1)
+  if apply(f0, 0) == 0 && apply(f1, 0) == 1 && apply(f0, 0) == apply(f1, 0) {
+    999
+  } else {
+    x
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus(0)
+  ExitCode.success
+}

@@ -1,0 +1,31 @@
+fn helper() -> Int64 {
+  3
+}
+
+fn pick[T](value: T, n: Int64 = helper()) -> Int64
+  ensures result == n
+{
+  n
+}
+
+fn plain(n: Int64 = helper()) -> Int64
+  ensures result == n
+{
+  n
+}
+
+fn generic_call() -> Int64
+  ensures result == 3
+{
+  pick(true)
+}
+
+fn plain_call() -> Int64
+  ensures result == 3
+{
+  plain()
+}
+test "t" {
+  assert generic_call() == 3
+  assert plain_call() == 3
+}

@@ -1,0 +1,23 @@
+type Holder(x: Int64, y: Int64)
+  invariant self.x == 0
+  cost potential if self.x == 0 {
+    0
+  } else {
+    let m: FiniteMap[Int64, Int64] = [self.y: 1, self.y: 2]
+    m.size()
+  }
+
+fn bogus(y: Int64) -> Int64
+  cost amortized time O(1)
+  ensures result == 999
+{
+  var h = Holder(x: 0, y: y)
+  h.x = 1
+  h.x = 0
+  h.y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus(0)
+  ExitCode.success
+}

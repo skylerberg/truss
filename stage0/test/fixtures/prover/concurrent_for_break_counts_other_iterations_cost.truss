@@ -1,0 +1,14 @@
+use standard.console
+use standard.tasks
+
+fn first_print()
+  uses Tasks, Console
+  cost calls(Console.print_line) <= 1
+{
+  concurrent for _ in 0..3
+    invariant visited.length() == 0
+  {
+    Console.print_line("x")
+    break
+  }
+}

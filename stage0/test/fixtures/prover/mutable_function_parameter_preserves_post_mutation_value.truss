@@ -1,0 +1,26 @@
+type Tree =
+  | Leaf
+  | indirect Node(left: Tree, right: Tree)
+
+fn apply[Value](value: mut Value, change: fn(mut Value)) {
+  change(mut value)
+  change(mut value)
+}
+
+fn visit(tree: Tree) {
+  match tree {
+    Leaf => {}
+    Node(left, right) => {
+      var part = left.copy()
+      apply(mut part, fn(current: mut Tree) {
+        visit(current)
+        current = Tree.Node(left: left.copy(), right: left.copy())
+      })
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  visit(Tree.Node(left: Tree.Leaf, right: Tree.Leaf))
+  ExitCode.success
+}

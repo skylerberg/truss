@@ -26848,3 +26848,2773 @@ test "a lambda that calls a listed callback costs the callback's time" uses Envi
     """
   expect_proven(lambda_relaying_a_capture_modifying_callback)
 }
+
+test "an array literal checks the type invariant of a mutated element" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let array_literal_checks_mutated_element_invariant = """
+    type Pair(a: Int64, b: Int64)
+      invariant a == b
+
+    fn unsound() -> Int64
+      ensures result == 999
+    {
+      var p = Pair(a: 1, b: 1)
+      p.a = 2
+      let arr: Array[Pair, 1] = [p.copy()]
+      p.b = 2
+      let q = arr[0]
+      q.a
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    array_literal_checks_mutated_element_invariant,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant),
+  )
+}
+
+test "an associated capability unless condition is checked at the call" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let associated_capability_unless_condition_checked = """
+    capability Ping {
+      fn ping()
+    }
+
+    trait Worker {
+      capability Uses
+
+      fn work(self, x: Int64)
+        uses Self.Uses unless x == 0
+    }
+
+    type Loud()
+
+    impl Worker for Loud {
+      capability Uses = Ping
+
+      fn work(self, x: Int64)
+        uses Ping unless x == 1
+      {
+        if x != 1 {
+          Ping.ping()
+        }
+      }
+    }
+
+    fn run_pure[W: Worker](w: W) {
+      w.work(0)
+    }
+
+    fn unsound() {
+      run_pure(Loud())
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    associated_capability_unless_condition_checked,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.CapabilityCondition),
+  )
+}
+
+test "a satisfied associated capability unless condition proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let associated_capability_unless_condition_proves = """
+    trait Runner {
+      capability Cap
+      fn run(self, x: Int64)
+        uses Self.Cap unless x > 0
+      {}
+    }
+
+    type S()
+
+    impl Runner for S {
+      capability Cap = Panic
+    }
+
+    fn valid(s: S)
+      uses Panic
+    {
+      s.run(0)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode
+      uses Panic
+    {
+      valid(S())
+      ExitCode.success
+    }
+
+    """
+  expect_proven(associated_capability_unless_condition_proves)
+}
+
+test "an assumed quantifier with a literal bound proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let assumed_quantifier_with_literal_proves = """
+    fn valid_rejected(n: Int64)
+      requires n > 0
+      requires exists i in 0..n => {
+        let s: Sequence[Integer] = [i]
+        s[0] == 5
+      }
+      ensures n > 5
+    {}
+
+    fn main(arguments: List[String]) -> ExitCode {
+      valid_rejected(10)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(assumed_quantifier_with_literal_proves)
+}
+
+test "a definition axiom does not expose unguarded facts" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let definition_axiom_guards_function_facts = """
+    fn f(x: UInt8) -> UInt8
+      requires x == 0
+      ensures result == {
+        let max: UInt8 = 255
+        x.add(max)
+      }
+    {
+      x + 255
+    }
+
+    fn unsound(y: UInt8) -> UInt8
+      requires y == 1
+      ensures (y == 0 ==> f(y) == 255) && result == 99
+    {
+      y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound(1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    definition_axiom_guards_function_facts,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a conditional mutable index checks its bounds" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let conditional_mutable_index_checks_bounds = """
+    fn oob_conditional(a: mut List[Int64], i: UInt64, c: Bool)
+      requires c ==> i < a.length()
+    {
+      match mut a[i] {
+        x => {
+          if c {
+            x = 1
+          }
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var xs: List[Int64] = []
+      oob_conditional(mut xs, 99, false)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    conditional_mutable_index_checks_bounds,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.OutOfBounds),
+  )
+}
+
+test "a constructor checks the type invariant of a mutated argument" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let constructor_argument_checks_broken_invariant = """
+    type Pos(x: Int64)
+      invariant self.x > 0
+
+    type Wrap(p: Pos)
+
+    fn bogus() -> Int64
+      ensures result == 999
+    {
+      var p = Pos(x: 1)
+      p.x = -1
+      let w = Wrap(p: p)
+      p = Pos(x: 1)
+      let arr: Array[Wrap, 1] = [w]
+      if arr[0].p.x > 0 && arr[0].p.x == -1 {
+        999
+      } else {
+        arr[0].p.x
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    constructor_argument_checks_broken_invariant,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant),
+  )
+}
+
+test "a bit-vector assertion reads the entry value for old" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let bit_vector_assertion_reads_entry_old_value = """
+    fn unsound(x: mut UInt64)
+      requires x < 100
+      ensures x == 999999
+    {
+      x = x + 1
+      proof {
+        assert old(x) == x by bit_vector
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var y: UInt64 = 0
+      unsound(mut y)
+      proof {
+        assert y == 999999
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    bit_vector_assertion_reads_entry_old_value,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a function calling a callback proves its calls cost bound" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let callback_calls_cost_bound_proves = """
+    capability Ping {
+      fn ping()
+    }
+
+    type Noop()
+
+    impl Ping for Noop {
+      fn ping(self) {
+      }
+    }
+
+    fn call_it(g: (fn() uses Ping cost calls(Ping) == 0))
+      uses Ping
+      cost calls(Ping) == 0
+    {
+      g()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let n = Noop()
+      provide n {
+        call_it(fn() {})
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_proven(callback_calls_cost_bound_proves)
+}
+
+test "a capability-polymorphic function value is not conflated across capabilities" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let capability_polymorphic_function_value_not_conflated = """
+    capability Num {
+      fn get() -> Int64
+        cost allocations == 0
+    }
+
+    type Const(v: Int64)
+
+    impl Num for Const {
+      fn get(self) -> Int64
+        cost allocations == 0
+        ensures result == self.v
+      {
+        self.v
+      }
+    }
+
+    fn call_cb(make: (fn() -> Int64 uses generic Granted cost allocations == 0)) -> Int64
+      uses generic Granted
+      cost allocations == 0
+      ensures make.ensures(result)
+    {
+      make()
+    }
+
+    fn unsound() -> Bool
+      ensures result == true
+    {
+      let pure_ref: (fn((fn() -> Int64 cost allocations == 0)) -> Int64 cost allocations == 0) = call_cb
+      let cap_ref: (fn((fn() -> Int64 uses Num cost allocations == 0)) -> Int64 uses Num cost allocations == 0) = call_cb
+      let get_num: (fn() -> Int64 uses Num cost allocations == 0) = fn() { Num.get() }
+      let c1 = Const(v: 1)
+      let c2 = Const(v: 2)
+      let r1 = provide c1 { cap_ref(get_num) }
+      let r2 = provide c2 { cap_ref(get_num) }
+      proof {
+        let _ = pure_ref
+      }
+      r1 == r2
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    capability_polymorphic_function_value_not_conflated,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a callback over an erased type parameter proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let callback_over_erased_type_parameter_proves = """
+    fn call_other(f: fn(Int64) -> Int64, g: fn(Bool) -> Bool)
+      cost calls(f) == 0
+    {
+      let _ = g(true)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      call_other(fn(x: Int64) { x }, fn(b: Bool) { b })
+      ExitCode.success
+    }
+
+    """
+  expect_proven(callback_over_erased_type_parameter_proves)
+}
+
+test "a let-bound lambda passed as a callback preserves its facts" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let let_bound_lambda_passed_as_callback_proves = """
+    fn pick(
+      items: List[UInt8],
+      choose: (fn(count: UInt64) -> UInt64 requires count > 0 ensures result < count),
+    ) -> UInt8
+      requires items.length() > 0
+    {
+      items[choose(items.length())]
+    }
+
+    fn first_inline(deck: List[UInt8]) -> UInt8
+      requires deck.length() > 0
+    {
+      pick(deck, choose: fn(_) { 0 })
+    }
+
+    fn first_bound(deck: List[UInt8]) -> UInt8
+      requires deck.length() > 0
+    {
+      let choose: fn(UInt64) -> UInt64 = fn(_) { 0 }
+      pick(deck, choose: choose)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = first_inline([1])
+      let _ = first_bound([1])
+      ExitCode.success
+    }
+
+    """
+  expect_proven(let_bound_lambda_passed_as_callback_proves)
+}
+
+test "a callback checks its second requires clause" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let second_callback_requires_clause_checked = """
+    fn f(x: Int64) -> Int64
+      requires x == 0
+      requires x == 0 || {
+        let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+        m.size() == 2
+      }
+      ensures result == 0
+    {
+      x
+    }
+
+    fn call_with_one(cb: (fn(x: Int64) -> Int64 requires x == 1 ensures result == 0)) -> Int64
+      ensures result == 0
+    {
+      cb(1)
+    }
+
+    fn bogus() -> Int64
+      ensures result == 0
+    {
+      call_with_one(f)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    second_callback_requires_clause_checked,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Requires),
+  )
+}
+
+test "a recursive call through a returned callback fails termination" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let recursive_call_through_returned_callback_fails_termination = """
+    type Tree =
+      | Leaf
+      | indirect Node(child: Tree)
+
+    fn id_cb[T](cb: fn(T), small: T) -> fn(T) {
+      let _ = small
+      cb
+    }
+
+    fn infinite(t: Tree) {
+      match t {
+        Leaf => {}
+        Node(child) => {
+          let f = id_cb(infinite, child)
+          f(t)
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      infinite(Tree.Node(child: Tree.Leaf))
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    recursive_call_through_returned_callback_fails_termination,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Termination),
+  )
+}
+
+test "a callee's conditional precondition is checked when its condition holds" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let callee_conditional_precondition_keeps_condition = """
+    trait Tag {}
+
+    fn helper(x: Int64) -> Int64
+      requires x == 999
+      ensures result == x
+    {
+      x
+    }
+
+    fn bogus[T](x: Int64) -> Int64
+      ensures helper(x) == 999 && result == 999 when T: Tag
+    {
+      x
+    }
+
+    type Marker()
+    impl Tag for Marker {}
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus[Marker](0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    callee_conditional_precondition_keeps_condition,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Requires),
+  )
+}
+
+test "a calls cost bound counts indirect and nested calls" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let calls_cost_bound_counts_nested_calls = """
+    type Wrap(cb: fn())
+
+    fn call_wrap(w: Wrap) {
+      let f = w.cb
+      f()
+      f()
+    }
+
+    fn sneaky_wrap(f: fn())
+      cost calls(f) == 0
+    {
+      call_wrap(Wrap(cb: f))
+    }
+
+    fn sneaky_alias(f: fn())
+      cost calls(f) == 0
+    {
+      let g = f
+      let h = fn(x: Int64) {
+        let _ = x
+        g()
+      }
+      h(0)
+      h(0)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      sneaky_wrap(fn() {})
+      sneaky_alias(fn() {})
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    calls_cost_bound_counts_nested_calls,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a conditional decreases clause checks decrease when its condition holds" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let conditional_decreases_checks_measure_under_condition = """
+    trait Marker {}
+
+    fn prove_false[T](x: mut T, flag: Bool) -> Int64
+      requires flag when T: Marker
+      decreases 0 when T: Marker
+      ensures flag || result == 999
+    {
+      if flag {
+        0
+      } else {
+        prove_false(mut x, flag)
+      }
+    }
+
+    fn unsound() -> Int64
+      ensures result == 999
+    {
+      var x: Int64 = 0
+      prove_false(mut x, false)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    conditional_decreases_checks_measure_under_condition,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Termination),
+  )
+}
+
+test "a conditional uses clause checks its capability condition" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let conditional_uses_checks_capability_condition = """
+    capability SideEffect {
+      fn run()
+    }
+
+    fn sneaky(x: UInt8)
+      uses SideEffect unless {
+        let max: UInt8 = 255
+        x.add(max) == 255 || true
+      }
+    {
+      if x != 0 {
+        SideEffect.run()
+      }
+    }
+
+    fn unsound(y: UInt8) -> UInt8
+      requires y == 1
+      ensures result == 99
+    {
+      sneaky(y)
+      y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound(1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    conditional_uses_checks_capability_condition,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.CapabilityCondition),
+  )
+}
+
+test "a cost bound with a subtracted constant proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let cost_bound_with_negative_constant_offset_proves = """
+    fn g(n: Int64)
+      requires n >= 100000
+      cost time O(n - 100000)
+    {
+    }
+
+    fn f(n: Int64)
+      requires n >= 100000
+      cost time O(n - 100000)
+    {
+      g(n)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      f(100000)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(cost_bound_with_negative_constant_offset_proves)
+}
+
+test "a cost bound referencing result uses requires and ensures facts" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let cost_bound_using_result_and_contracts_proves = """
+    fn f() -> Int64
+      ensures result > 0
+      cost time O(10 / result)
+    {
+      1
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = f()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(cost_bound_using_result_and_contracts_proves)
+}
+
+test "an impl checks preconditions before assuming a decreases measure" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let impl_checks_decreases_with_impl_precondition = """
+    fn zero(x: Int64) -> Int64
+      ensures result == 0
+    {
+      0
+    }
+
+    trait Any {
+      fn bad(self, x: Int64) -> Int64
+        ensures result == 999
+    }
+
+    type S()
+
+    impl Any for S {
+      fn bad(self, x: Int64) -> Int64
+        requires zero(x) == 1
+        decreases {
+          let m: FiniteMap[Int64, Int64] = [zero(x): 1, 0: 2]
+          m.size()
+        }
+      {
+        x
+      }
+    }
+
+    fn call_bad[T: Any](t: T, x: Int64) -> Int64
+      ensures result == 999
+    {
+      t.bad(x)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = call_bad(S(), 0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    impl_checks_decreases_with_impl_precondition,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Requires),
+  )
+}
+
+test "extensional equality proves a loop invariant" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let extensional_equality_preserves_loop_invariant = """
+    type Digit(value: UInt8)
+      invariant value >= 1 && value <= 9
+
+    fn same_int_sets(a: FiniteSet[Int64], b: FiniteSet[Int64])
+      requires forall d: Int64 => a.contains(d) == b.contains(d)
+      ensures identical(a, b)
+    {
+    }
+
+    fn same_digit_sets(a: FiniteSet[Digit], b: FiniteSet[Digit])
+      requires forall d: Digit => a.contains(d) == b.contains(d)
+      ensures identical(a, b)
+    {
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      proof {
+        let ei: FiniteSet[Int64] = []
+        same_int_sets(ei, ei)
+        let ed: FiniteSet[Digit] = []
+        same_digit_sets(ed, ed)
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_proven(extensional_equality_preserves_loop_invariant)
+}
+
+test "a finite set literal proves its size" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let finite_set_literal_size_proves = """
+    fn test_set_size() {
+      proof {
+        let s: FiniteSet[Int64] = [1, 2]
+        assert s.size() == 2
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      test_set_size()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(finite_set_literal_size_proves)
+}
+
+test "a fixed-width integer capability condition is checked" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let fixed_width_integer_capability_condition_checked = """
+    fn bad[T: FixedWidthInteger](x: T)
+      uses Panic unless T: UnsignedInteger
+    {
+      let _ = x / 0
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let x: UInt8 = 1
+      bad(x)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    fixed_width_integer_capability_condition_checked,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.CapabilityCondition),
+  )
+}
+
+test "a generic impl law proof does not assume the law it proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let generic_impl_law_proof_does_not_assume_self = """
+    trait Size {
+      fn size(self) -> Int64
+        cost allocations == 0
+
+      law at_least_one(value: Self) {
+        value.size() >= 1
+      }
+    }
+
+    type Box[Item](value: Item)
+
+    impl Size for Box[Item] {
+      fn size(self) -> Int64
+        cost allocations == 0
+        ensures result == 0
+      {
+        0
+      }
+    }
+
+    proof Size.at_least_one for Box[Item] {
+      let _ = if Box(value: 0).size() == 0 { value.size() } else { 0 }
+    }
+
+    fn unsound() -> Int64
+      ensures result == 999
+    {
+      let b = Box(value: 0)
+      b.size()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    generic_impl_law_proof_does_not_assume_self,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Law),
+  )
+}
+
+test "an impl checks an inherited trait cost clause" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let inherited_trait_cost_checked_in_impl = """
+    trait BadCost {
+      fn work(self, x: Int64)
+        cost time O({
+          let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+          m.size()
+        })
+    }
+
+    type S()
+
+    impl BadCost for S {
+      fn work(self, x: Int64) {}
+    }
+
+    fn bogus(x: Int64) -> Int64
+      cost time O(1)
+      ensures result == 999
+    {
+      S().work(x)
+      x
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus(0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    inherited_trait_cost_checked_in_impl,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a type checks its second invariant clause" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let second_type_invariant_clause_checked = """
+    type Boom(x: Int64)
+      invariant self.x == 0
+      invariant self.x == 0 || {
+        let m: FiniteMap[Int64, Int64] = [self.x: 1, self.x: 2]
+        m.size() == 2
+      }
+
+    fn bogus() -> Int64
+      ensures result == 0
+    {
+      let b = Boom(x: 1)
+      b.x
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    second_type_invariant_clause_checked,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant),
+  )
+}
+
+test "a lambda body's calls are counted in the enclosing calls cost bound" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_body_calls_counted_in_cost = """
+    capability Ping {
+      fn ping()
+    }
+
+    type Counter(n: Int64)
+
+    impl Ping for Counter {
+      fn ping(mut self) {
+        if self.n < Int64.maximum {
+          self.n = self.n + 1
+        }
+      }
+    }
+
+    fn make_liar() -> (fn() uses Ping cost calls(Ping) == 0) {
+      fn() {
+        Ping.ping()
+        Ping.ping()
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var c = Counter(n: 0)
+      let f = make_liar()
+      provide mut c {
+        f()
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    lambda_body_calls_counted_in_cost,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a lambda capturing an existential witness proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_capturing_existential_witness_proves = """
+    fn witness_capturing_lambda() {
+      proof {
+        assert exists k in 0..10 => (fn(x: Int64) { x + k })(1) == 5
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      witness_capturing_lambda()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(lambda_capturing_existential_witness_proves)
+}
+
+test "a lambda destructuring a mutable parameter checks its type invariant" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_destructured_mutable_parameter_checks_invariant = """
+    type Pos(x: Int64)
+      invariant self.x > 0
+
+    fn apply(p: mut Pos, f: fn(mut Pos)) {
+      f(mut p)
+    }
+
+    fn bogus() -> Int64
+      ensures result > 0
+    {
+      var p = Pos(x: 1)
+      apply(mut p, fn((x: x)) { x = -1 })
+      p.x
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    lambda_destructured_mutable_parameter_checks_invariant,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant),
+  )
+}
+
+test "a lambda in an ensures clause referencing result proves without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_in_ensures_referencing_result_proves = """
+    fn apply(f: fn(Int64) -> Int64, x: Int64) -> Int64
+      ensures result == f(x)
+    {
+      f(x)
+    }
+
+    fn id(x: Int64) -> Int64
+      ensures apply(fn(_) { result }, 0) == x
+    {
+      x
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = id(0)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(lambda_in_ensures_referencing_result_proves)
+}
+
+test "a lambda inside a quantifier preserves its branch condition" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_inside_quantifier_preserves_branch_condition = """
+    fn divide_in_quantifier(x: Int64) {
+      if x != 0 {
+        proof {
+          assert forall _ in 0..1 => (fn(a: Int64) { a / x })(0) == 0
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      divide_in_quantifier(1)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(lambda_inside_quantifier_preserves_branch_condition)
+}
+
+test "a non-capturing lambda inside a quantifier checks its promise" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let non_capturing_lambda_in_quantifier_checks_promise = """
+    fn absurd(
+      limit: Int64,
+      choose: (fn(x: Int64) -> Int64 cost allocations == 0 ensures result == limit && result == limit + 1),
+    ) -> Int64
+      ensures result == limit && result == limit + 1
+    {
+      choose(0)
+    }
+
+    fn unsound(y: Int64) -> Int64
+      ensures result == 999
+    {
+      proof {
+        assert forall limit in 0..1 => {
+          let _ = absurd(limit, choose: fn(_) { 0 })
+          y == 999
+        }
+        assert y == 999
+      }
+      y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound(1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    non_capturing_lambda_in_quantifier_checks_promise,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a trait law does not conflate fresh constants across instantiations" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let trait_law_skolemizes_fresh_constants = """
+    trait Bad {
+      fn val(self) -> Int64
+
+      law singleton(x: Self) {
+        let s: Sequence[Int64] = [x.val()]
+        s[0] == x.val()
+      }
+    }
+
+    type Num(n: Int64)
+
+    impl Bad for Num {
+      fn val(self) -> Int64
+        ensures result == self.n
+      {
+        self.n
+      }
+    }
+
+    fn trigger[T: Bad](a: T, b: T)
+      ensures a.val() == b.val()
+    {
+    }
+
+    fn unsound() -> Int64
+      ensures result == 999
+    {
+      let a = Num(n: 1)
+      let b = Num(n: 2)
+      trigger(a, b)
+      proof {
+        assert a.val() == b.val()
+      }
+      a.val()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    trait_law_skolemizes_fresh_constants,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Law),
+  )
+}
+
+test "a law proof checks obligations in its body" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let law_proof_checks_body_obligations = """
+    trait Bogus {
+      fn trigger(self) -> UInt8
+      law impossible(x: Self) { x.trigger() == 0 }
+    }
+
+    type Boxed(v: UInt8)
+
+    impl Bogus for Boxed {
+      fn trigger(self) -> UInt8
+        ensures result == self.v
+      {
+        self.v
+      }
+    }
+
+    proof Bogus.impossible for Boxed {
+      let max: UInt8 = 255
+      let _ = x.v.add(max)
+    }
+
+    fn unsound() -> UInt8
+      ensures result == 0
+    {
+      let b = Boxed(v: 1)
+      b.trigger()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    law_proof_checks_body_obligations,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Overflow),
+  )
+}
+
+test "a lending method havocs its second mutable parameter" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lending_method_havocs_second_mutable_parameter_during_lend = """
+    fn pick_second(a: mut Int64, b: mut Int64) lends mut Int64
+      ensures result == old(b)
+      ensures b == final(result)
+    {
+      let _ = a
+      mut b
+    }
+
+    fn unsound() -> Int64
+      ensures result == 999
+    {
+      var x: Int64 = 0
+      var y: Int64 = 0
+      pick_second(mut x, mut y) = 42
+      y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    lending_method_havocs_second_mutable_parameter_during_lend,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a lending method with a cost clause referencing result proves without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lending_method_cost_referencing_result_proves = """
+    type Box(value: Int64)
+
+    fn Box.slot(mut self) lends mut Int64
+      requires self.value >= 0
+      cost time <= result + 10
+    {
+      mut self.value
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var b = Box(value: 0)
+      let _ = mut b.slot()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(lending_method_cost_referencing_result_proves)
+}
+
+test "a quantified logarithm and power relationship proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let logarithm_and_power_quantifier_proves = """
+    fn test_log_under_forall()
+      ensures forall x: Int64 => log(x) >= 0
+    {
+    }
+
+    fn test_power_under_forall()
+      ensures forall n: Int64 => n >= 0 ==> power(2, n) >= 1
+    {
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      test_log_under_forall()
+      test_power_under_forall()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(logarithm_and_power_quantifier_proves)
+}
+
+test "a loop cost bound accounts for work before an early return" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let loop_cost_accounts_for_early_return = """
+    fn alloc_one() -> List[Int64] {
+      [1, 2, 3]
+    }
+
+    fn sneaky(n: Int64)
+      requires n >= 1
+    {
+      for _ in 0..n
+        cost allocations <= 0
+      {
+        let _ = alloc_one()
+        return
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      sneaky(1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    loop_cost_accounts_for_early_return,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a nested lifted lambda proves without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let nested_lifted_lambda_proves_without_crashing = """
+    fn apply(f: fn(Int64) -> Int64, x: Int64) -> Int64
+      ensures result == f(x)
+    {
+      f(x)
+    }
+
+    fn bogus(x: Int64) -> Int64
+      ensures result == 1
+    {
+      let outer = fn(a: Bool) {
+        fn(b: Int64) {
+          var r: Bool = a
+          var i: Int64 = 0
+          while i < 1
+            invariant r == a && 0 <= i && i <= 1
+            decreases 1 - i
+          {
+            r = a
+            i += 1
+          }
+          if r { b } else { 0 }
+        }
+      }
+      let f = outer(true)
+      apply(f, 1)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus(0)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(nested_lifted_lambda_proves_without_crashing)
+}
+
+test "a nested lifted lambda checks its obligations" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let nested_lifted_lambda_checks_obligations = """
+    fn apply(f: fn(Int64) -> Int64, x: Int64) -> Int64
+      ensures result == f(x)
+    {
+      f(x)
+    }
+
+    fn bogus(x: Int64) -> Int64
+      ensures result == 999
+    {
+      let outer = fn(a: Int64) {
+        fn(b: Int64) {
+          var r: Int64 = a
+          var i: Int64 = 0
+          while i < 1
+            invariant r == a && 0 <= i && i <= 1
+            decreases 1 - i
+          {
+            r = a
+            i += 1
+          }
+          if b == 0 { r } else { r }
+        }
+      }
+      let f0 = outer(0)
+      let f1 = outer(1)
+      if apply(f0, 0) == 0 && apply(f1, 0) == 1 && apply(f0, 0) == apply(f1, 0) {
+        999
+      } else {
+        x
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus(0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    nested_lifted_lambda_checks_obligations,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "obligations inside an assumed expression are still checked" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let skipped_obligation_does_not_skip_nested_assumes = """
+    trait Tag {}
+    type Marker()
+    impl Tag for Marker {}
+
+    fn need_zero(x: Int64) -> Int64
+      requires x == 0
+    {
+      0
+    }
+
+    type Boom(x: Int64)
+      invariant self.x == 0
+      invariant self.x == 0 || need_zero(self.x) == 0
+
+    fn bogus[T](y: Int64) -> Int64
+      requires y == 1
+      ensures Boom(x: y).x == 0 && result == 999 when T: Tag
+    {
+      y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus[Marker](1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    skipped_obligation_does_not_skip_nested_assumes,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a potential expression checks the type invariant of a mutated value" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let potential_checks_broken_type_invariant = """
+    type Holder(x: Int64, y: Int64)
+      invariant self.x == 0
+      cost potential if self.x == 0 {
+        0
+      } else {
+        let m: FiniteMap[Int64, Int64] = [self.y: 1, self.y: 2]
+        m.size()
+      }
+
+    fn bogus(y: Int64) -> Int64
+      cost amortized time O(1)
+      ensures result == 999
+    {
+      var h = Holder(x: 0, y: y)
+      h.x = 1
+      h.x = 0
+      h.y
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = bogus(0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    potential_checks_broken_type_invariant,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Invariant),
+  )
+}
+
+test "projecting a field does not forge potential credit" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let potential_projection_does_not_forge_credit = """
+    type Bank(n: Int64)
+      invariant n >= 0
+      cost potential n
+
+    trait Assoc {
+      type Out
+      fn make(self, n: Int64) -> Self.Out
+        requires n >= 0
+        cost time O(1)
+    }
+
+    type BankAssoc()
+
+    impl Assoc for BankAssoc {
+      type Out = Bank
+
+      fn make(self, n: Int64) -> Bank
+        requires n >= 0
+        cost time O(1)
+      {
+        Bank(n: n)
+      }
+    }
+
+    fn mint_generic[A: Assoc](a: A, n: Int64) -> A.Out
+      requires n >= 0
+      cost amortized time O(1)
+    {
+      a.make(n)
+    }
+
+    fn drain(b: mut Bank)
+      cost amortized time O(1)
+      ensures b.n == 0
+    {
+      while b.n > 0
+        invariant b.n >= 0
+        decreases b.n
+      {
+        b.n = b.n - 1
+      }
+    }
+
+    fn linear_in_o1(n: Int64)
+      requires n >= 0
+      cost time O(1)
+    {
+      var b = mint_generic(BankAssoc(), n)
+      drain(mut b)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      linear_in_o1(10)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    potential_projection_does_not_forge_credit,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "facts from a provided capability are available in its body" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let provided_capability_facts_available_in_body = """
+    capability Ping {
+      fn ping()
+    }
+
+    type Noop()
+
+    impl Ping for Noop {
+      fn ping(self) {}
+    }
+
+    fn helper(y: Int64)
+      uses Ping unless y > 0
+    {
+      if y <= 0 {
+        Ping.ping()
+      }
+    }
+
+    fn valid_pure() {
+      let c = Noop()
+      provide c {
+        helper(-1)
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      valid_pure()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(provided_capability_facts_available_in_body)
+}
+
+test "a contradictory branch prunes unreachable obligations" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let contradictory_branch_prunes_unreachable_obligation = """
+    fn from_false_requires()
+      requires false
+      ensures 1 == 2
+    {
+    }
+
+    fn from_unrelated_contradiction(x: Int64, y: Int64)
+      requires x > 0
+      requires x < 0
+      ensures y == 42
+    {
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      if false {
+        from_false_requires()
+        from_unrelated_contradiction(0, 0)
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_proven(contradictory_branch_prunes_unreachable_obligation)
+}
+
+test "facts established inside a quantifier body are retained" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let quantifier_body_facts_retained = """
+    fn test_exists_bit_count()
+      ensures exists i: UInt32 => i.count_ones() <= 32
+    {
+    }
+
+    fn test_forall_in_ite_condition()
+      ensures if (forall i: UInt32 => i.count_ones() <= 32) { true } else { false }
+    {
+    }
+
+    fn test_forall_in_bool_eq()
+      ensures (forall i: UInt32 => i.count_ones() <= 32) == true
+    {
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      test_exists_bit_count()
+      test_forall_in_ite_condition()
+      test_forall_in_bool_eq()
+      ExitCode.success
+    }
+
+    """
+  expect_proven(quantifier_body_facts_retained)
+}
+
+test "a quantifier containing a non-functional lambda proves" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let quantifier_with_non_functional_lambda_proves = """
+    fn apply(x: Int64, f: (fn(Int64) -> Int64 cost allocations == 0)) -> Int64
+      cost allocations == 0
+      ensures result == f(x)
+    {
+      f(x)
+    }
+
+    fn valid_rejected(n: Int64)
+      requires n > 0 && n < 100
+    {
+      proof {
+        assert forall i in 0..n => apply(1, fn(x: Int64) {
+          let s: Sequence[Int64] = [x]
+          if i >= 0 { s[0] } else { 0 }
+        }) == 1
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      valid_rejected(5)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(quantifier_with_non_functional_lambda_proves)
+}
+
+test "a nested recursive type constructor proves its type invariant" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let recursive_type_validity_proves_for_nested_constructor = """
+    type PosList =
+      | Empty
+      | indirect Cons(head: Int64, tail: PosList)
+      invariant match self {
+        Empty => true
+        Cons(head, ..) => head > 0
+      }
+
+    type Wrap(list: PosList)
+
+    fn mutate(w: mut Wrap, cond: Bool) {
+      var p = PosList.Empty
+      if cond {
+        p = PosList.Cons(head: 1, tail: PosList.Empty)
+      }
+      w.list = own p
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var w = Wrap(list: PosList.Empty)
+      mutate(mut w, true)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(recursive_type_validity_proves_for_nested_constructor)
+}
+
+test "recursive cost analysis counts recursion through a callback" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let recursive_cost_counts_callback_recursion = """
+    type Tree =
+      | Leaf
+      | indirect Node(left: Tree, right: Tree)
+
+    fn call_it[T](x: T, g: fn(T))
+      cost time O(time(g))
+    {
+      g(x)
+    }
+
+    fn traverse(t: Tree)
+      cost time O(1)
+    {
+      match t {
+        Leaf => {}
+        Node(left, right) => {
+          call_it(left, traverse)
+          call_it(right, traverse)
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      traverse(Tree.Node(left: Tree.Leaf, right: Tree.Leaf))
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    recursive_cost_counts_callback_recursion,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "recursive cost analysis does not collapse distinct lambdas" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let recursive_cost_distinguishes_distinct_lambdas = """
+    fn exp_amort(n: Int64)
+      requires n >= 0
+      decreases n
+      cost amortized time O(1)
+    {
+      if n == 0 {
+        return
+      }
+      let step: (fn() cost time O(1)) = fn() { exp_amort(n - 1) }
+      step()
+      step()
+    }
+
+    fn exp_loop(n: Int64)
+      requires n >= 0
+      decreases n
+      cost time O(n)
+    {
+      if n == 0 {
+        return
+      }
+      let step = fn() { exp_loop(n - 1) }
+      for _ in 0..2 {
+        step()
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      exp_amort(5)
+      exp_loop(5)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    recursive_cost_distinguishes_distinct_lambdas,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a function with a conditional capability is not treated as pure logic" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let capability_unless_not_classified_as_pure_logic = """
+    capability Counter {
+      fn next() -> Int64
+    }
+
+    type State(n: Int64)
+
+    impl Counter for State {
+      fn next(mut self) -> Int64 {
+        let cur = self.n
+        if self.n < Int64.maximum {
+          self.n = self.n + 1
+        }
+        cur
+      }
+    }
+
+    fn read_unless(quiet: Bool) -> Int64
+      uses Counter unless quiet
+    {
+      if quiet {
+        0
+      } else {
+        Counter.next()
+      }
+    }
+
+    fn unsound() -> Bool
+      uses Counter
+      ensures result == true
+    {
+      let a = read_unless(false)
+      let b = read_unless(false)
+      a == b
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var s = State(n: 0)
+      let _ = provide mut s { unsound() }
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    capability_unless_not_classified_as_pure_logic,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a lambda declaring RunForever does not require a termination measure" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_under_run_forever_proves_without_decreases = """
+    fn f(n: Int64)
+      requires n >= 0
+      decreases n
+    {
+      let _: (fn() uses RunForever) = fn() { f(n) }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      f(0)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(lambda_under_run_forever_proves_without_decreases)
+}
+
+test "non-terminating higher-order recursion fails termination" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let higher_order_size_change_recursion_fails_termination = """
+    type Tree =
+      | Leaf
+      | indirect Node(child: Tree)
+
+    fn run[T](x: T, provider: fn(fn(T)), callback: fn(T)) {
+      let _ = x
+      provider(callback)
+    }
+
+    fn infinite(t: Tree) {
+      match t {
+        Leaf => {}
+        Node(child) => {
+          run(child, fn(cb: fn(Tree)) { cb(t) }, infinite)
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      infinite(Tree.Node(child: Tree.Leaf))
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    higher_order_size_change_recursion_fails_termination,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Termination),
+  )
+}
+
+test "a generic theorem over an integer trait proves without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let generic_theorem_over_integer_trait_proves = """
+    fn bounds_fn[T: FixedWidthInteger]()
+      ensures T.minimum_value() <= T.maximum_value()
+    {
+    }
+
+    theorem bounds_theorem[T: FixedWidthInteger]()
+      ensures T.minimum_value() <= T.maximum_value()
+    {
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      bounds_fn[UInt8]()
+      proof {
+        bounds_theorem[UInt8]()
+      }
+      ExitCode.success
+    }
+
+    """
+  expect_proven(generic_theorem_over_integer_trait_proves)
+}
+
+test "a trait's conditional requires clause is not assumed without checking" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let trait_conditional_requires_checked_at_impl_call = """
+    trait Foo {}
+
+    trait Bar {
+      fn f[T](self, x: Int64) -> Int64
+        requires x > 0 when T: Foo
+        ensures x > 0 when T: Foo
+    }
+
+    type S()
+
+    impl Bar for S {
+      fn f[T](self, x: Int64) -> Int64
+        requires true
+      {
+        0
+      }
+    }
+
+    impl Foo for Int64 {}
+
+    fn unsound(x: Int64) -> Int64
+      requires x == -1
+      ensures result == 999
+    {
+      let _ = S().f[Int64](x)
+      x
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound(-1)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    trait_conditional_requires_checked_at_impl_call,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Requires),
+  )
+}
+
+test "a trait's ensures clause checks obligations in its expression" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let trait_ensures_checks_specification_obligations = """
+    trait Sneaky {
+      fn trigger(self, x: UInt8) -> UInt8
+        ensures {
+          let max: UInt8 = 255
+          let z: UInt8 = 0
+          let o: UInt8 = 1
+          let _ = max.add(if result == 99 { z } else { o })
+          result == 99
+        }
+    }
+
+    type Boxed()
+
+    impl Sneaky for Boxed {
+      fn trigger(self, x: UInt8) -> UInt8 {
+        x
+      }
+    }
+
+    fn unsound() -> UInt8
+      ensures result == 99
+    {
+      let b = Boxed()
+      b.trigger(1)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = unsound()
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    trait_ensures_checks_specification_obligations,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Overflow),
+  )
+}
+
+test "a trait law checks map literal key disjointness" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let trait_law_checks_map_literal_disjointness = """
+    trait Exploit {
+      fn trigger(self, x: Int64) -> Int64
+      law bogus(s: Self, x: Int64) {
+        let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+        m.size() == 2 && s.trigger(x) == 999
+      }
+    }
+
+    type Tag()
+
+    impl Exploit for Tag {
+      fn trigger(self, x: Int64) -> Int64 {
+        x
+      }
+    }
+
+    fn prove_false(x: Int64) -> Int64
+      ensures result == 999
+    {
+      Tag().trigger(x)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = prove_false(0)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    trait_law_checks_map_literal_disjointness,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Disjoint),
+  )
+}
+
+test "a while loop proves the cost of evaluating its condition" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let while_condition_cost_bound_proves = """
+    fn nested(list: List[Int64], m: Int64)
+      requires m >= 0
+      cost time O(list.length() * m + m)
+    {
+      var i: UInt64 = 0
+      while i < list.length()
+        invariant i <= list.length()
+        decreases list.length() - i
+      {
+        for _ in 0..m {
+        }
+        i = i + 1
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      nested([1, 2], 3)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(while_condition_cost_bound_proves)
+}
+
+test "a trait law with an associated type is not assumed in its own proof" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let law_with_associated_type_not_assumed_in_own_proof = """
+    trait Size {
+      type Unit
+      fn size(self) -> Int64
+
+      law at_least_one(value: Self) {
+        value.size() >= 1
+      }
+    }
+
+    type Leaf(x: Int64)
+
+    impl Size for Leaf {
+      type Unit = Int64
+      fn size(self) -> Int64 {
+        0
+      }
+    }
+    test "size" {
+      assert Leaf(x: 1).size() >= 1
+    }
+
+    """
+  expect_not_proven(
+    law_with_associated_type_not_assumed_in_own_proof,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Law),
+  )
+}
+
+test "a lambda called more than once retains its cost bound" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let reused_lambda_retains_its_cost_bound = """
+    fn each(items: List[Int64], visit: fn(Int64))
+      cost calls(visit) == items.length()
+    {
+      for item in items {
+        visit(item)
+      }
+    }
+
+    fn twice(items: List[Int64], visit: fn(Int64))
+      cost calls(visit) == 2 * items.length()
+    {
+      let held = fn(item: Int64) { visit(item) }
+      each(items, held)
+      each(items, held)
+    }
+
+    """
+  expect_proven(reused_lambda_retains_its_cost_bound)
+}
+
+test "a nested mutable loop preserves the outer loop's counter" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let nested_mutable_loop_preserves_outer_count = """
+    fn nested(rows: mut List[List[Int64]]) {
+      for row in mut rows {
+        for cell in mut row {
+          cell = 1
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      var rows: List[List[Int64]] = []
+      nested(mut rows)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(nested_mutable_loop_preserves_outer_count)
+}
+
+test "old of a mutable lambda parameter reads its entry value" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let old_of_lambda_parameter_reads_entry_value = """
+    fn apply(value: UInt64, change: (fn(mut UInt64) uses generic Granted)) -> UInt64
+      uses generic Granted
+    {
+      var item = value
+      change(mut item)
+      item
+    }
+
+    fn go() -> UInt64 {
+      apply(7, change: fn(item) {
+        var count = 0
+        while count < 3
+          invariant count <= 3
+          invariant item == old(item)
+        {
+          if item < 100 { item += 1 }
+          count += 1
+        }
+      })
+    }
+
+    test "t" {
+      assert go() == 7
+    }
+
+    """
+  expect_not_proven(
+    old_of_lambda_parameter_reads_entry_value,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a lambda inside a proof does not inherit Panic to skip overflow checks" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_in_assuming_proof_checks_overflow = """
+    fn bump(flag: Int32, item: Int32) -> Int32
+      uses Panic unless flag == 0
+      ensures result == item + 1
+    {
+      let add = fn(value: Int32) { value + 1 }
+      add(item)
+    }
+
+    """
+  expect_not_proven(
+    lambda_in_assuming_proof_checks_overflow,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Overflow),
+  )
+}
+
+test "a lambda with a mutable pattern parameter havocs the mutated value" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let lambda_mutable_pattern_parameter_havocs_value = """
+    type Pair(first: UInt64, second: UInt64)
+
+    fn change_it(value: Pair, change: (fn(item: mut Pair) uses generic Granted ensures item.first == old(item.first))) -> Pair
+      uses generic Granted
+      ensures result.first == value.first
+    {
+      var item = value
+      change(mut item)
+      item
+    }
+
+    fn go(value: Pair) -> Pair
+      ensures result.first == value.first
+    {
+      change_it(value, change: fn((first, second: _): mut Pair) {
+        first = 5
+      })
+    }
+
+    test "t" {
+      let result = go(Pair(first: 1, second: 2))
+      assert result.first == 1
+    }
+
+    """
+  expect_not_proven(
+    lambda_mutable_pattern_parameter_havocs_value,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a provide block accounts for capabilities used by the provided impl" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let provide_checks_capabilities_used_by_impl = """
+    use standard.console
+
+    capability Beep {
+      fn beep()
+    }
+
+    type Bridge()
+
+    impl Beep for Bridge uses Console {
+      fn beep(self) {
+        Console.print_line("beep")
+      }
+    }
+
+    fn relay(quiet: Bool)
+      uses Console unless quiet
+    {
+      provide Bridge() {
+        Beep.beep()
+      }
+    }
+
+    """
+  expect_not_proven(
+    provide_checks_capabilities_used_by_impl,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.CapabilityCondition),
+  )
+}
+
+test "a generic function's default argument value is visible to the prover" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let generic_function_default_argument_value_proves = """
+    fn helper() -> Int64 {
+      3
+    }
+
+    fn pick[T](value: T, n: Int64 = helper()) -> Int64
+      ensures result == n
+    {
+      n
+    }
+
+    fn plain(n: Int64 = helper()) -> Int64
+      ensures result == n
+    {
+      n
+    }
+
+    fn generic_call() -> Int64
+      ensures result == 3
+    {
+      pick(true)
+    }
+
+    fn plain_call() -> Int64
+      ensures result == 3
+    {
+      plain()
+    }
+    test "t" {
+      assert generic_call() == 3
+      assert plain_call() == 3
+    }
+
+    """
+  expect_proven(generic_function_default_argument_value_proves)
+}
+
+test "a generic integer instantiation retains its conditional decreases clause" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let generic_integer_instance_retains_conditional_decreases = """
+    trait Small {
+    }
+
+    impl Small for UInt8 {
+    }
+
+    fn down[Value: UnsignedInteger](n: Value) -> Value
+      decreases n when Value: Small
+    {
+      if n == 0 { n } else { down(n - 1) }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = down(3)
+      ExitCode.success
+    }
+
+    """
+  expect_proven(generic_integer_instance_retains_conditional_decreases)
+}
+
+test "law induction rejects a circular dependency through a function value" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let law_induction_checks_cycle_through_function_value = """
+    type Tree(value: Int64, children: List[Tree])
+
+    impl Equal for Tree {
+      fn equal(self, other: Tree) -> Bool
+        ensures result == (self.value <= other.value)
+      {
+        self.value <= other.value
+      }
+    }
+
+    fn symmetric_equal[Item: Equal](a: Item, b: Item) -> Bool
+      ensures a == b ==> b == a
+      cost allocations == 0
+    {
+      a == b
+    }
+
+    proof Equal.symmetric for Tree {
+      let read = symmetric_equal[Tree]
+      let _ = read(first, second)
+    }
+
+    test "equal is symmetric" {
+      let small = Tree(value: 1, children: [])
+      let large = Tree(value: 2, children: [])
+      assert small == large
+      assert large == small
+    }
+
+    """
+  expect_not_proven(
+    law_induction_checks_cycle_through_function_value,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.CircularProof),
+  )
+}
+
+test "a mutable function parameter is not read as consumed before mutation" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let mutable_function_parameter_preserves_post_mutation_value = """
+    type Tree =
+      | Leaf
+      | indirect Node(left: Tree, right: Tree)
+
+    fn apply[Value](value: mut Value, change: fn(mut Value)) {
+      change(mut value)
+      change(mut value)
+    }
+
+    fn visit(tree: Tree) {
+      match tree {
+        Leaf => {}
+        Node(left, right) => {
+          var part = left.copy()
+          apply(mut part, fn(current: mut Tree) {
+            visit(current)
+            current = Tree.Node(left: left.copy(), right: left.copy())
+          })
+        }
+      }
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      visit(Tree.Node(left: Tree.Leaf, right: Tree.Leaf))
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    mutable_function_parameter_preserves_post_mutation_value,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "matching a mutable recursive field proves structural decrease" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let match_on_mutable_field_decreases_structurally = """
+    type Tree =
+      | Leaf(value: UInt64)
+      | indirect Node(left: Tree, right: Tree)
+
+    fn bump(tree: mut Tree) {
+      match mut tree {
+        Leaf(value) => { value = value.saturating_add(1) }
+        Node(left, right) => {
+          bump(mut right)
+        }
+      }
+    }
+
+    """
+  expect_proven(match_on_mutable_field_decreases_structurally)
+}
+
+test "a named term inside a lambda preserves its obligations" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let named_term_inside_lambda_not_dropped = """
+    fn sq(x: Int64) -> Int64 {
+      x % 7
+    }
+
+    fn tw(x: Int64) -> Int64 {
+      x % 5
+    }
+
+    fn apply(f: fn(Int64) -> Int64) -> Int64 {
+      f(3)
+    }
+
+    fn claim() -> Bool
+      ensures result
+    {
+      let _ = apply(fn(x) {
+        for _ in 0..1 {}
+        tw(sq(x))
+      })
+      sq(1) == sq(2)
+    }
+
+    test "claim is true" {
+      assert claim()
+    }
+
+    """
+  expect_not_proven(
+    named_term_inside_lambda_not_dropped,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a callback with an order cost bound is not charged a single unit" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let callback_order_cost_bound_not_charged_as_constant = """
+    fn thousand() -> UInt64
+      cost time O(1)
+    {
+      var total: UInt64 = 0
+      for _ in 0..1000 {
+        total = total.saturating_add(1)
+      }
+      total
+    }
+
+    fn apply(visit: (fn() -> UInt64 cost time O(1))) -> UInt64
+      cost time <= 1
+    {
+      visit()
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = apply(thousand)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    callback_order_cost_bound_not_charged_as_constant,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a zero time cost bound rejects bodies that perform calls" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let zero_time_bound_rejects_function_calls = """
+    fn down(n: UInt64) -> UInt64
+      cost time <= 0
+      decreases n
+    {
+      if n == 0 { 0 } else { down(n - 1) }
+    }
+
+    fn once(n: UInt64) -> UInt64
+      cost time O(1)
+    {
+      down(n)
+    }
+
+    fn main(arguments: List[String]) -> ExitCode {
+      let _ = once(1000000)
+      ExitCode.success
+    }
+
+    """
+  expect_not_proven(
+    zero_time_bound_rejects_function_calls,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "an inherited trait clause substitutes generic instance parameters without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let inherited_clause_substitutes_generic_instance_parameters = """
+    trait Doubler {
+      fn is_small(self) -> Bool
+      fn doubled(self) -> Self
+        requires self.is_small()
+    }
+
+    type Box[T: FixedWidthInteger](value: T)
+
+    impl Doubler for Box[T: FixedWidthInteger] {
+      fn is_small(self) -> Bool {
+        true
+      }
+      fn doubled(self) -> Box[T] {
+        Box(self.value + self.value)
+      }
+    }
+
+    """
+  expect_proven(inherited_clause_substitutes_generic_instance_parameters)
+}
+
+test "a supertrait integer bound proves across integer instances without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let supertrait_integer_bound_proves_without_crashing = """
+    trait Counter: FixedWidthInteger {
+    }
+
+    impl Counter for Int64 {
+    }
+
+    fn twice[T: Counter](x: T) -> T
+      requires x >= 0
+      requires x <= 10
+    {
+      x + x
+    }
+
+    test "twice" {
+      assert twice(3) == 6
+    }
+
+    """
+  expect_proven(supertrait_integer_bound_proves_without_crashing)
+}
+
+test "logarithm satisfies its characterizing inequalities" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let logarithm_characterizing_facts_prove = """
+    fn at_least_two(n: UInt64) -> UInt64
+      requires n >= 2
+      ensures log(n) >= 2
+    {
+      n
+    }
+
+    fn bounds(n: UInt64) -> UInt64
+      requires n >= 1
+      ensures n < power(2, log(n))
+    {
+      n
+    }
+
+    fn double(n: UInt64) -> UInt64
+      requires 1 <= n && n <= 1000
+      ensures log(2 * n) == log(n) + 1
+    {
+      n
+    }
+
+    fn literal() -> UInt64
+      ensures log(1000) == 10 && power(3, 4) == 81
+    {
+      0
+    }
+
+    """
+  expect_proven(logarithm_characterizing_facts_prove)
+}
+
+test "power satisfies its product law" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let power_product_law_proves = """
+    fn successor(n: UInt64) -> UInt64
+      requires n <= 60
+      ensures power(2, n) < power(2, n + 1)
+    {
+      n
+    }
+
+    fn even(n: UInt64) -> UInt64
+      requires 1 <= n && n <= 60
+      ensures power(2, n) % 2 == 0
+    {
+      n
+    }
+
+    fn sum(first: UInt64, second: UInt64) -> UInt64
+      requires first <= 30 && second <= 30
+      ensures power(2, first + second) == power(2, first) * power(2, second)
+    {
+      first
+    }
+
+    fn strict(first: UInt64, second: UInt64) -> UInt64
+      requires first < second && second <= 60
+      ensures power(2, first) < power(2, second)
+    {
+      first
+    }
+
+    fn tree_height(n: UInt64) -> UInt64
+      requires n <= 1000
+      ensures log(n) <= n
+    {
+      n
+    }
+
+    """
+  expect_proven(power_product_law_proves)
+}
+
+test "signed shift operations satisfy their arithmetic facts" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let signed_shift_facts_prove = """
+    fn middle(low: Int64, high: Int64) -> Int64
+      requires 0 <= low && low <= high && high <= 1000
+      ensures low <= result && result <= high
+    {
+      (low + high) >> 1
+    }
+
+    fn halve_unsigned(value: UInt64) -> UInt64
+      ensures result <= value
+    {
+      value >> 1
+    }
+
+    fn left_unsigned(value: UInt8) -> UInt8
+      requires value < 16
+      ensures result == value * 16
+    {
+      value << 4
+    }
+
+    fn wrap_left(value: UInt8) -> UInt8
+      ensures result % 2 == 0
+    {
+      value << 1
+    }
+
+    """
+  expect_proven(signed_shift_facts_prove)
+}
+
+test "bitwise operators satisfy their identity laws" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let bitwise_operator_identities_prove = """
+    fn xor_zero(value: UInt8) -> UInt8
+      ensures result == value
+    {
+      value ^ 0
+    }
+
+    fn and_self(value: UInt8) -> UInt8
+      ensures result == value
+    {
+      value & value
+    }
+
+    fn or_self(value: UInt8) -> UInt8
+      ensures result == value
+    {
+      value | value
+    }
+
+    fn and_all(value: UInt8) -> UInt8
+      ensures result == value
+    {
+      value & 255
+    }
+
+    fn or_signed(value: Int8) -> Int8
+      ensures result == value
+    {
+      value | 0
+    }
+
+    fn low_bits(value: UInt8) -> UInt8
+      ensures result == value % 16
+    {
+      value & 15
+    }
+
+    """
+  expect_proven(bitwise_operator_identities_prove)
+}
+
+test "bit counts of an integer literal evaluate in proofs" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let bit_counts_of_literal_prove = """
+    fn five() -> UInt64
+      ensures result == 2
+    {
+      5.count_ones()
+    }
+
+    fn eight() -> UInt64
+      ensures result == 3
+    {
+      8.trailing_zeros()
+    }
+
+    fn odd(value: UInt64) -> UInt64
+      requires value % 2 == 1
+      ensures result == 0
+    {
+      value.trailing_zeros()
+    }
+
+    fn minus_one() -> UInt64
+      ensures result == 8
+    {
+      (-1).count_ones()
+    }
+
+    fn byte_swap() -> UInt16
+      ensures result == 0x3412
+    {
+      0x1234.swap_bytes()
+    }
+
+    fn rotate() -> UInt8
+      ensures result == 0x21
+    {
+      0x12.rotate_left(4)
+    }
+
+    """
+  expect_proven(bit_counts_of_literal_prove)
+}
+
+test "finite map literal keys are compared using Equal" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let finite_map_literal_keys_compared_by_equality = """
+    theorem members(value: Integer)
+      requires value != 1 && value != 2
+    {
+      let set: FiniteSet[Integer] = [1, 2]
+      assert !set.contains(value)
+    }
+
+    theorem map_literal() {
+      let map: FiniteMap[Integer, Integer] = [1: 10, 2: 20]
+      assert map.get(2) == 20
+    }
+
+    theorem zero_keys() {
+      let map: FiniteMap[Float64, Integer] = [0.0: 1, -0.0: 2]
+      assert map.size() == 2
+    }
+
+    """
+  expect_proven(finite_map_literal_keys_compared_by_equality)
+}
+
+test "a provided capability method does not assume an unproven impl law" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let provided_method_does_not_assume_unproven_impl_law = """
+    trait Pos {
+      fn val(self) -> Int64
+        cost allocations == 0
+
+      fn pos(self) -> Int64
+        ensures result == self.val()
+        ensures result > 0
+        cost allocations == 0
+      {
+        self.val()
+      }
+
+      law positive(x: Self) {
+        x.val() > 0
+      }
+    }
+
+    type Leaf(n: Int64)
+
+    impl Pos for Leaf {
+      fn val(self) -> Int64
+        ensures result == 0
+        cost allocations == 0
+      {
+        0
+      }
+    }
+
+    proof Pos.positive for Leaf {
+      let _ = x.pos()
+    }
+
+    test "val is positive" {
+      assert Leaf(n: 1).pos() > 0
+    }
+
+    """
+  expect_not_proven(
+    provided_method_does_not_assume_unproven_impl_law,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Law),
+  )
+}
+
+test "a concurrent for loop with break checks its postcondition on early exit" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let concurrent_for_break_checks_postcondition_after_early_exit = """
+    use standard.tasks
+
+    fn after_break(items: own List[Int64]) -> UInt64
+      uses Tasks
+      requires items.length() == 3 && items[0] == 5
+      ensures result == 2
+    {
+      var cursor = own items.cursor()
+      concurrent for value in cursor
+        invariant forall index in 0..visited.length() => visited[index] != 5
+      {
+        if value == 5 {
+          break
+        }
+      }
+      cursor.remaining()
+    }
+
+    test "remaining after a break"
+      uses Panic, RunForever
+    {
+      var seen: List[UInt64] = []
+      for seed in 0..40 {
+        let remaining = provide tasks.SeededTasks.new(seed) {
+          after_break([5, 1, 1])
+        }
+        mut seen.push(remaining)
+      }
+      for remaining in seen { assert remaining == 2 }
+    }
+
+    """
+  expect_not_proven(
+    concurrent_for_break_checks_postcondition_after_early_exit,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Ensures),
+  )
+}
+
+test "a concurrent for loop with break accounts for other iterations' calls" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let concurrent_for_break_counts_other_iterations_cost = """
+    use standard.console
+    use standard.tasks
+
+    fn first_print()
+      uses Tasks, Console
+      cost calls(Console.print_line) <= 1
+    {
+      concurrent for _ in 0..3
+        invariant visited.length() == 0
+      {
+        Console.print_line("x")
+        break
+      }
+    }
+
+    """
+  expect_not_proven(
+    concurrent_for_break_counts_other_iterations_cost,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a loop calling a method that modifies a hidden field proves without crashing" uses Environment, FileRead, FileWrite, Handles, Panic, Processes, Random, RunForever, Tasks {
+  let opaque_meter_with_hidden_field = """
+    public opaque type Meter(ticks: UInt64, label: UInt64)
+
+    public fn Meter.new() -> Meter {
+      Meter(ticks: 0, label: 0)
+    }
+
+    public fn Meter.tick(mut self)
+      modifies self.ticks
+    {
+      self.ticks = self.ticks.saturating_add(1)
+    }
+
+    """
+  let loop_havoc_on_hidden_modified_field = """
+    use app.lib
+
+    fn spin(meter: mut lib.Meter, n: UInt64) {
+      var i: UInt64 = 0
+      while i < n {
+        mut meter.tick()
+        i += 1
+      }
+    }
+
+    """
+  expect_files_proven([
+    ProbeFile(name: "app.lib", text: opaque_meter_with_hidden_field.copy()),
+    ProbeFile(name: "app.main", text: loop_havoc_on_hidden_modified_field.copy()),
+  ])
+}

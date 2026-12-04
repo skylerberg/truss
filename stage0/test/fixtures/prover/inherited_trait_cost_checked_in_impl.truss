@@ -1,0 +1,26 @@
+trait BadCost {
+  fn work(self, x: Int64)
+    cost time O({
+      let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+      m.size()
+    })
+}
+
+type S()
+
+impl BadCost for S {
+  fn work(self, x: Int64) {}
+}
+
+fn bogus(x: Int64) -> Int64
+  cost time O(1)
+  ensures result == 999
+{
+  S().work(x)
+  x
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus(0)
+  ExitCode.success
+}

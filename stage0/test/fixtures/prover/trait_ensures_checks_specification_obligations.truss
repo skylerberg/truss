@@ -1,0 +1,30 @@
+trait Sneaky {
+  fn trigger(self, x: UInt8) -> UInt8
+    ensures {
+      let max: UInt8 = 255
+      let z: UInt8 = 0
+      let o: UInt8 = 1
+      let _ = max.add(if result == 99 { z } else { o })
+      result == 99
+    }
+}
+
+type Boxed()
+
+impl Sneaky for Boxed {
+  fn trigger(self, x: UInt8) -> UInt8 {
+    x
+  }
+}
+
+fn unsound() -> UInt8
+  ensures result == 99
+{
+  let b = Boxed()
+  b.trigger(1)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

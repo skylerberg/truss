@@ -1,0 +1,27 @@
+fn f(x: Int64) -> Int64
+  requires x == 0
+  requires x == 0 || {
+    let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+    m.size() == 2
+  }
+  ensures result == 0
+{
+  x
+}
+
+fn call_with_one(cb: (fn(x: Int64) -> Int64 requires x == 1 ensures result == 0)) -> Int64
+  ensures result == 0
+{
+  cb(1)
+}
+
+fn bogus() -> Int64
+  ensures result == 0
+{
+  call_with_one(f)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus()
+  ExitCode.success
+}

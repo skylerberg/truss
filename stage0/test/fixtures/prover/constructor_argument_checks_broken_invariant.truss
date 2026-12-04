@@ -1,0 +1,24 @@
+type Pos(x: Int64)
+  invariant self.x > 0
+
+type Wrap(p: Pos)
+
+fn bogus() -> Int64
+  ensures result == 999
+{
+  var p = Pos(x: 1)
+  p.x = -1
+  let w = Wrap(p: p)
+  p = Pos(x: 1)
+  let arr: Array[Wrap, 1] = [w]
+  if arr[0].p.x > 0 && arr[0].p.x == -1 {
+    999
+  } else {
+    arr[0].p.x
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus()
+  ExitCode.success
+}
