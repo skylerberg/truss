@@ -4279,3 +4279,94 @@ test "a trait whose header did not parse satisfies every bound that names it" us
     list_diagnostics_allowing_syntax_errors(make_probe(bound_on_a_broken_trait), passes: interface_passes),
   )
 }
+
+test "a subtrait that restates a method whose signature does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let restating_an_unresolved_method = """
+    trait Base {
+      fn get(self) -> Missing
+    }
+
+    trait Sub: Base {
+      fn get(self) -> Int64
+    }
+
+    """
+  expect_one_diagnostic(
+    restating_an_unresolved_method,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: interface_passes,
+    at: Some("Missing"),
+  )
+}
+
+test "an impl that omits a trait method whose signature does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let omitting_an_unresolved_method = """
+    trait Base {
+      fn get(self) -> Missing
+    }
+
+    type Thing(value: Int64)
+
+    impl Base for Thing {
+    }
+
+    """
+  expect_one_diagnostic(
+    omitting_an_unresolved_method,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: interface_passes,
+    at: Some("Missing"),
+  )
+}
+
+test "an impl method of a trait method whose signature does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let implementing_an_unresolved_method = """
+    trait Base {
+      fn get(self) -> Missing
+    }
+
+    type Thing(value: Int64)
+
+    impl Base for Thing {
+      fn get(self) -> Int64 { 1 }
+    }
+
+    """
+  expect_one_diagnostic(
+    implementing_an_unresolved_method,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: interface_passes,
+    at: Some("Missing"),
+  )
+}
+
+test "a view of a parameter bounded by a trait whose method does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let view_bounded_by_an_unresolved_trait = """
+    trait Base {
+      fn get(self) -> Missing
+    }
+
+    type Holder[Value: Base](value: Value)
+
+    fn f[Item: Base](holder: Holder[view Item]) {}
+
+    """
+  expect_one_diagnostic(
+    view_bounded_by_an_unresolved_trait,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: interface_passes,
+    at: Some("Missing"),
+  )
+}
+
+fn make_doubling_constants(levels: UInt64) -> String {
+  var text = "let c0: UInt64 = 0\n\n"
+  for index in 0..levels {
+    mut text.push("let c${index + 1}: UInt64 = c${index} + c${index}\n\n")
+  }
+  text
+}
+
+test "constants that each read the previous constant twice are each evaluated once" uses Environment, FileRead, Panic, RunForever {
+  expect_no_diagnostics([ProbeFile(name: "app.main", text: make_doubling_constants(32))], passes: interface_passes)
+}

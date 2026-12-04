@@ -13967,3 +13967,192 @@ test "a function whose parameter may modify its captures is bound by a let" uses
     """
   expect_fine(function_taking_a_capture_modifying_parameter_bound_by_let, passes: inference_passes)
 }
+
+test "naming a constant whose type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let constant_of_an_unresolved_type = """
+    let size: Missing = 1
+
+    fn f() -> Int64 {
+      let copied = size
+      1
+    }
+
+    """
+  expect_one_diagnostic(
+    constant_of_an_unresolved_type,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Missing"),
+  )
+}
+
+test "a generic function given too few arguments is one error" uses Environment, FileRead, Panic, RunForever {
+  let pair_given_one_argument = """
+    fn pair[First, Second](first: First, second: Second) {}
+
+    fn f() {
+      pair(1)
+    }
+
+    """
+  expect_one_diagnostic(
+    pair_given_one_argument,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.MissingArgument),
+    passes: inference_passes,
+  )
+}
+
+test "calling a function whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let reveal_called = """
+    fn reveal(secret: Secrett) -> Int64 {
+      0
+    }
+
+    fn f() -> Int64 {
+      reveal(1)
+    }
+
+    """
+  expect_one_diagnostic(
+    reveal_called,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Secrett"),
+  )
+}
+
+test "naming a function whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let reveal_named_as_a_value = """
+    fn reveal(secret: Secrett) -> Int64 {
+      0
+    }
+
+    fn f() -> Int64 {
+      let shown = reveal
+      0
+    }
+
+    """
+  expect_one_diagnostic(
+    reveal_named_as_a_value,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Secrett"),
+  )
+}
+
+test "calling a method whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let reveal_called_on_a_box = """
+    type Box(item: Int64)
+
+    fn Box.reveal(self, secret: Secrett) -> Int64 {
+      0
+    }
+
+    fn f(box: Box) -> Int64 {
+      box.reveal(1)
+    }
+
+    """
+  expect_one_diagnostic(
+    reveal_called_on_a_box,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Secrett"),
+  )
+}
+
+test "naming a method whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let reveal_named_through_its_type = """
+    type Box(item: Int64)
+
+    fn Box.reveal(self, secret: Secrett) -> Int64 {
+      0
+    }
+
+    fn f() -> Int64 {
+      let shown = Box.reveal
+      0
+    }
+
+    """
+  expect_one_diagnostic(
+    reveal_named_through_its_type,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Secrett"),
+  )
+}
+
+test "calling through a bound a trait method whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let shown_called_through_a_bound = """
+    trait Shown {
+      fn shown(self, secret: Secrett) -> String
+    }
+
+    fn f[Item: Shown](item: Item) -> String {
+      item.shown(1)
+    }
+
+    """
+  expect_one_diagnostic(
+    shown_called_through_a_bound,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Secrett"),
+  )
+}
+
+test "indexing through an impl that omits its associated type reports only the missing member" uses Environment, FileRead, Panic, RunForever {
+  let board_indexed_without_an_output = """
+    use standard.core
+
+    type Board(cells: List[Bool])
+
+    impl core.Index for Board {
+      type Key = UInt64
+
+      fn contains_key(self, key: UInt64) -> Bool {
+        key < self.cells.length()
+      }
+
+      fn at(self, key: UInt64) -> Bool {
+        true
+      }
+    }
+
+    fn f(board: Board) -> Bool {
+      board[2]
+    }
+
+    """
+  expect_one_diagnostic(
+    board_indexed_without_an_output,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.MissingMember),
+    passes: inference_passes,
+  )
+}
+
+test "a law proof of a law whose parameter type does not resolve reports only the unknown name" uses Environment, FileRead, Panic, RunForever {
+  let proof_of_an_unresolved_law = """
+    trait Base {
+      law holds(value: Self, other: Missing) { true }
+    }
+
+    type Thing(count: Int64)
+
+    impl Base for Thing {
+    }
+
+    proof Base.holds for Thing {
+      assert value.count >= 0
+    }
+
+    """
+  expect_one_diagnostic(
+    proof_of_an_unresolved_law,
+    code: diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName),
+    passes: inference_passes,
+    at: Some("Missing"),
+  )
+}

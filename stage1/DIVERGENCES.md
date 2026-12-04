@@ -126,8 +126,7 @@ probe, so the test has nothing to read.
 | "a negated local of literals decided unsigned is reported as a negated unsigned value" | As above. | Regression |
 | "a loop over a range of literals in a local takes their type from an operand in the body" | As above, and the valid loop is rejected with `types.mismatched_integers`. | Regression |
 | "an integer pattern excludes the types its value does not fit from the scrutinee" | As above: stage1 reports `types.mismatched_integers` where stage0 reports `types.literal_out_of_range`. | Regression |
-| "a call to a function whose parameter type is unknown reports nothing" | stage1 stops with a compiler bug in inference instead of reporting the error. | Regression |
-| "a capability parameter takes no written type argument" | As above. | Regression |
+| "a capability parameter takes no written type argument" | stage1 stops with a compiler bug in inference instead of reporting the error. | Regression |
 | "a variant that its type does not have is one error" | As above. | Regression |
 | "explicit type arguments give exactly the function's own" | As above. | Regression |
 | "a constant of another type is not a type argument in an expression" | stage1 reports `types.cannot_infer` besides the mismatch of the constant. | Regression |
