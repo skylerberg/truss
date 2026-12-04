@@ -1,0 +1,6 @@
+type Grid(cells: List[Int64])
+
+fn Grid.bad(mut self) lends mut Int64 {
+  var local: List[Int64] = [1, 2, 3]
+  mut local[0]
+}

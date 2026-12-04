@@ -1,0 +1,10 @@
+fn apply(visit: (fn() -> view List[String] modifies captures)) -> view List[String] {
+  visit()
+}
+
+fn f() -> UInt64 {
+  var names: List[String] = ["first".copy()]
+  let viewed = apply(fn() modifies names { names })
+  names = ["replacement".copy()]
+  viewed.length()
+}

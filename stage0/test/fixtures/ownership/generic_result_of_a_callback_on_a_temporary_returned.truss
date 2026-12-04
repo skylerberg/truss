@@ -1,0 +1,7 @@
+fn make_text() -> String {
+  "hello world".copy()
+}
+
+fn apply[Output](transform: fn(String) -> Output) -> Output {
+  transform(make_text())
+}

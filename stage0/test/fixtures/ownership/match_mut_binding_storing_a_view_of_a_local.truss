@@ -1,0 +1,7 @@
+fn fill(slot: mut Option[view String]) {
+  let local = "freed when fill returns".copy()
+  match mut slot {
+    Some(item) => item = local
+    None => {}
+  }
+}

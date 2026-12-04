@@ -1,0 +1,11 @@
+type Tree =
+  | Empty
+  | Node(label: String, children: List[Tree])
+  derives ViewByValue
+
+fn Tree.first_child(self) -> view Tree {
+  match self {
+    Empty => Tree.Empty
+    Node(children, ..) => if children.length() > 0 { children[0] } else { Tree.Empty }
+  }
+}

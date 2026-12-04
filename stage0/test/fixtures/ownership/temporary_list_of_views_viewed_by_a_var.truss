@@ -1,0 +1,8 @@
+fn make_views() -> List[view String] {
+  ["first", "second"]
+}
+
+fn f() -> UInt64 {
+  var kept: view List[view String] = make_views()
+  kept.length()
+}

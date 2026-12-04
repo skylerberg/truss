@@ -1,0 +1,3 @@
+fn duplicate[Value](items: List[Value]) -> Option[Value] {
+  items.first().copy()
+}

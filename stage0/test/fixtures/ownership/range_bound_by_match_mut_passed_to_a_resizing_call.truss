@@ -1,0 +1,11 @@
+fn grow(list: mut List[String]) {
+  mut list.push("pushed".copy())
+}
+
+fn f(names: mut List[String])
+  requires names.length() > 0
+{
+  match mut names[0..1] {
+    window => grow(mut window)
+  }
+}

@@ -1,0 +1,9 @@
+fn f(shared: mut List[String])
+  uses Tasks
+{
+  concurrent for round in 0..4 {
+    for item in mut shared {
+      item = "round ${round}"
+    }
+  }
+}

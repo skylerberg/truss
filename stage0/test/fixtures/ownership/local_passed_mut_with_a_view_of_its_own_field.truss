@@ -1,0 +1,13 @@
+type Holder(name: String, label: view String)
+
+fn link(target: mut Holder, source: view String)
+  modifies target.label
+{
+  target.label = source
+}
+
+fn f() -> UInt64 {
+  var holder = Holder(name: "named".copy(), label: "label")
+  link(mut holder, source: holder.name)
+  holder.label.length()
+}

@@ -1,0 +1,12 @@
+fn push_both(first: mut List[String], second: mut List[String]) {
+  mut first.push("first".copy())
+  mut second.push("second".copy())
+}
+
+fn f(rows: mut List[List[String]]) {
+  for first in mut rows[..] {
+    for second in mut rows[..] {
+      push_both(mut first, mut second)
+    }
+  }
+}

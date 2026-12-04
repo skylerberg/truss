@@ -1,0 +1,7 @@
+fn fill(items: mut List[view String], text: String, add: fn(mut List[view String], String)) {
+  add(mut items, text)
+}
+
+fn f(items: mut List[view String], word: String) {
+  fill(mut items, text: word, add: fn(list, text) { mut list.push(text) })
+}

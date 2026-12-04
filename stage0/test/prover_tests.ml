@@ -5600,3 +5600,19 @@ let () =
   Harness.test "a type invariant checks preconditions of calls inside it" (fun () ->
       expect_codes Fixtures.Prover.type_invariant_checks_call_preconditions
         [ "prover.ensures"; "prover.invariant" ])
+
+let () =
+  Harness.test "a view kept from the previous iteration must be disjoint from a `mut` element"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.view_from_the_previous_iteration_beside_a_mut_element
+        "prover.disjoint");
+  Harness.test "a view kept from a loop must be disjoint from a `mut` element after the loop"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.view_from_a_loop_beside_a_mut_element_after_it
+        "prover.disjoint");
+  Harness.test
+    "a view kept from the previous iteration must be disjoint from a `mut` element of a parameter"
+    (fun () ->
+      expect_not_proven
+        Fixtures.Prover.view_from_the_previous_iteration_beside_a_mut_element_of_a_parameter
+        "prover.disjoint")

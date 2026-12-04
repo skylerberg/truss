@@ -1,0 +1,5 @@
+use standard.streams
+
+fn f(handles: List[streams.Handle]) -> Option[streams.Handle] {
+  handles.first().copy()
+}

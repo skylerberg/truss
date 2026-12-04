@@ -1,0 +1,8 @@
+fn count(make: fn() -> List[view String]) -> UInt64 {
+  make().length()
+}
+
+fn f(word: String) -> UInt64 {
+  let views: List[view String] = [word]
+  count(fn() { views })
+}

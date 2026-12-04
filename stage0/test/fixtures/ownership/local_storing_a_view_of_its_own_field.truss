@@ -1,0 +1,7 @@
+type Holder(name: String, label: view String)
+
+fn f() -> UInt64 {
+  var holder = Holder(name: "named".copy(), label: "label")
+  holder.label = holder.name
+  holder.label.length()
+}

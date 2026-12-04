@@ -1,0 +1,7 @@
+fn pair_of_views(first: String, second: String) -> List[view String] {
+  [first, second]
+}
+
+fn viewed_pair(first: String, second: String) -> view List[view String] {
+  pair_of_views(first, second)
+}

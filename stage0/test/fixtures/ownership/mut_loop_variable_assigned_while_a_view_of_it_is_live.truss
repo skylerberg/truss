@@ -1,0 +1,7 @@
+fn f(items: mut List[String]) {
+  for item in mut items {
+    let before: view String = item
+    item = "replacement".copy()
+    let _ = before.length()
+  }
+}

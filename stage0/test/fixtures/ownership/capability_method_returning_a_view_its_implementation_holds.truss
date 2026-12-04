@@ -1,0 +1,11 @@
+capability Greeter {
+  fn prefix() -> view String
+}
+
+type Prefixed(prefix: view String)
+
+impl capability Greeter for Prefixed {
+  fn prefix(self) -> view String {
+    self.prefix
+  }
+}

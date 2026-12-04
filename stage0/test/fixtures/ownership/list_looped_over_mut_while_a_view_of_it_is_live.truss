@@ -1,0 +1,9 @@
+fn f(items: mut List[String]) -> UInt64
+  requires items.length() > 0
+{
+  let first: view String = items[0]
+  for slot in mut items {
+    slot = "replacement".copy()
+  }
+  first.length()
+}

@@ -1,0 +1,6 @@
+type Grid(cells: List[String])
+
+fn Grid.bad(mut self) lends mut List[String] {
+  var items: List[String] = ["local".copy()]
+  mut items
+}

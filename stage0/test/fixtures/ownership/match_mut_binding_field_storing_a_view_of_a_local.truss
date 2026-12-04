@@ -1,0 +1,9 @@
+type Window(viewed: view String)
+
+fn fill(slot: mut Option[Window]) {
+  let local = "freed when fill returns".copy()
+  match mut slot {
+    Some(window) => window.viewed = local
+    None => {}
+  }
+}

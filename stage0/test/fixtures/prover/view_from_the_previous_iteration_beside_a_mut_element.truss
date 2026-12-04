@@ -1,0 +1,15 @@
+fn combine(target: mut String, source: String) {
+  target = source.copy()
+}
+
+fn f() -> UInt64 {
+  var items = ["first".copy(), "second".copy(), "third".copy()]
+  var previous: view String = "start"
+  for index in 0..2
+    invariant items.length() == 3
+  {
+    combine(mut items[index], previous)
+    previous = items[index + 1]
+  }
+  items.length()
+}

@@ -1,0 +1,11 @@
+fn f() -> UInt64 {
+  let first = "first".copy()
+  var kept: Option[view String] = Some(first)
+  if mut kept is Some(name) {
+    name = "a temporary string".copy()
+  }
+  match kept {
+    Some(text) => text.length()
+    None => 0
+  }
+}

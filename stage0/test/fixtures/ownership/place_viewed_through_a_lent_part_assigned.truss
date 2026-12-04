@@ -1,0 +1,21 @@
+type Token(text: view String, line: UInt64)
+
+type Tokens(items: List[Token])
+
+fn Tokens.at(mut self, index: UInt64) lends mut Token
+  requires index < self.items.length()
+{
+  mut self.items[index]
+}
+
+fn Token.retarget(mut self, text: view String) {
+  self.text = text
+}
+
+fn f() -> UInt64 {
+  var tokens = Tokens(items: [Token(text: "static", line: 1)])
+  var owner = "viewed by the token".copy()
+  mut tokens.at(0).retarget(owner)
+  owner = "replacement".copy()
+  tokens.items.length()
+}

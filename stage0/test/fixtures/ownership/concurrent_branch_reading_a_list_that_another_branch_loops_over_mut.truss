@@ -1,0 +1,12 @@
+fn f(items: mut List[String]) -> UInt64
+  uses Tasks
+  requires items.length() > 0
+{
+  concurrent {
+    for item in mut items {
+      item = "replacement".copy()
+    }
+    let length = items[0].length()
+  }
+  length
+}

@@ -1,0 +1,8 @@
+fn f() -> UInt64 {
+  let first = "first".copy()
+  var views: List[view String] = [first]
+  for text in mut views {
+    text = "a temporary string".copy()
+  }
+  views.length()
+}

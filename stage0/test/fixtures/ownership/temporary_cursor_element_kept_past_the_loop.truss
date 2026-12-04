@@ -1,0 +1,26 @@
+use standard.core
+
+type Owning(text: String, left: UInt64)
+
+impl core.Cursor for Owning {
+  type Element = view String
+
+  fn next(mut self) -> Option[view String] {
+    if self.left == 0 {
+      return None
+    }
+    self.left -= 1
+    Some(self.text)
+  }
+}
+
+fn f() -> UInt64
+  uses RunForever
+{
+  var kept: view String = "start"
+  for word in Owning(text: "freed with the cursor".copy(), left: 1) {
+    kept = word
+    break
+  }
+  kept.length()
+}

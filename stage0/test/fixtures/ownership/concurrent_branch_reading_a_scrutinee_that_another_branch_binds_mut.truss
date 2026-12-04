@@ -1,0 +1,14 @@
+fn f(slot: mut Option[List[String]]) -> UInt64
+  uses Tasks
+{
+  concurrent {
+    if mut slot is Some(items) {
+      mut items.clear()
+    }
+    let count = match slot {
+      Some(items) => items.length()
+      None => 0
+    }
+  }
+  count
+}

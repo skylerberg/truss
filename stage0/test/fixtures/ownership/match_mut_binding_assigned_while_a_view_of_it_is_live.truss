@@ -1,0 +1,10 @@
+fn f(slot: mut Option[String]) {
+  match mut slot {
+    Some(inner) => {
+      let before: view String = inner
+      inner = "replacement".copy()
+      let _ = before.length()
+    }
+    None => {}
+  }
+}

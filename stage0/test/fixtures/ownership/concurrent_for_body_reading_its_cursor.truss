@@ -1,0 +1,25 @@
+use standard.core
+
+type Lines(items: List[String])
+
+impl core.Cursor for Lines {
+  type Element = String
+
+  fn next(mut self) -> Option[String] {
+    mut self.items.pop()
+  }
+}
+
+fn Lines.pending(self) -> UInt64 {
+  self.items.length()
+}
+
+fn f(items: own List[String])
+  uses Tasks, RunForever
+{
+  var lines = Lines(items: own items)
+  concurrent for line in lines {
+    let _ = lines.pending()
+    let _ = line.length()
+  }
+}

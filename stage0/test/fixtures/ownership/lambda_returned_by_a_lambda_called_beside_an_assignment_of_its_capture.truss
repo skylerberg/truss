@@ -1,0 +1,12 @@
+fn f() -> UInt64
+  uses Tasks
+{
+  var text = "first".copy()
+  let make: fn() -> fn() -> UInt64 = fn() { fn() { text.length() } }
+  let measure = make()
+  concurrent {
+    let length = measure()
+    text = "replaced".copy()
+  }
+  length
+}

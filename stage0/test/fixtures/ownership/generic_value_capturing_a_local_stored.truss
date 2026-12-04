@@ -1,0 +1,4 @@
+fn stash[Stored](out: mut List[Stored], wrap: fn(fn() -> UInt64) -> Stored) {
+  let local = "freed when stash returns".copy()
+  mut out.push(wrap(fn() { local.length() }))
+}

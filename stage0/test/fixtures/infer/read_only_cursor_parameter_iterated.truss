@@ -1,0 +1,21 @@
+use standard.core
+
+type Stack(items: List[String])
+
+impl core.Cursor for Stack {
+  type Element = String
+
+  fn next(mut self) -> Option[String] {
+    mut self.items.pop()
+  }
+}
+
+fn drain(stack: Stack) -> UInt64
+  uses RunForever
+{
+  var total: UInt64 = 0
+  for text in stack {
+    total = total.saturating_add(text.length())
+  }
+  total
+}

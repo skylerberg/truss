@@ -1,0 +1,13 @@
+fn f() -> UInt64 {
+  var kept: Option[view String] = Some("start")
+  {
+    let local = "freed at the end of the block".copy()
+    if mut kept is Some(slot) {
+      slot = local
+    }
+  }
+  match kept {
+    Some(text) => text.length()
+    None => 0
+  }
+}

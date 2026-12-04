@@ -1,0 +1,5 @@
+type Mixed(label: view String, owned: String)
+
+fn get(mixed: Mixed) -> Mixed {
+  mixed
+}
