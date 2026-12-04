@@ -1,0 +1,34 @@
+fn successor(n: UInt64) -> UInt64
+  requires n <= 60
+  ensures power(2, n) < power(2, n + 1)
+{
+  n
+}
+
+fn even(n: UInt64) -> UInt64
+  requires 1 <= n && n <= 60
+  ensures power(2, n) % 2 == 0
+{
+  n
+}
+
+fn sum(first: UInt64, second: UInt64) -> UInt64
+  requires first <= 30 && second <= 30
+  ensures power(2, first + second) == power(2, first) * power(2, second)
+{
+  first
+}
+
+fn strict(first: UInt64, second: UInt64) -> UInt64
+  requires first < second && second <= 60
+  ensures power(2, first) < power(2, second)
+{
+  first
+}
+
+fn tree_height(n: UInt64) -> UInt64
+  requires n <= 1000
+  ensures log(n) <= n
+{
+  n
+}

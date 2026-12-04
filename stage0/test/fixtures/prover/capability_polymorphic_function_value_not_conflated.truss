@@ -1,0 +1,44 @@
+capability Num {
+  fn get() -> Int64
+    cost allocations == 0
+}
+
+type Const(v: Int64)
+
+impl Num for Const {
+  fn get(self) -> Int64
+    cost allocations == 0
+    ensures result == self.v
+  {
+    self.v
+  }
+}
+
+fn call_cb(make: (fn() -> Int64 uses generic Granted cost allocations == 0)) -> Int64
+  uses generic Granted
+  cost allocations == 0
+  ensures make.ensures(result)
+{
+  make()
+}
+
+fn unsound() -> Bool
+  ensures result == true
+{
+  let pure_ref: (fn((fn() -> Int64 cost allocations == 0)) -> Int64 cost allocations == 0) = call_cb
+  let cap_ref: (fn((fn() -> Int64 uses Num cost allocations == 0)) -> Int64 uses Num cost allocations == 0) = call_cb
+  let get_num: (fn() -> Int64 uses Num cost allocations == 0) = fn() { Num.get() }
+  let c1 = Const(v: 1)
+  let c2 = Const(v: 2)
+  let r1 = provide c1 { cap_ref(get_num) }
+  let r2 = provide c2 { cap_ref(get_num) }
+  proof {
+    let _ = pure_ref
+  }
+  r1 == r2
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

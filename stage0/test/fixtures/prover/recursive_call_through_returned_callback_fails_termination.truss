@@ -1,0 +1,23 @@
+type Tree =
+  | Leaf
+  | indirect Node(child: Tree)
+
+fn id_cb[T](cb: fn(T), small: T) -> fn(T) {
+  let _ = small
+  cb
+}
+
+fn infinite(t: Tree) {
+  match t {
+    Leaf => {}
+    Node(child) => {
+      let f = id_cb(infinite, child)
+      f(t)
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  infinite(Tree.Node(child: Tree.Leaf))
+  ExitCode.success
+}

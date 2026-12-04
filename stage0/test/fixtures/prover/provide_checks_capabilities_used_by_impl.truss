@@ -1,0 +1,21 @@
+use standard.console
+
+capability Beep {
+  fn beep()
+}
+
+type Bridge()
+
+impl Beep for Bridge uses Console {
+  fn beep(self) {
+    Console.print_line("beep")
+  }
+}
+
+fn relay(quiet: Bool)
+  uses Console unless quiet
+{
+  provide Bridge() {
+    Beep.beep()
+  }
+}

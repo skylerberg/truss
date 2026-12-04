@@ -1,0 +1,29 @@
+capability Ping {
+  fn ping()
+}
+
+type Noop()
+
+impl Ping for Noop {
+  fn ping(self) {}
+}
+
+fn helper(y: Int64)
+  uses Ping unless y > 0
+{
+  if y <= 0 {
+    Ping.ping()
+  }
+}
+
+fn valid_pure() {
+  let c = Noop()
+  provide c {
+    helper(-1)
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  valid_pure()
+  ExitCode.success
+}

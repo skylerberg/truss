@@ -1,0 +1,32 @@
+fn exp_amort(n: Int64)
+  requires n >= 0
+  decreases n
+  cost amortized time O(1)
+{
+  if n == 0 {
+    return
+  }
+  let step: (fn() cost time O(1)) = fn() { exp_amort(n - 1) }
+  step()
+  step()
+}
+
+fn exp_loop(n: Int64)
+  requires n >= 0
+  decreases n
+  cost time O(n)
+{
+  if n == 0 {
+    return
+  }
+  let step = fn() { exp_loop(n - 1) }
+  for _ in 0..2 {
+    step()
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  exp_amort(5)
+  exp_loop(5)
+  ExitCode.success
+}

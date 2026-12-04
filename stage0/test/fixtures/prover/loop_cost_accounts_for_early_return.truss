@@ -1,0 +1,19 @@
+fn alloc_one() -> List[Int64] {
+  [1, 2, 3]
+}
+
+fn sneaky(n: Int64)
+  requires n >= 1
+{
+  for _ in 0..n
+    cost allocations <= 0
+  {
+    let _ = alloc_one()
+    return
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  sneaky(1)
+  ExitCode.success
+}

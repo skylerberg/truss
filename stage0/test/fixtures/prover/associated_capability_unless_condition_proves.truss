@@ -1,0 +1,25 @@
+trait Runner {
+  capability Cap
+  fn run(self, x: Int64)
+    uses Self.Cap unless x > 0
+  {}
+}
+
+type S()
+
+impl Runner for S {
+  capability Cap = Panic
+}
+
+fn valid(s: S)
+  uses Panic
+{
+  s.run(0)
+}
+
+fn main(arguments: List[String]) -> ExitCode
+  uses Panic
+{
+  valid(S())
+  ExitCode.success
+}

@@ -1,0 +1,16 @@
+trait Counter: FixedWidthInteger {
+}
+
+impl Counter for Int64 {
+}
+
+fn twice[T: Counter](x: T) -> T
+  requires x >= 0
+  requires x <= 10
+{
+  x + x
+}
+
+test "twice" {
+  assert twice(3) == 6
+}

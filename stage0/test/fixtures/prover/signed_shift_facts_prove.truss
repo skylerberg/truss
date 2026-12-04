@@ -1,0 +1,25 @@
+fn middle(low: Int64, high: Int64) -> Int64
+  requires 0 <= low && low <= high && high <= 1000
+  ensures low <= result && result <= high
+{
+  (low + high) >> 1
+}
+
+fn halve_unsigned(value: UInt64) -> UInt64
+  ensures result <= value
+{
+  value >> 1
+}
+
+fn left_unsigned(value: UInt8) -> UInt8
+  requires value < 16
+  ensures result == value * 16
+{
+  value << 4
+}
+
+fn wrap_left(value: UInt8) -> UInt8
+  ensures result % 2 == 0
+{
+  value << 1
+}

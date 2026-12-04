@@ -1,0 +1,26 @@
+trait Exploit {
+  fn trigger(self, x: Int64) -> Int64
+  law bogus(s: Self, x: Int64) {
+    let m: FiniteMap[Int64, Int64] = [x: 1, x: 2]
+    m.size() == 2 && s.trigger(x) == 999
+  }
+}
+
+type Tag()
+
+impl Exploit for Tag {
+  fn trigger(self, x: Int64) -> Int64 {
+    x
+  }
+}
+
+fn prove_false(x: Int64) -> Int64
+  ensures result == 999
+{
+  Tag().trigger(x)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = prove_false(0)
+  ExitCode.success
+}

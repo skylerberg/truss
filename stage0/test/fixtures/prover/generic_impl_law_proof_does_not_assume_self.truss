@@ -1,0 +1,35 @@
+trait Size {
+  fn size(self) -> Int64
+    cost allocations == 0
+
+  law at_least_one(value: Self) {
+    value.size() >= 1
+  }
+}
+
+type Box[Item](value: Item)
+
+impl Size for Box[Item] {
+  fn size(self) -> Int64
+    cost allocations == 0
+    ensures result == 0
+  {
+    0
+  }
+}
+
+proof Size.at_least_one for Box[Item] {
+  let _ = if Box(value: 0).size() == 0 { value.size() } else { 0 }
+}
+
+fn unsound() -> Int64
+  ensures result == 999
+{
+  let b = Box(value: 0)
+  b.size()
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

@@ -1,0 +1,21 @@
+fn test_exists_bit_count()
+  ensures exists i: UInt32 => i.count_ones() <= 32
+{
+}
+
+fn test_forall_in_ite_condition()
+  ensures if (forall i: UInt32 => i.count_ones() <= 32) { true } else { false }
+{
+}
+
+fn test_forall_in_bool_eq()
+  ensures (forall i: UInt32 => i.count_ones() <= 32) == true
+{
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  test_exists_bit_count()
+  test_forall_in_ite_condition()
+  test_forall_in_bool_eq()
+  ExitCode.success
+}

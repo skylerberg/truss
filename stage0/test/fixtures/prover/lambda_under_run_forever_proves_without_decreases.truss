@@ -1,0 +1,11 @@
+fn f(n: Int64)
+  requires n >= 0
+  decreases n
+{
+  let _: (fn() uses RunForever) = fn() { f(n) }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  f(0)
+  ExitCode.success
+}

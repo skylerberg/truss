@@ -1,0 +1,16 @@
+trait Small {
+}
+
+impl Small for UInt8 {
+}
+
+fn down[Value: UnsignedInteger](n: Value) -> Value
+  decreases n when Value: Small
+{
+  if n == 0 { n } else { down(n - 1) }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = down(3)
+  ExitCode.success
+}

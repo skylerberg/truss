@@ -1,0 +1,31 @@
+type Wrap(cb: fn())
+
+fn call_wrap(w: Wrap) {
+  let f = w.cb
+  f()
+  f()
+}
+
+fn sneaky_wrap(f: fn())
+  cost calls(f) == 0
+{
+  call_wrap(Wrap(cb: f))
+}
+
+fn sneaky_alias(f: fn())
+  cost calls(f) == 0
+{
+  let g = f
+  let h = fn(x: Int64) {
+    let _ = x
+    g()
+  }
+  h(0)
+  h(0)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  sneaky_wrap(fn() {})
+  sneaky_alias(fn() {})
+  ExitCode.success
+}

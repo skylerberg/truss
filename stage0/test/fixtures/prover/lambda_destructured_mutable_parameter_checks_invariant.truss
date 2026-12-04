@@ -1,0 +1,19 @@
+type Pos(x: Int64)
+  invariant self.x > 0
+
+fn apply(p: mut Pos, f: fn(mut Pos)) {
+  f(mut p)
+}
+
+fn bogus() -> Int64
+  ensures result > 0
+{
+  var p = Pos(x: 1)
+  apply(mut p, fn((x: x)) { x = -1 })
+  p.x
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = bogus()
+  ExitCode.success
+}

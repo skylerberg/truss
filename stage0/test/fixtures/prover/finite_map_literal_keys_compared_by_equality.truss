@@ -1,0 +1,16 @@
+theorem members(value: Integer)
+  requires value != 1 && value != 2
+{
+  let set: FiniteSet[Integer] = [1, 2]
+  assert !set.contains(value)
+}
+
+theorem map_literal() {
+  let map: FiniteMap[Integer, Integer] = [1: 10, 2: 20]
+  assert map.get(2) == 20
+}
+
+theorem zero_keys() {
+  let map: FiniteMap[Float64, Integer] = [0.0: 1, -0.0: 2]
+  assert map.size() == 2
+}

@@ -1,0 +1,17 @@
+fn g(n: Int64)
+  requires n >= 100000
+  cost time O(n - 100000)
+{
+}
+
+fn f(n: Int64)
+  requires n >= 100000
+  cost time O(n - 100000)
+{
+  g(n)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  f(100000)
+  ExitCode.success
+}

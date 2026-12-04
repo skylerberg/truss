@@ -1,0 +1,23 @@
+type PosList =
+  | Empty
+  | indirect Cons(head: Int64, tail: PosList)
+  invariant match self {
+    Empty => true
+    Cons(head, ..) => head > 0
+  }
+
+type Wrap(list: PosList)
+
+fn mutate(w: mut Wrap, cond: Bool) {
+  var p = PosList.Empty
+  if cond {
+    p = PosList.Cons(head: 1, tail: PosList.Empty)
+  }
+  w.list = own p
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  var w = Wrap(list: PosList.Empty)
+  mutate(mut w, true)
+  ExitCode.success
+}

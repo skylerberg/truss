@@ -1,0 +1,10 @@
+fn witness_capturing_lambda() {
+  proof {
+    assert exists k in 0..10 => (fn(x: Int64) { x + k })(1) == 5
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  witness_capturing_lambda()
+  ExitCode.success
+}

@@ -1,0 +1,32 @@
+trait Foo {}
+
+trait Bar {
+  fn f[T](self, x: Int64) -> Int64
+    requires x > 0 when T: Foo
+    ensures x > 0 when T: Foo
+}
+
+type S()
+
+impl Bar for S {
+  fn f[T](self, x: Int64) -> Int64
+    requires true
+  {
+    0
+  }
+}
+
+impl Foo for Int64 {}
+
+fn unsound(x: Int64) -> Int64
+  requires x == -1
+  ensures result == 999
+{
+  let _ = S().f[Int64](x)
+  x
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound(-1)
+  ExitCode.success
+}

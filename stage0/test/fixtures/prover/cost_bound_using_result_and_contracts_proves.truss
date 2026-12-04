@@ -1,0 +1,11 @@
+fn f() -> Int64
+  ensures result > 0
+  cost time O(10 / result)
+{
+  1
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = f()
+  ExitCode.success
+}

@@ -1,0 +1,28 @@
+type Tree(value: Int64, children: List[Tree])
+
+impl Equal for Tree {
+  fn equal(self, other: Tree) -> Bool
+    ensures result == (self.value <= other.value)
+  {
+    self.value <= other.value
+  }
+}
+
+fn symmetric_equal[Item: Equal](a: Item, b: Item) -> Bool
+  ensures a == b ==> b == a
+  cost allocations == 0
+{
+  a == b
+}
+
+proof Equal.symmetric for Tree {
+  let read = symmetric_equal[Tree]
+  let _ = read(first, second)
+}
+
+test "equal is symmetric" {
+  let small = Tree(value: 1, children: [])
+  let large = Tree(value: 2, children: [])
+  assert small == large
+  assert large == small
+}

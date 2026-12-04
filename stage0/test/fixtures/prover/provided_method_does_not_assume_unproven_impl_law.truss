@@ -1,0 +1,35 @@
+trait Pos {
+  fn val(self) -> Int64
+    cost allocations == 0
+
+  fn pos(self) -> Int64
+    ensures result == self.val()
+    ensures result > 0
+    cost allocations == 0
+  {
+    self.val()
+  }
+
+  law positive(x: Self) {
+    x.val() > 0
+  }
+}
+
+type Leaf(n: Int64)
+
+impl Pos for Leaf {
+  fn val(self) -> Int64
+    ensures result == 0
+    cost allocations == 0
+  {
+    0
+  }
+}
+
+proof Pos.positive for Leaf {
+  let _ = x.pos()
+}
+
+test "val is positive" {
+  assert Leaf(n: 1).pos() > 0
+}

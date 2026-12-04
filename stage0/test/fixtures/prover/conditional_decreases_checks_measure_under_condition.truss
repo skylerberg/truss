@@ -1,0 +1,25 @@
+trait Marker {}
+
+fn prove_false[T](x: mut T, flag: Bool) -> Int64
+  requires flag when T: Marker
+  decreases 0 when T: Marker
+  ensures flag || result == 999
+{
+  if flag {
+    0
+  } else {
+    prove_false(mut x, flag)
+  }
+}
+
+fn unsound() -> Int64
+  ensures result == 999
+{
+  var x: Int64 = 0
+  prove_false(mut x, false)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

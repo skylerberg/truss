@@ -1,0 +1,12 @@
+fn divide_in_quantifier(x: Int64) {
+  if x != 0 {
+    proof {
+      assert forall _ in 0..1 => (fn(a: Int64) { a / x })(0) == 0
+    }
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  divide_in_quantifier(1)
+  ExitCode.success
+}

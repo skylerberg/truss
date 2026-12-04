@@ -1,0 +1,13 @@
+fn valid_rejected(n: Int64)
+  requires n > 0
+  requires exists i in 0..n => {
+    let s: Sequence[Integer] = [i]
+    s[0] == 5
+  }
+  ensures n > 5
+{}
+
+fn main(arguments: List[String]) -> ExitCode {
+  valid_rejected(10)
+  ExitCode.success
+}

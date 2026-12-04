@@ -1,0 +1,21 @@
+fn f(x: UInt8) -> UInt8
+  requires x == 0
+  ensures result == {
+    let max: UInt8 = 255
+    x.add(max)
+  }
+{
+  x + 255
+}
+
+fn unsound(y: UInt8) -> UInt8
+  requires y == 1
+  ensures (y == 0 ==> f(y) == 255) && result == 99
+{
+  y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound(1)
+  ExitCode.success
+}

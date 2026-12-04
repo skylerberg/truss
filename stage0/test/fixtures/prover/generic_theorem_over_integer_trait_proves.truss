@@ -1,0 +1,17 @@
+fn bounds_fn[T: FixedWidthInteger]()
+  ensures T.minimum_value() <= T.maximum_value()
+{
+}
+
+theorem bounds_theorem[T: FixedWidthInteger]()
+  ensures T.minimum_value() <= T.maximum_value()
+{
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  bounds_fn[UInt8]()
+  proof {
+    bounds_theorem[UInt8]()
+  }
+  ExitCode.success
+}

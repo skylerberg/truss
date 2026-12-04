@@ -1,0 +1,31 @@
+trait Bogus {
+  fn trigger(self) -> UInt8
+  law impossible(x: Self) { x.trigger() == 0 }
+}
+
+type Boxed(v: UInt8)
+
+impl Bogus for Boxed {
+  fn trigger(self) -> UInt8
+    ensures result == self.v
+  {
+    self.v
+  }
+}
+
+proof Bogus.impossible for Boxed {
+  let max: UInt8 = 255
+  let _ = x.v.add(max)
+}
+
+fn unsound() -> UInt8
+  ensures result == 0
+{
+  let b = Boxed(v: 1)
+  b.trigger()
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

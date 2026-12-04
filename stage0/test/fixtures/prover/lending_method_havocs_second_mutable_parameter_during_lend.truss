@@ -1,0 +1,21 @@
+fn pick_second(a: mut Int64, b: mut Int64) lends mut Int64
+  ensures result == old(b)
+  ensures b == final(result)
+{
+  let _ = a
+  mut b
+}
+
+fn unsound() -> Int64
+  ensures result == 999
+{
+  var x: Int64 = 0
+  var y: Int64 = 0
+  pick_second(mut x, mut y) = 42
+  y
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  let _ = unsound()
+  ExitCode.success
+}

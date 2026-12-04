@@ -1,0 +1,55 @@
+type Bank(n: Int64)
+  invariant n >= 0
+  cost potential n
+
+trait Assoc {
+  type Out
+  fn make(self, n: Int64) -> Self.Out
+    requires n >= 0
+    cost time O(1)
+}
+
+type BankAssoc()
+
+impl Assoc for BankAssoc {
+  type Out = Bank
+
+  fn make(self, n: Int64) -> Bank
+    requires n >= 0
+    cost time O(1)
+  {
+    Bank(n: n)
+  }
+}
+
+fn mint_generic[A: Assoc](a: A, n: Int64) -> A.Out
+  requires n >= 0
+  cost amortized time O(1)
+{
+  a.make(n)
+}
+
+fn drain(b: mut Bank)
+  cost amortized time O(1)
+  ensures b.n == 0
+{
+  while b.n > 0
+    invariant b.n >= 0
+    decreases b.n
+  {
+    b.n = b.n - 1
+  }
+}
+
+fn linear_in_o1(n: Int64)
+  requires n >= 0
+  cost time O(1)
+{
+  var b = mint_generic(BankAssoc(), n)
+  drain(mut b)
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  linear_in_o1(10)
+  ExitCode.success
+}

@@ -1,0 +1,22 @@
+fn apply(x: Int64, f: (fn(Int64) -> Int64 cost allocations == 0)) -> Int64
+  cost allocations == 0
+  ensures result == f(x)
+{
+  f(x)
+}
+
+fn valid_rejected(n: Int64)
+  requires n > 0 && n < 100
+{
+  proof {
+    assert forall i in 0..n => apply(1, fn(x: Int64) {
+      let s: Sequence[Int64] = [x]
+      if i >= 0 { s[0] } else { 0 }
+    }) == 1
+  }
+}
+
+fn main(arguments: List[String]) -> ExitCode {
+  valid_rejected(5)
+  ExitCode.success
+}
