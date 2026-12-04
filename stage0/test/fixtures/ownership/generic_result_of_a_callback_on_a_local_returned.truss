@@ -1,0 +1,4 @@
+fn produce[Item](maker: fn(String) -> Item) -> Item {
+  let local = "freed when produce returns".copy()
+  maker(local)
+}

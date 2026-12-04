@@ -1,0 +1,10 @@
+type Holder(callback: fn(UInt64) -> UInt64)
+
+fn Holder.callback_mut(mut self) lends mut fn(UInt64) -> UInt64 {
+  mut self.callback
+}
+
+fn install(holder: mut Holder) {
+  let local = "freed when install returns".copy()
+  mut holder.callback_mut() = fn(x) { x.saturating_add(local.length()) }
+}

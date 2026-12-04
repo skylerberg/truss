@@ -1,0 +1,7 @@
+type Holder(name: String, label: view String)
+
+fn f(items: mut List[Holder]) {
+  for item in mut items {
+    item.label = item.name
+  }
+}

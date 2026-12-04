@@ -1,0 +1,31 @@
+use standard.core
+
+type Shelf(titles: List[view String])
+
+impl core.Index for Shelf {
+  type Key = UInt64
+  type Output = view String
+
+  fn contains_key(self, key: UInt64) -> Bool
+    ensures result == (key < self.titles.length())
+  {
+    key < self.titles.length()
+  }
+
+  fn at(self, key: UInt64) -> view String {
+    self.titles[key]
+  }
+}
+
+impl core.IndexMut for Shelf {
+  fn at_mut(mut self, key: UInt64) lends mut view String {
+    mut self.titles[key]
+  }
+}
+
+fn relabel(shelf: mut Shelf)
+  requires shelf.titles.length() > 0
+{
+  let label = "freed when relabel returns".copy()
+  shelf[0] = label
+}

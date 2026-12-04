@@ -1,0 +1,15 @@
+fn combine(target: mut String, source: String) {
+  target = source.copy()
+}
+
+fn f(items: mut List[String], seed: view String)
+  requires items.length() == 3
+{
+  var keep: view String = seed
+  for position in 0..2
+    invariant items.length() == 3
+  {
+    combine(mut items[position], keep)
+    keep = items[position + 1]
+  }
+}

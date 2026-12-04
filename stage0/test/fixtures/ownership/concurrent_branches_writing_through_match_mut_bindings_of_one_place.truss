@@ -1,0 +1,14 @@
+fn f(slot: mut Option[String])
+  uses Tasks
+{
+  concurrent {
+    match mut slot {
+      Some(inner) => inner = "left".copy()
+      None => {}
+    }
+    match mut slot {
+      Some(inner) => inner = "right".copy()
+      None => {}
+    }
+  }
+}

@@ -1,0 +1,13 @@
+fn keep_all(target: mut List[view String], source: List[view String]) {
+  for item in source {
+    mut target.push(item)
+  }
+}
+
+fn f() -> UInt64 {
+  var kept: List[view String] = []
+  var owned = ["viewed by kept".copy()]
+  keep_all(mut kept, source: owned)
+  owned = ["replacement".copy()]
+  kept.length()
+}

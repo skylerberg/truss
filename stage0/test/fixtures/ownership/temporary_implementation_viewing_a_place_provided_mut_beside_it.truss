@@ -1,0 +1,31 @@
+capability Greeter {
+  fn greet() -> String
+}
+
+capability Renamer {
+  fn rename()
+}
+
+type Prefixed(prefix: view String)
+
+impl capability Greeter for Prefixed {
+  fn greet(self) -> String {
+    self.prefix.copy()
+  }
+}
+
+type Named(name: String)
+
+impl capability Renamer for Named {
+  fn rename(mut self) {
+    self.name = "renamed".copy()
+  }
+}
+
+fn f() -> String {
+  var named = Named(name: "named".copy())
+  provide mut named, Prefixed(prefix: named.name) {
+    Renamer.rename()
+    Greeter.greet()
+  }
+}

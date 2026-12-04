@@ -1,0 +1,8 @@
+use standard.core
+
+fn first_of[Items: core.Cursor](items: own Items) -> Option[Items.Element]
+  uses Items.Uses
+{
+  var cursor = own items
+  mut cursor.next()
+}

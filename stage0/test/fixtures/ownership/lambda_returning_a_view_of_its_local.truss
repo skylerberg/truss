@@ -1,0 +1,10 @@
+fn apply(make: fn() -> view String) -> UInt64 {
+  make().length()
+}
+
+fn f() -> UInt64 {
+  apply(fn() {
+    let local = "freed when the lambda returns".copy()
+    local
+  })
+}

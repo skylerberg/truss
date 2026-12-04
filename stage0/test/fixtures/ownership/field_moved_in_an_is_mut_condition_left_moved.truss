@@ -1,0 +1,11 @@
+type Holder(name: String, items: List[String])
+
+fn consume(items: own List[String]) -> Bool {
+  items.length() > 5
+}
+
+fn f(slot: mut Option[Holder]) {
+  if mut slot is Some(holder) && consume(own holder.items) {
+    holder.items = []
+  }
+}

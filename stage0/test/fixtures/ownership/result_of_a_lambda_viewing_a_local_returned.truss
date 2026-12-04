@@ -1,0 +1,5 @@
+fn leak() -> view String {
+  let local = "freed when leak returns".copy()
+  let get: fn() -> view String = fn() { local }
+  get()
+}

@@ -1,0 +1,19 @@
+capability Greeter {
+  fn greet() -> String
+}
+
+type Prefixed(prefix: view String)
+
+impl capability Greeter for Prefixed {
+  fn greet(self) -> String {
+    self.prefix.copy()
+  }
+}
+
+fn f() -> String {
+  var text = "viewed by the implementation".copy()
+  provide Prefixed(prefix: text) {
+    text = "replacement".copy()
+    Greeter.greet()
+  }
+}

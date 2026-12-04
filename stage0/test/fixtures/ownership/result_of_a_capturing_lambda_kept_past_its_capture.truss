@@ -1,0 +1,9 @@
+fn f() -> UInt64 {
+  var result: view String = "start"
+  {
+    let text = "freed at the end of the block".copy()
+    let get: fn() -> view String = fn() { text }
+    result = get()
+  }
+  result.length()
+}

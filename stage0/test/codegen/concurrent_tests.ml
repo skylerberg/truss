@@ -118,6 +118,11 @@ let () =
       expect_threaded ~expected:"total 40000 after 40000 calls\n"
         Fixtures.Concurrent.tally_called_by_many_tasks);
   Codegen_support.test
+    "on threads, calls of a temporary implementation by many tasks are mutually exclusive"
+    (fun () ->
+      expect_threaded ~expected:"total 40000 after 40000 calls\n"
+        Fixtures.Concurrent.temporary_tally_called_by_many_tasks);
+  Codegen_support.test
     "on threads, a task that waits on a key runs again when another task wakes the key" (fun () ->
       expect_threaded ~expected:"saw the flag\n" Fixtures.Concurrent.flag_waited_on_and_raised);
   Codegen_support.test "on threads, a return cancels a blocked task and the tasks it has spawned"

@@ -1,0 +1,14 @@
+fn view_of(text: String) -> view String {
+  text
+}
+
+fn replace(target: mut String, other: String) {
+  target = other.copy()
+}
+
+fn f(names: mut List[String]) {
+  for name in mut names {
+    let held = view_of(name)
+    replace(mut name, other: held)
+  }
+}

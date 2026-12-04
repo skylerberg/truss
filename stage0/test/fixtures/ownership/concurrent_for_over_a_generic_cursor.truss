@@ -1,0 +1,9 @@
+use standard.core
+
+fn measure_each[Items: core.Cursor](cursor: mut Items, measure: fn(Items.Element) -> UInt64)
+  uses Tasks, Items.Uses, RunForever
+{
+  concurrent for item in cursor {
+    let _ = measure(item)
+  }
+}

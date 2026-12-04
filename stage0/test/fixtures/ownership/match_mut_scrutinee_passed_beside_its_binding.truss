@@ -1,0 +1,10 @@
+fn clear_beside(target: mut List[String], other: List[String]) -> UInt64 {
+  mut target.clear()
+  other.length()
+}
+
+fn f(names: mut List[String]) -> UInt64 {
+  match mut names {
+    binding => clear_beside(mut binding, other: names)
+  }
+}

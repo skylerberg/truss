@@ -1,0 +1,10 @@
+fn fill(items: mut List[view String], make: fn(mut List[view String])) {
+  make(mut items)
+}
+
+fn f(items: mut List[view String]) {
+  fill(mut items, make: fn(list) {
+    let local = "freed when the lambda returns".copy()
+    mut list.push(local)
+  })
+}

@@ -1,0 +1,7 @@
+fn make_text() -> String {
+  "hello world".copy()
+}
+
+fn collect[Value](make: fn(String) -> Value) -> List[Value] {
+  [make(make_text())]
+}

@@ -1,0 +1,27 @@
+use standard.core
+
+type Echoes(label: view String, current: String, left: UInt64)
+
+impl core.Cursor for Echoes {
+  type Element = view String
+
+  fn next(mut self) -> Option[view String] {
+    self.current = "replaced on each call".copy()
+    if self.left == 0 {
+      return None
+    }
+    self.left -= 1
+    Some(self.current)
+  }
+}
+
+fn f(label: String) -> UInt64
+  uses RunForever
+{
+  var cursor = Echoes(label: label, current: "first".copy(), left: 3)
+  var keep: view String = "start"
+  for word in cursor {
+    keep = word
+  }
+  keep.length()
+}

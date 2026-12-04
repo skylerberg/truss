@@ -1,0 +1,20 @@
+type Pair(first: String, second: String)
+
+type Outer(inner: Pair, label: String)
+
+fn first_length(pair: Pair) -> UInt64 {
+  pair.first.length()
+}
+
+fn inner_length(outer: Outer) -> UInt64 {
+  first_length({ outer.inner })
+}
+
+test "a block yielding a field of a parameter, passed read-only, leaves the field usable" {
+  let outer = Outer(
+    inner: Pair(first: "a string long enough to live on the heap".copy(), second: "second".copy()),
+    label: "label".copy(),
+  )
+  assert inner_length(outer) == 40
+  assert outer.inner.first == "a string long enough to live on the heap"
+}

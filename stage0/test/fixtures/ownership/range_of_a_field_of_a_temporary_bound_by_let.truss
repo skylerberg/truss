@@ -1,0 +1,10 @@
+type Inventory(items: List[String], owner: String)
+
+fn make_inventory() -> Inventory {
+  Inventory(items: ["first".copy(), "second".copy()], owner: "owner".copy())
+}
+
+fn f() -> UInt64 {
+  let rest = make_inventory().items[1..]
+  rest.length()
+}

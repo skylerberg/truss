@@ -1,0 +1,17 @@
+type Grid(names: List[String])
+
+fn Grid.window(mut self) lends mut List[String]
+  requires self.names.length() > 0
+{
+  mut self.names[0..1]
+}
+
+fn grow(list: mut List[String]) {
+  mut list.push("pushed".copy())
+}
+
+fn f(grid: mut Grid)
+  requires grid.names.length() > 0
+{
+  grow(mut grid.window())
+}

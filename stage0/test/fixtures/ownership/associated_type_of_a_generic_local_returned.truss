@@ -1,0 +1,10 @@
+trait Shown {
+  type Part
+  fn make() -> Self
+  fn part(self) -> Self.Part
+}
+
+fn first_part[Source: Shown]() -> Source.Part {
+  let source = Source.make()
+  source.part()
+}

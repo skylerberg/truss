@@ -1,0 +1,11 @@
+capability Greeter {
+  fn fill(out: mut List[view String])
+}
+
+type Mixed(label: view String, owned: String)
+
+impl capability Greeter for Mixed {
+  fn fill(self, out: mut List[view String]) {
+    mut out.push(self.owned)
+  }
+}

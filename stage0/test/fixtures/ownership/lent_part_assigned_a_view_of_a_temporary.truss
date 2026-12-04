@@ -1,0 +1,12 @@
+fn make_text() -> String {
+  "hello world".copy()
+}
+
+fn f() -> UInt64 {
+  var kept: Option[view String] = None
+  mut kept.get_or_insert("start") = make_text()
+  match kept {
+    Some(text) => text.length()
+    None => 0
+  }
+}

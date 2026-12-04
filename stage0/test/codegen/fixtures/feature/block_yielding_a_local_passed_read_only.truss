@@ -1,0 +1,11 @@
+type Pair(first: String, second: String)
+
+fn first_length(pair: Pair) -> UInt64 {
+  pair.first.length()
+}
+
+test "a block yielding a local, passed read-only, leaves the local usable" {
+  let pair = Pair(first: "a string long enough to live on the heap".copy(), second: "second".copy())
+  assert first_length({ pair }) == 40
+  assert pair.first == "a string long enough to live on the heap"
+}

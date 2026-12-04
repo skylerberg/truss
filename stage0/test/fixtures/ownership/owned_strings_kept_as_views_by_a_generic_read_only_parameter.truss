@@ -1,0 +1,13 @@
+fn keep[Item: Plain](out: mut List[Item], items: List[Item])
+  requires items.length() > 0
+{
+  mut out.push(items[0])
+}
+
+fn f() -> UInt64 {
+  var owned = ["viewed by out".copy()]
+  var out: List[view String] = []
+  keep(mut out, items: owned)
+  owned = ["replacement".copy()]
+  out.length()
+}

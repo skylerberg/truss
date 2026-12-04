@@ -1,0 +1,8 @@
+fn both(
+  read: (fn() -> view List[String] modifies captures),
+  replace: (fn() modifies captures),
+) -> UInt64 {
+  let first = read()
+  replace()
+  first.length()
+}

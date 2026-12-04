@@ -1,0 +1,8 @@
+fn f() -> UInt64 {
+  var held: List[view String] = []
+  {
+    let owners = ["freed at the end of the block".copy()]
+    mut held.append_items(owners)
+  }
+  held.length()
+}

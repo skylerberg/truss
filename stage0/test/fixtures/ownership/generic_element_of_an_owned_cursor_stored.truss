@@ -1,0 +1,13 @@
+use standard.core
+
+fn extend_once[Element, Source: core.Cursor[Element = Element]](
+  target: mut List[Element],
+  items: own Source,
+)
+  uses Source.Uses
+{
+  var cursor = own items
+  if mut cursor.next() is Some(item) {
+    mut target.push(own item)
+  }
+}

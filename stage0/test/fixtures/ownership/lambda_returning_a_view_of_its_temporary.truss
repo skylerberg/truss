@@ -1,0 +1,11 @@
+fn make_text() -> String {
+  "hello world".copy()
+}
+
+fn apply(make: fn() -> view String) -> UInt64 {
+  make().length()
+}
+
+fn f() -> UInt64 {
+  apply(fn() { make_text() })
+}

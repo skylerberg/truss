@@ -1,0 +1,5 @@
+fn twice(visit: (fn() -> view List[String] modifies captures)) -> UInt64 {
+  let first = visit()
+  let _ = visit()
+  first.length()
+}

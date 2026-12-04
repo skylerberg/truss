@@ -1,0 +1,8 @@
+type Holder(name: String, items: List[String])
+
+fn f(slot: mut Option[Holder]) {
+  if mut slot is Some(holder) {
+    let _ = slot.copy()
+    holder.items = []
+  }
+}

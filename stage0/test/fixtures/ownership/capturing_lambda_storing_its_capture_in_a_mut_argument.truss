@@ -1,0 +1,12 @@
+fn fill(items: mut List[view String], make: fn(mut List[view String])) {
+  make(mut items)
+}
+
+fn f() -> UInt64 {
+  var kept: List[view String] = []
+  {
+    let local = "freed at the end of the block".copy()
+    fill(mut kept, make: fn(items) { mut items.push(local) })
+  }
+  kept.length()
+}

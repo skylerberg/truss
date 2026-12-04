@@ -456,3 +456,19 @@ let () =
         \  assert !are_numbers(table)\n\
          }\n"
         "test 0 passed\ntest 1 passed\n")
+
+let () =
+  Codegen_support.test "a type parameter bounded by `Plain` returns an `Array` element by value"
+    (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.generic_plain_array_returned_by_value
+        "test 0 passed\n")
+
+let () =
+  Codegen_support.test "a block yielding a local, passed read-only, leaves the local usable"
+    (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.block_yielding_a_local_passed_read_only
+        "test 0 passed\n");
+  Codegen_support.test "a block yielding a field, passed read-only, leaves the field usable"
+    (fun () ->
+      Codegen_support.expect_output Fixtures.Feature.block_yielding_a_field_passed_read_only
+        "test 0 passed\n")

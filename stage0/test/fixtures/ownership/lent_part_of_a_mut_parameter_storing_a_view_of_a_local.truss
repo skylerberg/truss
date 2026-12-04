@@ -1,0 +1,10 @@
+type Holder(viewed: view String)
+
+fn Holder.slot(mut self) lends mut view String {
+  mut self.viewed
+}
+
+fn fill(holder: mut Holder) {
+  let local = "freed when fill returns".copy()
+  mut holder.slot() = local
+}
