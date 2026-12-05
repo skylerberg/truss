@@ -4,7 +4,6 @@ val enter :
   State.symbolic_state ->
   entry:State.symbolic_state ->
   Mir.loop_clause list ->
-  holds:State.changed_part list ->
   changed:State.changed_part list ->
   t
 

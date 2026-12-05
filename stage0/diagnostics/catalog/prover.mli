@@ -66,7 +66,7 @@ type unbounded =
       editable : Path.t list;
       counts_units : bool;
     }
-  | Changing_cost of { is_amortized : bool; call : quoted; values : changed_part list }
+  | Changing_cost of { call : quoted; values : changed_part list }
   | Unbounded_iteration
 
 type postcondition_moment = At_return | Where_lent | At_lend_end

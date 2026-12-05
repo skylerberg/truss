@@ -390,12 +390,10 @@ fn describe_unbounded(
       }
       pieces
     }
-    ChangingCost(is_amortized, call, values) => {
-      let cost_name = if is_amortized { "amortized cost" } else { "cost" }
-      let dependency = if is_amortized { "the potential of " } else { "" }
+    ChangingCost(call, values) => {
       if values.is_empty() {
         [
-          diagnostic.Piece.Text("The prover cannot bound the ${cost_name} of `"),
+          diagnostic.Piece.Text("The prover cannot bound the cost of `"),
           quote_in(call),
           diagnostic.Piece.Text(
             "` by the values this loop does not mutate, so it cannot count the loop's cost: give the loop a `cost` clause.",
@@ -407,9 +405,9 @@ fn describe_unbounded(
           mut described_values.push(describe_changed_part(value))
         }
         var pieces: List[diagnostic.Piece[front_diagnostics.Node]] = [
-          diagnostic.Piece.Text("The ${cost_name} of `"),
+          diagnostic.Piece.Text("The cost of `"),
           quote_in(call),
-          diagnostic.Piece.Text("` depends on ${dependency}"),
+          diagnostic.Piece.Text("` depends on "),
         ]
         append_pieces(mut pieces, extra: join_with_and(described_values))
         mut pieces.push(

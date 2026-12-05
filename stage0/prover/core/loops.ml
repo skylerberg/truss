@@ -32,7 +32,6 @@ type for_loop = {
   element_call : (State.symbolic_state -> Logic.term) option;
   bind_element : State.symbolic_state -> Logic.term -> State.symbolic_state;
   compute_changed_in : State.symbolic_state -> State.changed_part list;
-  compute_changed_by_body : State.symbolic_state -> State.changed_part list;
   run_body :
     State.symbolic_state -> Logic.term -> State.symbolic_state list * State.symbolic_state list;
   bind_parts : State.symbolic_state -> State.symbolic_state;
@@ -87,11 +86,10 @@ let assume_invariants (symbolic_state : State.symbolic_state) clauses =
       Facts.assume symbolic_state term)
     (Validity.list_invariants clauses)
 
-let start_loop ?holds (symbolic_state : State.symbolic_state) ~entry clauses ~changed ~bind_parts
+let start_loop (symbolic_state : State.symbolic_state) ~entry clauses ~changed ~bind_parts
     ~prepare_head =
   check_loop_clauses entry clauses ~moment:On_entry;
-  let holds = Option.value holds ~default:changed in
-  let costs = Loop_costs.enter symbolic_state ~entry clauses ~holds ~changed in
+  let costs = Loop_costs.enter symbolic_state ~entry clauses ~changed in
   let havocked, preserved = Kernel.havoc symbolic_state changed in
   let head, iterations, prepared = prepare_head (bind_parts havocked) costs in
   let head = Loop_costs.enter_head head costs ~iterations in
@@ -286,11 +284,9 @@ let prove_cursor_loop ~(for_loop : for_loop) (symbolic_state : State.symbolic_st
       entry_measure
     |> Option.to_list
   in
-  let holds = for_loop.compute_changed_by_body symbolic_state in
   let start, head, iterations, (before, count) =
-    start_loop ~holds symbolic_state ~entry clauses
-      ~changed:(for_loop.compute_changed_in symbolic_state) ~bind_parts:for_loop.bind_parts
-      ~prepare_head:(fun head _ ->
+    start_loop symbolic_state ~entry clauses ~changed:(for_loop.compute_changed_in symbolic_state)
+      ~bind_parts:for_loop.bind_parts ~prepare_head:(fun head _ ->
         let before = declare_visited head element_type in
         let count = Models.make_sequence_length element_type before in
         let with_visited_head = State.with_visited head (Some before) in
@@ -317,7 +313,6 @@ let prove_cursor_loop ~(for_loop : for_loop) (symbolic_state : State.symbolic_st
             origin = Some next_origin;
             passed_place = Some cursor_access;
             type_ = cursor_type;
-            declared_type = cursor_type;
             term = cursor;
             is_lent_capture = false;
           };

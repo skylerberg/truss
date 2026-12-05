@@ -115,7 +115,7 @@ public type CircularProof =
 
 public type Unbounded =
   | UnstatedCosts(metric: language.Metric, callees: List[names.DefinitionId], counts_units: Bool)
-  | ChangingCost(is_amortized: Bool, call: Quoted, values: List[ChangedPart])
+  | ChangingCost(call: Quoted, values: List[ChangedPart])
   | UnboundedIteration
   derives Equal, Hash
 

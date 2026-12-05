@@ -238,7 +238,6 @@ type Passed(
   origin: Option[core.Origin],
   passed_place: Option[PassedPlace],
   value_type: types.Type,
-  declared_type: types.Type,
   term: logic.Term,
   is_lent_capture: Bool,
 )
@@ -318,7 +317,6 @@ type CallRecord(
   contract: Contract,
   values: List[Passed],
   required: logic.Term,
-  declared_result_type: types.Type,
   result_type: types.Type,
   may_abort: Bool,
   is_recursive: Bool,

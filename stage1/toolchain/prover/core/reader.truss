@@ -1279,12 +1279,6 @@ fn evaluate_call_values(
                 environment.bounds,
                 argument.value,
               ),
-              declared_type: substitute_declared_type(
-                scope.substitution,
-                context,
-                environment.bounds,
-                mir.extract_operand_type(argument.value),
-              ),
               term: term,
               is_lent_capture: argument.is_lent_capture,
             ),
@@ -2947,7 +2941,7 @@ fn read_while(
     assigned_ghosts: mir.list_assigned_ghosts_in_statement(statement),
   )
   check_loop_clauses(mut query, context, environment, scope, symbolic_state, clauses, moment: diagnostics.Moment.OnEntry)?
-  let loop_costs = enter_loop_costs(mut query, context, environment, scope, symbolic_state, entry: symbolic_state, clauses: clauses, holds: changed, changed: changed)?
+  let loop_costs = enter_loop_costs(mut query, context, environment, scope, symbolic_state, entry: symbolic_state, clauses: clauses, changed: changed)?
   let havocked = havoc_parts(mut query, context, environment, scope, symbolic_state, changed)?
   var start = LoopStart(costs: own loop_costs, preserved: havocked.preserved.copy())
   var base_head = own havocked.symbolic_state
@@ -3444,13 +3438,12 @@ fn prove_cursor_loop(
       }
     }
   let entry_model = find_cursor_model(mut query, symbolic_state)?
-  let contract = match next_callee.target {
+  match next_callee.target {
     DefinitionTarget(definition) => match definition.trait_method {
-      Some(_) => match definition.contract {
-        Some(found_contract) => found_contract.copy()
-        None =>
+      Some(_) =>
+        if definition.contract is None {
           return make_unsupported(location, diagnostics.Construct.UnreadableCursor(type_value: cursor_type.copy()))
-      }
+        }
       None => Panic.crash("Prover: a loop over `${types.show(context.declaration_table, cursor_type)}` pulls no `Cursor`")
     }
     FunctionValueTarget | IntrinsicTarget(..) =>
@@ -3491,24 +3484,6 @@ fn prove_cursor_loop(
     }
     None => []
   }
-  var next_costs: List[mir.Cost] = []
-  for clause_set in list_clause_sets(contract) {
-    mut next_costs.append_items(clause_set.costs)
-  }
-  var states_only_amortized_cost = false
-  for cost_item in next_costs {
-    if cost_item.is_amortized {
-      var has_non_amortized = false
-      for other in next_costs {
-        if !other.is_amortized && other.resource == cost_item.resource {
-          has_non_amortized = true
-        }
-      }
-      if !has_non_amortized {
-        states_only_amortized_cost = true
-      }
-    }
-  }
   let changed_in = compute_changed_parts(
     mut query.arena,
     context,
@@ -3519,11 +3494,6 @@ fn prove_cursor_loop(
     [loop_bindings.copy(), body.copy()],
     [cursor_place.copy()],
   )
-  let holds = if states_only_amortized_cost {
-    changed_in.copy()
-  } else {
-    compute_changed_parts(mut query.arena, context, environment.bounds, run, scope, symbolic_state, [loop_bindings.copy(), body.copy()])
-  }
   check_loop_clauses(
     mut query,
     context,
@@ -3533,7 +3503,7 @@ fn prove_cursor_loop(
     clauses: clauses,
     moment: diagnostics.Moment.OnEntry,
   )?
-  let loop_costs = enter_loop_costs(mut query, context, environment, entry_scope, symbolic_state, symbolic_state, clauses, holds, changed_in)?
+  let loop_costs = enter_loop_costs(mut query, context, environment, entry_scope, symbolic_state, symbolic_state, clauses, changed_in)?
   let havocked = havoc_parts(mut query, context, environment, scope, symbolic_state, changed_in)?
   var start = LoopStart(costs: own loop_costs, preserved: havocked.preserved.copy())
   var base_head = own havocked.symbolic_state
@@ -3589,7 +3559,6 @@ fn prove_cursor_loop(
         origin: Some(next_origin),
         passed_place: Some(cursor_access.copy()),
         value_type: cursor_type.copy(),
-        declared_type: cursor_type.copy(),
         term: cursor_term,
         is_lent_capture: false,
       ),
@@ -4009,7 +3978,7 @@ fn prove_range_loop(
     clauses: clauses,
     moment: diagnostics.Moment.OnEntry,
   )?
-  let loop_costs = enter_loop_costs(mut query, context, environment, entry_scope, symbolic_state, entry, clauses, holds: changed, changed: changed)?
+  let loop_costs = enter_loop_costs(mut query, context, environment, entry_scope, symbolic_state, entry, clauses, changed: changed)?
   let havocked = havoc_parts(mut query, context, environment, scope, symbolic_state, changed)?
   var start = LoopStart(costs: own loop_costs, preserved: havocked.preserved.copy())
   var base_head = own havocked.symbolic_state

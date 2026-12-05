@@ -319,10 +319,9 @@ let assume_ensures (call : call) ~(after : State.symbolic_state) ~changed ~appli
     None
     (Contracts.list_clause_sets call.contract)
 
-let spend (call : call) ~(before : State.symbolic_state) ~(after : State.symbolic_state) ~changed:_
-    ~result ~final:_ =
-  Amounts.spend_contract_call ~before ~after call.site call.callee call.definition call.contract
-    call.values ~is_recursive:call.is_recursive ~bind_state:(fun clauses ->
+let spend (call : call) (after : State.symbolic_state) ~result =
+  Amounts.spend_contract_call after call.site call.callee call.definition call.contract call.values
+    ~is_recursive:call.is_recursive ~bind_state:(fun clauses ->
       State.with_result (read_entry_state call.definition call.values after clauses) (Some result))
 
 let end_lend (call : call) ~applied ~result ~where_lent (ended : State.symbolic_state) final =
@@ -345,7 +344,7 @@ let end_lend (call : call) ~applied ~result ~where_lent (ended : State.symbolic_
         (assume_ensures call ~after:(enter after) ~changed ~applied ~result ~final:(Some final)
            (fun clause -> not (Lending.holds_where_lent clause))))
     (enter_instantiation call.at_call call.definition);
-  let after = spend call ~before:ended ~after ~changed ~result ~final:(Some final) in
+  let after = spend call after ~result in
   havoc.end_writes after;
   after
 
@@ -437,7 +436,7 @@ let call_contract (symbolic_state : State.symbolic_state) (site : Invocation.sit
                ~where_lent:(List.filter (fun (position, _) -> position <> 0) changed));
       }
   | (`Lends | `Returns), _ ->
-      let after = spend call ~before:symbolic_state ~after ~changed ~result ~final:None in
+      let after = spend call after ~result in
       havoc.end_writes after;
       { symbolic_state = after; result = returned; end_lend = None }
 

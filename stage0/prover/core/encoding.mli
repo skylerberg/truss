@@ -11,9 +11,6 @@ val find_constructors :
 val find_representation :
   State.environment -> Types.ty -> (string option * (string * Types.ty) list) list option
 
-val find_declared_fields :
-  State.environment -> Types.ty -> ((string option * string) * Types.ty) list option
-
 val find_storage_element : Types.ty -> Types.ty option
 
 val find_storage_wrapper :

@@ -768,7 +768,7 @@ fn call_contract(
     site.origin,
     recursive_callee,
   )?
-  let declared_result_type = substitute_declared_type(
+  let result_type = substitute_type(
     scope.substitution,
     context,
     environment.bounds,
@@ -790,8 +790,7 @@ fn call_contract(
     contract: contract.copy(),
     values: values.copy(),
     required: required,
-    declared_result_type: declared_result_type.copy(),
-    result_type: types.erase_views(declared_result_type),
+    result_type: own result_type,
     may_abort: callee_may_abort(mut query.callees, query.current, context, definition),
     is_recursive: recursive_callee is Some(_),
   )
@@ -1360,13 +1359,12 @@ fn apply_lend(
 {
   let location = locate_source(scope.source, site.origin)
   check_ruled_out_uses(mut query, context, environment, scope, symbolic_state, site.origin, callee.uses_capabilities)
-  let declared_result_type = substitute_declared_type(
+  let result_type = substitute_type(
     scope.substitution,
     context,
     environment.bounds,
     site.site_type,
   )
-  let result_type = types.erase_views(declared_result_type)
   match callee.target {
     IntrinsicTarget(..) => {}
     DefinitionTarget(_) | FunctionValueTarget => {

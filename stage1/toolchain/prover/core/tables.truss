@@ -13,5 +13,4 @@ type Stated =
   | MethodCostBound(symbol: logic.Symbol)
   | LawOf(trait_reference: types.TraitReference, value_type: logic.TypeId, law_name: String)
   | LawOfSmallerValues(trait_reference: types.TraitReference, value_type: logic.TypeId, law_name: String)
-  | PotentialOf(term: logic.Term)
   derives Equal, Hash

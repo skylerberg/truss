@@ -637,7 +637,7 @@ let spend_copy ?literal (symbolic_state : State.symbolic_state) ~(declared : Typ
           Logic.multiply (Models.make_sequence_length element (model_of term)) per_element)
         (find_sequence_model symbolic_state.environment symbolic_state.query ty)
     in
-    Counters.spend_operation symbolic_state (fun (counter : Costs.counter) ->
+    Counters.spend symbolic_state (fun (counter : Costs.counter) ->
         let make_unknown () = Counters.declare_unknown_amount symbolic_state counter in
         match (literal, counter.resource, counter.counting) with
         | None, Metric Time, Units -> (
@@ -669,14 +669,14 @@ let spend_wait_for_tasks (symbolic_state : State.symbolic_state) =
       | Metric Time -> Counters.declare_unknown_amount symbolic_state counter
       | Metric (Allocations | Allocated_bytes) | Calls _ -> Costs.zero)
 
-let spend_contract_call ~(before : State.symbolic_state) ~(after : State.symbolic_state)
-    (site : Invocation.site) (callee : Callee.t) (definition : Callee.definition)
-    (contract : State.contract) (values : State.passed list) ~is_recursive ~bind_state =
+let spend_contract_call (after : State.symbolic_state) (site : Invocation.site) (callee : Callee.t)
+    (definition : Callee.definition) (contract : State.contract) (values : State.passed list)
+    ~is_recursive ~bind_state =
   let declared_clauses = Contracts.list_clause_sets contract in
   let method_cost =
     lazy
-      (if has_method_cost before.environment definition then
-         Some (fun metric -> compute_method_cost before metric callee)
+      (if has_method_cost after.environment definition then
+         Some (fun metric -> compute_method_cost after metric callee)
        else None)
   in
   let list_metric_costs metric =
@@ -689,11 +689,11 @@ let spend_contract_call ~(before : State.symbolic_state) ~(after : State.symboli
   in
   let note_amount (counter : Costs.counter) amount =
     match counter.resource with
-    | Metric metric when Facts.is_home before ->
-        let private_state = Query.read_private_state before.query private_state in
+    | Metric metric when Facts.is_home after ->
+        let private_state = Query.read_private_state after.query private_state in
         private_state.call_amounts <-
           {
-            call = Facts.quote before.source site.origin;
+            call = Facts.quote after.source site.origin;
             callee = definition.path;
             states_cost = Option.is_some (Lazy.force method_cost) || list_metric_costs metric <> [];
             counter;
@@ -702,10 +702,10 @@ let spend_contract_call ~(before : State.symbolic_state) ~(after : State.symboli
           :: private_state.call_amounts
     | Metric _ | Calls _ -> ()
   in
-  Counters.spend_operation after ~note:note_amount (fun counter ->
+  Counters.spend after ~note:note_amount (fun counter ->
       compute_callee_amount ?method_cost:(Lazy.force method_cost)
         ?capability_method:definition.capability_method ~is_recursive ~clauses:declared_clauses
-        ~bind_state before.query after ~uses:callee.uses ~values counter)
+        ~bind_state after.query after ~uses:callee.uses ~values counter)
 
 let spend_call_without_a_contract (symbolic_state : State.symbolic_state) (callee : Callee.t) values
     =
@@ -714,13 +714,12 @@ let spend_call_without_a_contract (symbolic_state : State.symbolic_state) (calle
     | Definition { capability_method; _ } -> capability_method
     | Function_value | Intrinsic _ -> None
   in
-  Counters.spend_operation symbolic_state
+  Counters.spend symbolic_state
     (compute_callee_amount ?capability_method symbolic_state.query symbolic_state ~uses:callee.uses
        ~values)
 
 let spend_indirect_call ~(after : State.symbolic_state) ~location function_type called values =
-  Counters.spend_operation after
-    (compute_function_value_amount after ~location function_type called ~values)
+  Counters.spend after (compute_function_value_amount after ~location function_type called ~values)
 
 let spend_intrinsic (symbolic_state : State.symbolic_state) operation values =
-  Counters.spend_operation symbolic_state (compute_intrinsic_amount symbolic_state operation values)
+  Counters.spend symbolic_state (compute_intrinsic_amount symbolic_state operation values)

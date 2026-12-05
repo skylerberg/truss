@@ -9,14 +9,14 @@ val assumes_recursive_costs : Query.t -> Logic.term -> bool
 val read_lambda_cost : Query.t -> Logic.term -> Language.Metric.t -> Logic.term option
 val lookup_spent : State.symbolic_state -> Costs.counter -> Logic.term
 val read_condition : State.symbolic_state -> Costs.counter -> Types.condition
-val spend : State.symbolic_state -> (Costs.counter -> Logic.term) -> State.symbolic_state
-val declare_unknown_amount : State.symbolic_state -> Costs.counter -> Logic.term
 
-val spend_operation :
+val spend :
   State.symbolic_state ->
   ?note:(Costs.counter -> Logic.term -> unit) ->
   (Costs.counter -> Logic.term) ->
   State.symbolic_state
+
+val declare_unknown_amount : State.symbolic_state -> Costs.counter -> Logic.term
 
 val spend_quantifier :
   State.symbolic_state ->
