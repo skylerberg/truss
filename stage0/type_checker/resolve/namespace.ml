@@ -466,3 +466,29 @@ let declare_module symbols ~visible_packages (files : parsed_file list) =
     law_proofs = list_law_proofs symbols (written @ derived);
     diagnostics = List.concat_map snd derived_files;
   }
+
+type inherited_method = { key : Names.key; synthesized_from : Names.key }
+
+let list_method_names (members : Names.key list) =
+  List.filter_map
+    (fun (member : Names.key) ->
+      match member.path with Method { name; _ } -> Some name | _ -> None)
+    members
+
+let list_inherited_methods ~(impl : Names.key) ~impl_members ~(trait : Names.declaration)
+    ~trait_members =
+  if trait.kind <> Trait then []
+  else
+    let written_methods = list_method_names impl_members in
+    List.filter_map
+      (fun (member : Names.key) ->
+        match member.path with
+        | Method { name; _ } when not (List.mem name written_methods) ->
+            Some
+              {
+                key =
+                  { module_ = impl.module_; path = Method { owner = impl.path; name }; ordinal = 0 };
+                synthesized_from = member;
+              }
+        | _ -> None)
+      trait_members

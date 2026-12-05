@@ -27,4 +27,14 @@ val declare_module :
   module_declarations
 
 val find_impl_heads : Names.symbol_table -> Path.t -> (Path.t * Path.t) option
+
+type inherited_method = { key : Names.key; synthesized_from : Names.key }
+
+val list_inherited_methods :
+  impl:Names.key ->
+  impl_members:Names.key list ->
+  trait:Names.declaration ->
+  trait_members:Names.key list ->
+  inherited_method list
+
 val compare_key : Names.key -> Names.key -> int

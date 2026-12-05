@@ -30,13 +30,8 @@ type written = {
 val written_origin : int
 val inherited_method_origin : int
 
-val encode_synthesized :
-  origin:int ->
-  kind:Names.kind ->
-  Names.key ->
-  synthesized_from:int ->
-  container:int option ->
-  Store.definition
+val encode_inherited_method :
+  container:int -> Resolve.Namespace.inherited_method -> Store.definition
 
 val decode_key : string -> Names.key
 val decode_entry : Store.entry -> Names.entry

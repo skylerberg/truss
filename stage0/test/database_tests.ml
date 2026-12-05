@@ -3158,6 +3158,15 @@ let () =
       (replace_in
          ~sub:"impl Shape for Square {\n  fn side(self) -> Int64 {\n    self.side\n  }\n}\n"
          ~by:"" before);
+  let writes_doubled =
+    replace_in ~sub:"    self.side\n  }\n}\n"
+      ~by:"    self.side\n  }\n  fn doubled(self) -> Int64 {\n    self.side + self.side\n  }\n}\n"
+      before
+  in
+  expect_propagation_equals_cold "an impl that writes a method it inherited" ~before
+    ~after:writes_doubled;
+  expect_propagation_equals_cold "an impl that stops writing a method it inherited"
+    ~before:writes_doubled ~after:before;
   expect_propagation_equals_cold "a removed import" ~before
     ~after:
       (replace_in ~sub:"tools.helper()" ~by:"1" (replace_in ~sub:"use app.tools\n" ~by:"" before));

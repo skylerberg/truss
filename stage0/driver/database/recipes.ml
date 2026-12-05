@@ -1268,22 +1268,14 @@ let run_synthesize (database : Tracker.t) (impl : Store.definition) =
     Tracker.record database Synthesize impl.id (fun recorder ->
         let names = Lookups.make_names database recorder in
         match Option.bind trait names.find_key with
-        | Some trait_key when (names.read_declaration trait_key).kind = Trait ->
-            List.filter_map
-              (fun (member : Names.key) ->
-                match member.path with
-                | Method { name; _ } ->
-                    let method_ = Path.Method { owner = key.path; name } in
-                    if Option.is_some (names.find_key method_) then None
-                    else
-                      Some
-                        (Declarations.encode_synthesized
-                           ~origin:Declarations.inherited_method_origin ~kind:Method
-                           { module_ = key.module_; path = method_; ordinal = 0 }
-                           ~synthesized_from:(Ids.of_key member) ~container:(Some impl.id))
-                | _ -> None)
-              (names.list_contained trait_key)
-        | Some _ | None -> [])
+        | Some trait_key ->
+            List.map
+              (Declarations.encode_inherited_method ~container:impl.id)
+              (Resolve.Namespace.list_inherited_methods ~impl:key
+                 ~impl_members:(names.list_contained key)
+                 ~trait:(names.read_declaration trait_key)
+                 ~trait_members:(names.list_contained trait_key))
+        | None -> [])
   in
   let synthesized_before = list_synthesized_methods database impl in
   let has_row rows (row : Store.definition) =

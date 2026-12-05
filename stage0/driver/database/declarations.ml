@@ -426,12 +426,12 @@ let encode_definition ~text (declared : Resolve.Namespace.declared_definition) :
       syntax_errors = marshal item.positions.syntax_errors;
     } )
 
-let encode_synthesized ~origin ~(kind : Names.kind) (key : Names.key) ~synthesized_from ~container :
-    Store.definition =
+let encode_inherited_method ~container
+    ({ key; synthesized_from } : Resolve.Namespace.inherited_method) : Store.definition =
   let member =
     match key.path with
-    | Method { name; _ } | Member_constant { name; _ } -> Some name
-    | Top _ | Default _ | Impl _ | Test _ | Law_proof _ | Unresolved _ -> None
+    | Method { name; _ } -> Some name
+    | Top _ | Member_constant _ | Default _ | Impl _ | Test _ | Law_proof _ | Unresolved _ -> None
   in
   {
     id = Ids.of_key key;
@@ -442,12 +442,12 @@ let encode_synthesized ~origin ~(kind : Names.kind) (key : Names.key) ~synthesiz
     ordinal = key.ordinal;
     name = Path.show key.path;
     member;
-    kind = rank kinds kind;
+    kind = rank kinds Method;
     visibility = rank visibilities Private;
     is_generic = false;
-    origin;
-    synthesized_from = Some synthesized_from;
-    container;
+    origin = inherited_method_origin;
+    synthesized_from = Some (Ids.of_key synthesized_from);
+    container = Some container;
     file = None;
     position = None;
     base = None;
