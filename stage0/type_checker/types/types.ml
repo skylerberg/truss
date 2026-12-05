@@ -943,6 +943,17 @@ let make_signature_substitution (signature : signature) instantiation =
     (make_substitution signature.generics instantiation.type_arguments)
     (make_capability_substitution signature.capability_parameters instantiation.capability_arguments)
 
+let make_signature_renaming ~(declared : signature) ~(written : signature) =
+  let capability_renaming =
+    make_capability_substitution declared.capability_parameters
+      (list_capability_arguments written.capability_parameters)
+  in
+  if List.length declared.generics = List.length written.generics then
+    combine_substitutions
+      (make_substitution declared.generics (list_generic_arguments written.generics))
+      capability_renaming
+  else capability_renaming
+
 let make_trait_substitution generics ~self (reference : trait_reference) =
   bind_argument
     (make_self_parameter reference.trait)

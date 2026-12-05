@@ -1,0 +1,10 @@
+trait Base {
+  fn apply[Out](self, value: Out, f: (fn(Out) -> Int64 uses generic Granted)) -> Int64
+    uses generic Granted
+}
+
+trait Strong: Base {
+  fn apply[Mapped](self, value: Mapped, f: (fn(Mapped) -> Int64 uses generic Allowed)) -> Int64
+    uses generic Allowed
+    ensures result >= 0
+}

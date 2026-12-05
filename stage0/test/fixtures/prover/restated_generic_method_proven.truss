@@ -1,0 +1,49 @@
+fn is_non_negative[Number: SignedInteger](value: Number) -> Bool
+  ensures result == (value >= 0)
+{
+  value >= 0
+}
+
+trait Base {
+  fn pass[Out](self, value: Int64) -> Int64
+  fn forward[Out: Equal](self, value: own Out) -> Out
+  fn clamp[Number: SignedInteger](self, value: Number) -> Number
+    requires value >= 0
+}
+
+trait Strong: Base {
+  fn pass[Out](self, value: Int64) -> Int64
+    ensures result == value
+  fn forward[Mapped: Equal](self, value: own Mapped) -> Mapped
+    ensures result == value
+  fn clamp[Width: SignedInteger](self, value: Width) -> Width
+    ensures is_non_negative(result)
+}
+
+type Item(value: Int64)
+
+impl Base for Item {
+  fn pass[Other](self, value: Int64) -> Int64 {
+    value
+  }
+  fn forward[Other: Equal](self, value: own Other) -> Other {
+    value
+  }
+  fn clamp[Scalar: SignedInteger](self, value: Scalar) -> Scalar {
+    value
+  }
+}
+
+impl Strong for Item {}
+
+fn forward_through_bound[Provider: Strong, Value: Equal](provider: Provider, value: own Value) -> Value
+  ensures result == value
+{
+  provider.forward(own value)
+}
+
+fn forward_through_item[Value: Equal](item: Item, value: own Value) -> Value
+  ensures result == value
+{
+  item.forward(own value)
+}

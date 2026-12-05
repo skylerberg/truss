@@ -1,0 +1,8 @@
+trait Base {
+  fn fill[count: UInt64](self, input: Array[Int64, count]) -> Array[Int64, count]
+}
+
+trait Strong: Base {
+  fn fill[Element](self, input: Int64) -> Int64
+    ensures result == input
+}

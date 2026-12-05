@@ -1,0 +1,25 @@
+fn is_small[Number: SignedInteger](value: Number) -> Bool
+  ensures result == (value <= 127)
+{
+  value <= 127
+}
+
+trait Base {
+  fn pass[Number: SignedInteger](self, value: Number) -> Number
+    requires value >= 0
+}
+
+trait Strong: Base {
+  fn pass[Width: SignedInteger](self, value: Width) -> Width
+    ensures is_small(result)
+}
+
+type Item()
+
+impl Base for Item {
+  fn pass[Scalar: SignedInteger](self, value: Scalar) -> Scalar {
+    value
+  }
+}
+
+impl Strong for Item {}

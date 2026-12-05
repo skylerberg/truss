@@ -1,0 +1,8 @@
+trait Base {
+  fn pass[Out](self, value: Int64) -> Int64
+}
+
+trait Strong: Base {
+  fn pass[First, Second](self, value: Int64) -> Int64
+    ensures result == value
+}

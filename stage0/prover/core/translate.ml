@@ -332,23 +332,22 @@ let make_run ~substitution ~condition ?ruled_out ?blocked_holders (lookups : Loo
   { environment; signature; is_specification_only; available }
 
 let resolve_clause_sets (environment : State.environment) (query : Query.t) (source : State.source)
-    ~path (contract : Mir.contract) =
+    ~path ~substitution (contract : Mir.contract) =
   List.iter
     (fun (measure : Mir.formula) ->
-      ignore
-        (Conditions.decide environment query ~substitution:Types.no_substitution measure.holds_when))
+      ignore (Conditions.decide environment query ~substitution measure.holds_when))
     contract.decreases;
   let keep_clauses = Conditions.keep_holding environment query in
-  let keep_inherited (clauses, substitution) = (keep_clauses ~substitution clauses, substitution) in
+  let keep_inherited (clauses, clause_substitution) =
+    let clause_substitution = Types.substitute_substitution substitution clause_substitution in
+    (keep_clauses ~substitution:clause_substitution clauses, clause_substitution)
+  in
   let inherited = Option.map keep_inherited (Contracts.find_inherited_clauses environment path) in
   let added = List.map keep_inherited (Contracts.list_added_clauses environment path) in
   let own, clause_sets =
     match Contracts.find_function_contract environment path with
     | Some resolved ->
-        let own =
-          keep_clauses ~substitution:Types.no_substitution
-            { resolved.callee_clauses with callee = source }
-        in
+        let own = keep_clauses ~substitution { resolved.callee_clauses with callee = source } in
         ( own,
           Contracts.list_clause_sets
             {
@@ -420,7 +419,7 @@ let enter_function ~substitution ~condition ?ruled_out ?blocked_holders (lookups
   in
   let environment = run.environment in
   let own, inherited, added, clause_sets =
-    resolve_clause_sets environment query source ~path contract
+    resolve_clause_sets environment query source ~path ~substitution contract
   in
   let pair_up (clauses : State.clauses) terms =
     match (parameters, terms) with

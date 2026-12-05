@@ -166,6 +166,8 @@ module Conformance : sig
 
   val make_expected_signature :
     Lookups.t -> ?written:Types.signature -> implemented_method -> Types.signature
+
+  val rename_as_written : Types.signature -> Types.signature -> Types.signature
 end
 
 val read_signature : Lookups.t -> Path.t -> Types.signature option

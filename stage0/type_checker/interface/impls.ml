@@ -274,17 +274,7 @@ let read_trait_signature lookups (implemented : implemented_method) =
     ~name:implemented.declared.method_name
 
 let rename_as_written (declared : Types.signature) (written : Types.signature) =
-  let capability_renaming =
-    Types.make_capability_substitution declared.capability_parameters
-      (Types.list_capability_arguments written.capability_parameters)
-  in
-  let renaming =
-    if List.length declared.generics = List.length written.generics then
-      Types.combine_substitutions
-        (Types.make_substitution declared.generics (Types.list_generic_arguments written.generics))
-        capability_renaming
-    else capability_renaming
-  in
+  let renaming = Types.make_signature_renaming ~declared ~written in
   let renamed = Types.substitute_signature renaming declared in
   {
     renamed with
@@ -1138,6 +1128,7 @@ module Conformance = struct
   let normalize_capabilities_in_impl = normalize_capabilities_in_impl
   let normalize_signature_in_impl = normalize_signature_in_impl
   let make_expected_signature = make_expected_signature
+  let rename_as_written = rename_as_written
 end
 
 let rec resolve_evidence lookups substitution ~self_type ~trait (evidence : Types.evidence) :

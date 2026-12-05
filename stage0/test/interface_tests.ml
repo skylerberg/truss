@@ -438,7 +438,36 @@ let () =
         "types.signature_mismatch");
   Harness.test "an impl of a trait that restates a method does not give the method" (fun () ->
       expect_one_diagnostic Fixtures.Interface.impl_giving_a_restated_method "types.extra_member"
-        ~says:"Give `next` in the `impl` of `standard.core.Cursor` for `Countdown`." ~at:("next", 2))
+        ~says:"Give `next` in the `impl` of `standard.core.Cursor` for `Countdown`." ~at:("next", 2));
+  Harness.test "a restated method may declare and rename method-level generic parameters" (fun () ->
+      expect_no_diagnostics [ ("app.main", Fixtures.Interface.subtrait_restating_generic_methods) ]);
+  Harness.test "a restated generic method rejects mismatched generic arity" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.subtrait_restating_generic_method_with_wrong_arity
+        "types.signature_mismatch"
+        ~says:"so it has the signature `pass[Out](self, value: Int64) -> Int64`");
+  Harness.test "a restated generic method rejects an added bound" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.subtrait_restating_generic_method_with_added_bound
+        "types.signature_mismatch"
+        ~says:"so it has the signature `pass[Mapped](self, value: Int64) -> Int64`");
+  Harness.test "a restated generic method rejects a dropped bound" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.subtrait_restating_generic_method_with_dropped_bound
+        "types.signature_mismatch"
+        ~says:"so it has the signature `pass[Mapped: Copyable](self, value: Int64) -> Int64`");
+  Harness.test "a restated value generic rejects a type generic parameter" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.subtrait_restating_value_generic_as_type_generic
+        "types.signature_mismatch"
+        ~says:
+          "so it has the signature `fill[count: UInt64](self, input: Array[Int64, count]) -> \
+           Array[Int64, count]`");
+  Harness.test "a restated generic method rejects a swapped generic result type" (fun () ->
+      expect_one_diagnostic Fixtures.Interface.subtrait_restating_generic_method_with_swapped_result
+        "types.signature_mismatch"
+        ~says:
+          "so it has the signature `choose[Left, Right](self, first: Left, second: Right) -> Left`");
+  Harness.test "a restated generic method rejects a renamed capability parameter" (fun () ->
+      expect_one_diagnostic
+        Fixtures.Interface.subtrait_restating_generic_method_with_renamed_capability
+        "types.signature_mismatch")
 
 let expect_signature_mismatch text ~declared =
   expect_one_diagnostic text "types.signature_mismatch" ~says:declared

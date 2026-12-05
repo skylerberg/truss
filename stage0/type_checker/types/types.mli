@@ -206,7 +206,6 @@ type generic_kind = Type_generic of trait_reference list | Value_generic
 type generic = { generic : parameter; kind : generic_kind }
 
 val list_generic_arguments : generic list -> argument list
-val list_capability_arguments : parameter list -> (string * capability_set) list
 val list_bounds : generic list -> parameter -> trait_reference list
 val make_substitution : generic list -> argument list -> substitution
 val make_capability_substitution : parameter list -> (string * capability_set) list -> substitution
@@ -245,6 +244,7 @@ type instantiation = {
 val no_instantiation : instantiation
 val substitute_instantiation : substitution -> instantiation -> instantiation
 val make_signature_substitution : signature -> instantiation -> substitution
+val make_signature_renaming : declared:signature -> written:signature -> substitution
 val make_trait_substitution : generic list -> self:ty -> trait_reference -> substitution
 val map_bounds : (trait_reference list -> trait_reference list) -> generic list -> generic list
 val map_signature : (ty -> ty) -> signature -> signature

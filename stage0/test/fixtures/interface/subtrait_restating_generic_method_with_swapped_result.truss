@@ -1,0 +1,8 @@
+trait Base {
+  fn choose[First, Second](self, first: First, second: Second) -> First
+}
+
+trait Strong: Base {
+  fn choose[Left, Right](self, first: Left, second: Right) -> Right
+    ensures true
+}

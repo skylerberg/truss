@@ -549,7 +549,8 @@ let check_restated (state : Checking.state) (signature : Syntax.signature) ~has_
         in
         let expected =
           name_signature_declaring_traits state.lookups
-            (Types.substitute_signature substitution original)
+            (Types.substitute_signature substitution
+               (Impls.Conformance.rename_as_written original written))
         and written = name_signature_declaring_traits state.lookups written in
         let implies =
           Impls.implies_condition state.lookups

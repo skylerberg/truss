@@ -225,19 +225,7 @@ let bind_method_parameters (environment : State.environment) ~declared ~written 
       Interface.Definition.find_declared_signature lookups written )
   with
   | Some declared, Some written ->
-      let capability_renaming =
-        Types.make_capability_substitution declared.capability_parameters
-          (Types.list_capability_arguments written.capability_parameters)
-      in
-      let renaming =
-        if List.length declared.generics = List.length written.generics then
-          Types.combine_substitutions
-            (Types.make_substitution declared.generics
-               (Types.list_generic_arguments written.generics))
-            capability_renaming
-        else capability_renaming
-      in
-      Types.combine_substitutions substitution renaming
+      Types.combine_substitutions substitution (Types.make_signature_renaming ~declared ~written)
   | _ -> substitution
 
 let find_inherited_clauses (environment : State.environment) (path : Path.t) =

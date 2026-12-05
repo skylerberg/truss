@@ -1,0 +1,8 @@
+trait Base {
+  fn pass[Out: Copyable](self, value: Int64) -> Int64
+}
+
+trait Strong: Base {
+  fn pass[Mapped](self, value: Int64) -> Int64
+    ensures result == value
+}

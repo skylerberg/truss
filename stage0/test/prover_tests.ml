@@ -799,6 +799,17 @@ let () =
       expect_not_proven Fixtures.Prover.restated_cost_that_the_contract_breaks "prover.cost");
   Harness.test "an impl whose method's cost meets the restated cost is proven" (fun () ->
       expect_proven Fixtures.Prover.restated_cost_that_the_contract_keeps);
+  Harness.test "a restated generic method's postconditions are proven and available at callers"
+    (fun () -> expect_proven Fixtures.Prover.restated_generic_method_proven);
+  Harness.test "a restated generic method rejects an impl that violates its postcondition"
+    (fun () ->
+      expect_not_proven Fixtures.Prover.restated_generic_method_failing_ensures "prover.ensures"
+        ~says:"`Strong`'s `result == value` may not hold when the method returns here");
+  Harness.test
+    "a restated SignedInteger generic method instantiates its postcondition for each integer type"
+    (fun () ->
+      expect_codes Fixtures.Prover.restated_signed_integer_method_failing_ensures
+        [ "prover.ensures"; "prover.ensures"; "prover.ensures" ]);
   Harness.test "a clause with a condition is proven with the condition's bounds" (fun () ->
       expect_proven Fixtures.Infer.clause_calling_a_method_of_its_condition;
       expect_not_proven Fixtures.Prover.conditional_ensures_broken "prover.ensures");

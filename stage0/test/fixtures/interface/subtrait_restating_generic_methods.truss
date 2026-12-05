@@ -1,0 +1,51 @@
+trait Base {
+  fn pass[Out](self, value: Int64) -> Int64
+  fn forward[Out: Copyable + Equal](self, value: own Out) -> Out
+  fn fill[count: UInt64](self, input: Array[Int64, count]) -> Array[Int64, count]
+  fn apply[Out](self, value: Out, f: (fn(Out) -> Int64 uses generic Granted)) -> Int64
+    uses generic Granted
+  fn guarded[Out](self, value: Out) -> Int64
+    uses Panic unless Out: Copyable
+}
+
+trait Strong: Base {
+  fn pass[Out](self, value: Int64) -> Int64
+    ensures result == value
+  fn forward[Mapped: Equal + Copyable](self, value: own Mapped) -> Mapped
+    ensures result == value
+  fn fill[length: UInt64](self, input: Array[Int64, length]) -> Array[Int64, length]
+    ensures forall i in 0..length => result[i] == input[i]
+  fn apply[Mapped](self, value: Mapped, f: (fn(Mapped) -> Int64 uses generic Granted)) -> Int64
+    uses generic Granted
+    ensures result >= 0
+  fn guarded[Mapped](self, value: Mapped) -> Int64
+    uses Panic unless Mapped: Copyable
+    ensures result >= 0
+}
+
+type Item(value: Int64)
+
+impl Base for Item {
+  fn pass[Other](self, value: Int64) -> Int64 {
+    value
+  }
+  fn forward[Other: Copyable + Equal](self, value: own Other) -> Other {
+    value
+  }
+  fn fill[size: UInt64](self, input: Array[Int64, size]) -> Array[Int64, size] {
+    input
+  }
+  fn apply[Other](self, value: Other, f: (fn(Other) -> Int64 uses generic Granted)) -> Int64
+    uses generic Granted
+  {
+    let n = f(value)
+    if n < 0 { 0 } else { n }
+  }
+  fn guarded[Other](self, value: Other) -> Int64
+    uses Panic unless Other: Copyable
+  {
+    0
+  }
+}
+
+impl Strong for Item {}
