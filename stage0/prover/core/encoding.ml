@@ -67,8 +67,8 @@ let find_type_interface (environment : State.environment) (ty : Types.ty) =
       | _ -> None)
   | _ -> None
 
-let unpack_constructors ?(erase_views = true) (interface : Types.type_interface) substitution =
-  let substitute = if erase_views then Types.substitute_erased else Types.substitute in
+let unpack_constructors (interface : Types.type_interface) substitution =
+  let substitute = Types.substitute_erased in
   let list_fields (list : Types.field list) =
     List.sort compare
       (List.map
@@ -153,22 +153,6 @@ let is_hidden_from (lookups : Lookups.t) ~(current : Path.t) (ty : Types.ty) =
 let find_field_type (environment : State.environment) ty variant field =
   Option.bind (find_constructors environment ty) (fun shape ->
       Option.bind (List.assoc_opt variant shape) (List.assoc_opt field))
-
-let find_declared_fields (environment : State.environment) (declared : Types.ty) =
-  match declared with
-  | Types.Tuple elements ->
-      Some (List.mapi (fun index element -> ((None, string_of_int index), element)) elements)
-  | _ ->
-      Option.map
-        (fun (interface, substitution) ->
-          match unpack_constructors ~erase_views:false interface substitution with
-          | Some constructors ->
-              List.concat_map
-                (fun (variant, fields) ->
-                  List.map (fun (field, field_type) -> ((variant, field), field_type)) fields)
-                constructors
-          | None -> [])
-        (find_type_interface environment declared)
 
 let find_storage_element = function
   | Types.Named { path; arguments = [ Types.Type element ] }

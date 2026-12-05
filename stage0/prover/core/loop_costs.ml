@@ -23,27 +23,13 @@ type t = {
   changed : State.changed_part list;
 }
 
-let read_declared_part_type (environment : State.environment) (part : State.changed_part) =
-  List.fold_left
-    (fun declared field ->
-      match
-        Option.bind
-          (Encoding.find_declared_fields environment declared)
-          (List.assoc_opt (None, field))
-      with
-      | Some field_type -> field_type
-      | None ->
-          Facts.raise_bug "a loop changes the field `%s`, which `%s` does not declare" field
-            (Types.show declared))
-    part.declared_root_type part.fields
-
 let measure_held_gains (entry : State.symbolic_state) (changed : State.changed_part list) =
   let held =
     List.filter_map
       (fun part ->
         Option.map
-          (fun _ ->
-            ( read_declared_part_type entry.environment part,
+          (fun (ty, _) ->
+            ( ty,
               fun (at : State.symbolic_state) -> Option.map snd (Encoding.find_changed_part at part)
             ))
           (Encoding.find_changed_part entry part))
@@ -149,9 +135,9 @@ let check_entry (symbolic_state : State.symbolic_state) costs =
       | Per_iteration _ -> ())
     costs
 
-let enter (symbolic_state : State.symbolic_state) ~entry clauses ~holds ~changed =
+let enter (symbolic_state : State.symbolic_state) ~entry clauses ~changed =
   let costs =
-    list_loop_costs symbolic_state clauses ~held_gains:(measure_held_gains symbolic_state holds)
+    list_loop_costs symbolic_state clauses ~held_gains:(measure_held_gains symbolic_state changed)
   in
   check_entry entry costs;
   {
@@ -234,7 +220,6 @@ let explain_changing_cost (head : State.symbolic_state) (call : Amounts.call_amo
   in
   Changing_cost
     {
-      is_amortized = false;
       call = call.call;
       values =
         List.filter_map

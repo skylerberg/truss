@@ -113,7 +113,6 @@ and body_exits = { returns : function_exit list; lends : lent_part list }
 type changed_part = {
   root : Locals.local;
   root_description : Catalog.Prover.value;
-  declared_root_type : Types.ty;
   fields : string list;
 }
 
@@ -128,7 +127,6 @@ type passed = {
   origin : Source.origin option;
   passed_place : passed_place option;
   type_ : Types.ty;
-  declared_type : Types.ty;
   term : Logic.term;
   is_lent_capture : bool;
 }

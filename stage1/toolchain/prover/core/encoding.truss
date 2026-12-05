@@ -14,8 +14,6 @@ type IndexedFieldType(field: types.FieldIndex, field_type: types.Type)
 
 type ConstructorShape(variant: Option[types.VariantIndex], fields: List[IndexedFieldType])
 
-type DeclaredFieldEntry(variant: Option[types.VariantIndex], field: types.FieldIndex, field_type: types.Type)
-
 type StorageWrapper(field: types.FieldIndex, field_type: types.Type, element: types.Type)
 
 type TypedTerm(value_type: types.Type, term: logic.Term)
@@ -292,17 +290,12 @@ fn find_visible_type_memo(
 fn unpack_constructors(
   shape: types.Shape,
   substitution: types.Substitution,
-  erase_views: Bool = true,
 ) -> Option[List[ConstructorShape]] {
   match shape {
     Record(fields) => {
       var converted: List[IndexedFieldType] = List.with_capacity(fields.length())
       for field_index, field in fields.enumerate() {
-        let field_type = if erase_views {
-          types.substitute_erased(substitution, field.field_type)
-        } else {
-          types.substitute(substitution, field.field_type)
-        }
+        let field_type = types.substitute_erased(substitution, field.field_type)
         mut converted.push(
           IndexedFieldType(field: types.FieldIndex(index: field_index), field_type: own field_type),
         )
@@ -316,11 +309,7 @@ fn unpack_constructors(
         match variant.fields {
           Some(fields) => {
             for field_index, field in fields.enumerate() {
-              let field_type = if erase_views {
-                types.substitute_erased(substitution, field.field_type)
-              } else {
-                types.substitute(substitution, field.field_type)
-              }
+              let field_type = types.substitute_erased(substitution, field.field_type)
               mut converted.push(
                 IndexedFieldType(field: types.FieldIndex(index: field_index), field_type: own field_type),
               )
@@ -491,50 +480,6 @@ fn find_field_type(
     }
     None => None
   }
-}
-
-fn find_declared_fields(
-  interface_table: interface.InterfaceTable,
-  declared: types.Type,
-) -> Option[List[DeclaredFieldEntry]]
-  uses Panic
-{
-  match find_type_interface_for(interface_table, declared) {
-    Some(visible) => match
-      unpack_constructors(visible.type_interface.shape, visible.substitution, erase_views: false)
-    {
-      Some(constructors) => {
-        var entries: List[DeclaredFieldEntry] = []
-        for shape in constructors {
-          for entry in shape.fields {
-            mut entries.push(
-              DeclaredFieldEntry(
-                variant: shape.variant,
-                field: entry.field,
-                field_type: entry.field_type.copy(),
-              ),
-            )
-          }
-        }
-        Some(own entries)
-      }
-      None => Some([])
-    }
-    None => None
-  }
-}
-
-fn find_declared_field_entry(
-  entries: List[DeclaredFieldEntry],
-  variant: Option[types.VariantIndex],
-  field: types.FieldIndex,
-) -> Option[types.Type] {
-  for entry in entries {
-    if entry.variant == variant && entry.field == field {
-      return Some(entry.field_type.copy())
-    }
-  }
-  None
 }
 
 fn find_storage_element(value_type: types.Type) -> Option[types.Type] {

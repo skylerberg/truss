@@ -20,7 +20,7 @@ type LoopCostRule =
   | ClauseBound(written: mir.Cost)
   | PerIteration(rules: List[GainPerRule], one_iteration_bound: Option[OneIterationBound])
 
-type HeldGainPart(declared_type: types.Type, part: ChangedPart)
+type HeldGainPart(value_type: types.Type, part: ChangedPart)
 
 type HeldGainMeasurement(
   held: List[HeldGainPart],
@@ -42,28 +42,6 @@ type LoopCosts(
   changed: List[ChangedPart],
 )
 
-fn read_declared_part_type(interface_table: interface.InterfaceTable, part: ChangedPart) -> types.Type
-  uses Panic
-{
-  var declared = part.declared_root_type.copy()
-  for field in part.fields {
-    let entry_type = match find_declared_fields(interface_table, declared) {
-      Some(fields) => find_declared_field_entry(fields, variant: None, field: field)
-      None => None
-    }
-    match own entry_type {
-      Some(field_type) => {
-        declared = own field_type
-      }
-      None =>
-        Panic.crash(
-          "Prover: a loop changes the field `${field}`, which `${types.show_unnamed(declared)}` does not declare",
-        )
-    }
-  }
-  declared
-}
-
 fn measure_declared_held(
   query: mut Query,
   context: ProverContext,
@@ -77,7 +55,7 @@ fn measure_declared_held(
   var total = cost_zero()
   for entry in held {
     if find_changed_part(mut query.arena, scope, at, context, environment, entry.part) is Some(found) {
-      let pot = compute_declared_potential(mut query, context, environment, scope, symbolic_state: at, value_type: entry.declared_type, term: found.term)?
+      let pot = compute_declared_potential(mut query, context, environment, scope, symbolic_state: at, value_type: entry.value_type, term: found.term)?
       total = logic.add(mut query.arena, total, right: pot)
     }
   }
@@ -200,17 +178,16 @@ fn enter_loop_costs(
   symbolic_state: SymbolicState,
   entry: SymbolicState,
   clauses: List[mir.LoopClause],
-  holds: List[ChangedPart],
   changed: List[ChangedPart],
 ) -> Result[LoopCosts, ProverAbort]
   uses Panic, RunForever
 {
   var held_parts: List[HeldGainPart] = []
-  for part in holds {
-    if find_changed_part(mut query.arena, scope, symbolic_state, context, environment, part) is Some(_) {
+  for part in changed {
+    if find_changed_part(mut query.arena, scope, symbolic_state, context, environment, part) is Some(found) {
       mut held_parts.push(
         HeldGainPart(
-          declared_type: read_declared_part_type(context.interface_table, part),
+          value_type: found.value_type.copy(),
           part: part.copy(),
         ),
       )
@@ -220,7 +197,7 @@ fn enter_loop_costs(
   if !symbolic_state.spent.is_empty() {
     var holds_potential = false
     for held_entry in held_parts {
-      if has_declared_potential(mut query.type_declarations, context, value_type: held_entry.declared_type) {
+      if has_declared_potential(mut query.type_declarations, context, value_type: held_entry.value_type) {
         holds_potential = true
       }
     }
@@ -535,7 +512,6 @@ fn explain_unbounded_iteration(
           }
         }
         return diagnostics.Unbounded.ChangingCost(
-          is_amortized: false,
           call: first_call.call,
           values: own values,
         )

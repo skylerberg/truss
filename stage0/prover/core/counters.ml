@@ -131,23 +131,20 @@ let count (symbolic_state : State.symbolic_state) (sources : (Costs.counter * Ty
     symbolic_state
     (List.map (fun counter -> (counter, Costs.zero)) counters)
 
-let spend (symbolic_state : State.symbolic_state) (amount_of : Costs.counter -> Logic.term) =
+let spend (symbolic_state : State.symbolic_state) ?(note = fun _ _ -> ())
+    (amount_of : Costs.counter -> Logic.term) =
   State.set_costs symbolic_state
     (List.map
-       (fun (counter, term) -> (counter, Logic.add term (amount_of counter)))
+       (fun (counter, term) ->
+         let amount = amount_of counter in
+         note counter amount;
+         (counter, Logic.add term amount))
        symbolic_state.spent)
 
 let declare_unknown_amount (symbolic_state : State.symbolic_state) (counter : Costs.counter) =
   let amount = Facts.declare_fresh symbolic_state "spent" Logic.Int in
   Facts.assume symbolic_state (Logic.less_equal (Costs.least_amount counter.resource) amount);
   amount
-
-let spend_operation (symbolic_state : State.symbolic_state) ?(note = fun _ _ -> ())
-    (charge_of : Costs.counter -> Logic.term) =
-  spend symbolic_state (fun counter ->
-      let amount = charge_of counter in
-      note counter amount;
-      amount)
 
 let spend_quantifier (symbolic_state : State.symbolic_state) ~count ~mark ~bound
     ~(before : State.symbolic_state) ~(after : State.symbolic_state) =

@@ -27,8 +27,7 @@ val spend_copy :
 val spend_wait_for_tasks : State.symbolic_state -> State.symbolic_state
 
 val spend_contract_call :
-  before:State.symbolic_state ->
-  after:State.symbolic_state ->
+  State.symbolic_state ->
   Invocation.site ->
   Callee.t ->
   Callee.definition ->

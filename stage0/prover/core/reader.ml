@@ -364,8 +364,6 @@ let compute_changes ?(also = []) (environment : State.environment) run
                 {
                   State.root;
                   root_description = describe_root symbolic_state run.infos.(local);
-                  declared_root_type =
-                    Encoding.substitute_declared_type symbolic_state run.infos.(local).type_;
                   fields = Mir.list_leading_fields place.Mir.projections;
                 }
             else None
@@ -385,12 +383,7 @@ let compute_changes ?(also = []) (environment : State.environment) run
       @ List.concat_map list_parts also
       @ List.map
           (fun ghost : State.changed_part ->
-            {
-              root = Ghost ghost;
-              root_description = Compiler_local;
-              declared_root_type = find_ghost_type symbolic_state ghost;
-              fields = [];
-            })
+            { root = Ghost ghost; root_description = Compiler_local; fields = [] })
           (Mir.list_assigned_ghosts blocks))
   in
   List.filter
@@ -459,8 +452,6 @@ let evaluate_call_values (symbolic_state : State.symbolic_state) run ~at (callee
                  origin = find_operand_origin value;
                  passed_place = find_argument_place run mode value;
                  type_ = compute_operand_type symbolic_state value;
-                 declared_type =
-                   Encoding.substitute_declared_type symbolic_state (Mir.extract_operand_type value);
                  term =
                    State.reading_callback symbolic_state (fun reading ->
                        read_operand reading run value);
@@ -1181,9 +1172,6 @@ and read_for (symbolic_state : State.symbolic_state) run (loop : Mir.loop) itera
         (fun symbolic_state ->
           compute_changes ~also:iterated symbolic_state.environment run symbolic_state
             [ loop_bindings; body ]);
-      compute_changed_by_body =
-        (fun symbolic_state ->
-          compute_changes symbolic_state.environment run symbolic_state [ loop_bindings; body ]);
       run_body;
       bind_parts = (fun symbolic_state -> bind_parts symbolic_state run);
     }

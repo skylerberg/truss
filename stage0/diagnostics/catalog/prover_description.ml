@@ -181,23 +181,18 @@ let describe_unbounded = function
              (match callees with [ _ ] -> "states" | _ -> "state")
              clause)
         :: advice
-  | Changing_cost { is_amortized; call; values } -> (
-      let cost, dependency =
-        if is_amortized then ("amortized cost", "the potential of ") else ("cost", "")
-      in
+  | Changing_cost { call; values } -> (
       match values with
       | [] ->
           [
-            Text (Printf.sprintf "The prover cannot bound the %s of `" cost);
+            Text "The prover cannot bound the cost of `";
             quote_in call;
             Text
               "` by the values this loop does not mutate, so it cannot count the loop's cost: give \
                the loop a `cost` clause.";
           ]
       | values ->
-          Description.Text (Printf.sprintf "The %s of `" cost)
-          :: quote_in call
-          :: Text ("` depends on " ^ dependency)
+          Description.Text "The cost of `" :: quote_in call :: Text "` depends on "
           :: join_with_and (List.map describe_changed_part values)
           @ [
               Text
