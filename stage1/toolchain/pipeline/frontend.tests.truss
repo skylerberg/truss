@@ -366,3 +366,34 @@ test "a law proof that assumes the law it proves reports circular_proof" uses Pa
     Panic.crash("expected LawProofInterface to report CircularProof")
   }
 }
+
+test "a function type names its modified part by the field's name" uses Panic, RunForever {
+  let source = """
+    public type Box(count: UInt64, label: Bool)
+
+    public fn grow(box: mut Box)
+      modifies box.count
+    {
+      box.count = 1
+    }
+
+    public fn keep() -> Bool {
+      let changed: fn(mut Box) -> Bool = grow
+      true
+    }
+
+    """
+  let frontend = check_target(
+    [
+      make_source_package("standard", text: clean_source),
+      make_source_package("app", text: source),
+    ],
+    target: "app",
+  )
+  testing.expect_diagnostic(
+    list_package_diagnostics(frontend, package: "app"),
+    text: source,
+    code: diagnostic.Code.Types(diagnostic.TypesCode.Mismatch),
+    says: Some("modifies input0.count"),
+  )
+}

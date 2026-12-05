@@ -2095,6 +2095,10 @@ test "only a record with two or more fields is a tuple type" uses Panic, RunFore
   expect_error("tuple type Bit = Zero | One", code: diagnostic.ParserCode.MisplacedTuple, at: "tuple")
 }
 
+test "a tuple type whose second field does not parse reports only that field" uses Panic, RunForever {
+  expect_codes("tuple type Span(start: Int64, end: 5)", expected: [diagnostic.Code.Parser(diagnostic.ParserCode.UnexpectedToken)])
+}
+
 test "only `tuple` comes before `type`" uses Panic, RunForever {
   expect_error(
     "tupel type Span(start: UInt64, end: UInt64)",

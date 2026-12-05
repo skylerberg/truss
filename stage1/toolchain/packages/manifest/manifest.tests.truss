@@ -316,3 +316,15 @@ test "the first malformed line is reported, whatever the mistake on a later line
 test "a string that is not closed on its line is malformed" uses Panic, RunForever {
   expect_malformed_at(2, "[package]\nname = \"a\n")
 }
+
+test "a string that is not closed on its line is malformed as an unclosed string" uses Panic, RunForever {
+  expect_malformed_with(2, "[package]\nname = \"a\n", says: "This string is not closed on its line.")
+}
+
+test "a list that the manifest's last line break leaves open is malformed at the list's line" uses Panic, RunForever {
+  expect_malformed_with(4, "[package]\nname = \"a\"\n[dependencies]\nb = [\"Clock\"\n", says: "This list is not closed with `]`.")
+}
+
+test "a list opened with nothing after it is malformed as an unclosed list, at its line" uses Panic, RunForever {
+  expect_malformed_with(4, "[package]\nname = \"a\"\n[dependencies]\nb = [\n", says: "This list is not closed with `]`.")
+}
