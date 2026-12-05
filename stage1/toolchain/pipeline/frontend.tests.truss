@@ -973,3 +973,272 @@ test "an index assignment on a record field uses IndexAssign" uses Panic, RunFor
   let frontend = check_target([own standard, make_source_package("app", text: source)], target: "app")
   testing.expect_no_diagnostics(list_package_diagnostics(frontend, package: "app"))
 }
+
+test "calling a function whose signature has an unknown type does not crash inference" uses Panic, RunForever {
+  let source = """
+    public fn broken() -> Missing {
+      todo
+    }
+
+    public fn caller() {
+      let _ = broken()
+    }
+
+    """
+  let frontend = check_target(
+    [
+      make_source_package("standard", text: clean_source),
+      make_source_package("app", text: source),
+    ],
+    target: "app",
+  )
+  testing.expect_codes(
+    list_package_diagnostics(frontend, package: "app"),
+    expected: [diagnostic.Code.Resolve(diagnostic.ResolveCode.UnknownName)],
+  )
+}
+
+test "a view returned by a call passed mut reports wrong_mode once" uses Panic, RunForever {
+  let source = """
+    public type Box[Item](item: Item)
+
+    public type Outer[Item](inner: Box[Item])
+
+    public fn peek[Item](holder: Outer[Item]) -> view Box[Item] {
+      holder.inner
+    }
+
+    public fn replace[Item](target: mut Box[Item]) {
+      let _ = target
+    }
+
+    public fn example[Item](holder: Outer[Item]) {
+      replace(peek(holder))
+    }
+
+    """
+  let frontend = check_target(
+    [
+      make_source_package("standard", text: clean_source),
+      make_source_package("app", text: source),
+    ],
+    target: "app",
+  )
+  testing.expect_codes(
+    list_package_diagnostics(frontend, package: "app"),
+    expected: [diagnostic.Code.Types(diagnostic.TypesCode.WrongMode)],
+  )
+}
+
+test "lowering a function that uses a todo type returns TodoTypes instead of crashing" uses Panic, RunForever {
+  let source = """
+    public type Pending = todo
+
+    public fn touch(value: Pending) -> Pending {
+      value
+    }
+
+    """
+  let frontend = check_target(
+    [
+      make_source_package("standard", text: clean_source),
+      make_source_package("app", text: source),
+    ],
+    target: "app",
+  )
+  testing.expect_no_diagnostics(list_package_diagnostics(frontend, package: "app"))
+  let lowered_mir = lower_and_check_ownership(frontend, report_progress: fn(_) {})
+  var touch_id: Option[names.DefinitionId] = None
+  for definition_id in frontend.checked_ids {
+    if frontend.declaration_table.show(definition_id) == "app.touch" {
+      touch_id = Some(definition_id)
+    }
+  }
+  let Some(definition_id) = touch_id else {
+    Panic.crash("expected app.touch")
+  }
+  let context = lowering.make_lowering_context(
+    frontend.interface_table,
+    frontend.file_table,
+    frontend.declaration_table,
+    frontend.member_table,
+    frontend.default_table,
+    frontend.impl_table,
+    lowered_mir.mir_table,
+  )
+  var cache = lowering.DropAndCopyCache.create()
+  let interface_table = context.interface_table
+  let declaration_table = context.declaration_table
+  let member_table = context.member_table
+  var layout_env = memory_layout.LayoutEnvironment.create(
+    libc.System(os: libc.Os.Linux, architecture: libc.Architecture.Arm64),
+    compute_shape: fn(shape_type) {
+      lowering.compute_lowering_shape(interface_table, declaration_table, member_table, shape_type)
+    },
+  )
+  let item = lowered.Item.Code(definition: definition_id, instantiation: ground.Instantiation.default(), assumed: [])
+  match lowering.lower_with_context(context, mut cache, mut layout_env, item) {
+    Err(TodoTypes(todo_types)) if !todo_types.is_empty() => {}
+    _ => Panic.crash("expected Err(TodoTypes) when lowering a function using a todo type")
+  }
+}
+
+test "tuple equality uses structural equality in the prover" uses Panic, RunForever {
+  let core_source = """
+    public trait Equal {
+      fn equal(self, other: Self) -> Bool
+    }
+
+    impl Equal for Int64 {
+      fn equal(self, other: Int64) -> Bool {
+        true
+      }
+    }
+
+    """
+  let source = """
+    public fn tuple_eq(a: Int64, b: Int64)
+      ensures (a, b) == (a, b)
+    {}
+
+    """
+  var standard = make_source_package("standard", text: clean_source)
+  let core_file = path.FilePath(module_path: path.make_standard_module(["core"]), name: "core")
+  mut standard.files.push(
+    project.PackageFile(file: core_file.copy(), path: path.show_file(core_file), bytes: core_source.bytes().copy()),
+  )
+  let frontend = check_target(
+    [
+      own standard,
+      make_source_package("app", text: source),
+    ],
+    target: "app",
+  )
+  testing.expect_no_diagnostics(list_package_diagnostics(frontend, package: "app"))
+  let lowered = lower_and_check_ownership(frontend, report_progress: fn(_) {})
+  var mir_table = own lowered.mir_table
+  let Some(closure) = prepare_proof_closure(
+    frontend,
+    mut mir_table,
+    own lowered.disjoint_pairs,
+    lowered.diagnostics,
+    report_progress: fn(_) {},
+  ) else {
+    Panic.crash("expected a proof closure")
+  }
+  let prover_context = core.build_context(
+    frontend.interface_table,
+    frontend.declaration_table,
+    frontend.member_table,
+    frontend.default_table,
+    frontend.law_proof_table,
+    frontend.intrinsic_table,
+    mir_table,
+    closure.graph,
+    own closure.disjoint_pairs,
+    runs: Map.with_capacity(0),
+  )
+  for definition_id in closure.graph.nodes {
+    if frontend.declaration_table.show(definition_id) == "app.tuple_eq" {
+      if core.prove(prover_context, definition_id) is Obligations(outcome, ..) {
+        if !outcome.obligations.is_empty() {
+          Panic.crash("expected `(a, b) == (a, b)` to simplify via structural equality without an uninterpreted obligation, got ${outcome.obligations.length()} obligations")
+        }
+      }
+    }
+  }
+}
+
+test "Buffer.storage_at does not havoc its mut storage argument in the prover" uses Panic, RunForever {
+  let intrinsic_source = """
+    public opaque type Storage[Item]()
+
+    public fn storage_length[Item](storage: Storage[Item]) -> UInt64 {
+      let _ = storage
+      0
+    }
+
+    public fn storage_at[Item](storage: mut Storage[Item], index: UInt64) lends mut Item {
+      todo
+    }
+
+    """
+  let app_source = """
+    use standard.intrinsic
+
+    public fn check_length(storage: mut intrinsic.Storage[Int64]) -> UInt64
+      requires intrinsic.storage_length(storage) > 0
+      ensures result == intrinsic.storage_length(storage)
+    {
+      let before = intrinsic.storage_length(storage)
+      let _ = intrinsic.storage_at(mut storage, 0)
+      before
+    }
+
+    """
+  let standard_package = path.Package(parts: ["standard"])
+  let intrinsic_file = path.FilePath(
+    module_path: path.ModulePath(package: standard_package.copy(), modules: ["intrinsic"]),
+    name: "intrinsic",
+  )
+  let app_file = path.FilePath(
+    module_path: path.ModulePath(package: standard_package.copy(), modules: ["check"]),
+    name: "check",
+  )
+  let standard_pkg = project.Package(
+    name: standard_package.copy(),
+    directory: "standard",
+    manifest: manifest.Package(
+      name: standard_package.copy(),
+      truss: Some(manifest.truss_version().copy()),
+      dependencies: [],
+    ),
+    dependencies: [],
+    files: [
+      project.PackageFile(
+        file: intrinsic_file.copy(),
+        path: path.show_file(intrinsic_file),
+        bytes: intrinsic_source.bytes().copy(),
+      ),
+      project.PackageFile(
+        file: app_file.copy(),
+        path: path.show_file(app_file),
+        bytes: app_source.bytes().copy(),
+      ),
+    ],
+  )
+  let frontend = check_target([own standard_pkg], target: "standard")
+  testing.expect_no_diagnostics(list_package_diagnostics(frontend, package: "standard"))
+  let lowered = lower_and_check_ownership(frontend, report_progress: fn(_) {})
+  var mir_table = own lowered.mir_table
+  let Some(closure) = prepare_proof_closure(
+    frontend,
+    mut mir_table,
+    own lowered.disjoint_pairs,
+    lowered.diagnostics,
+    report_progress: fn(_) {},
+  ) else {
+    Panic.crash("expected a proof closure")
+  }
+  let prover_context = core.build_context(
+    frontend.interface_table,
+    frontend.declaration_table,
+    frontend.member_table,
+    frontend.default_table,
+    frontend.law_proof_table,
+    frontend.intrinsic_table,
+    mir_table,
+    closure.graph,
+    own closure.disjoint_pairs,
+    runs: Map.with_capacity(0),
+  )
+  for definition_id in closure.graph.nodes {
+    if frontend.declaration_table.show(definition_id) == "standard.check.check_length" {
+      if core.prove(prover_context, definition_id) is Obligations(outcome, ..) {
+        if !outcome.obligations.is_empty() {
+          Panic.crash("expected storage_at not to havoc storage, leaving storage_length unchanged, got ${outcome.obligations.length()} obligations")
+        }
+      }
+    }
+  }
+}

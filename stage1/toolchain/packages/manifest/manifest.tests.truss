@@ -328,3 +328,11 @@ test "a list that the manifest ends inside is malformed as an unclosed list, at 
 test "a header opened with `[[` and closed with `]` is malformed as no statement" uses Panic, RunForever {
   expect_malformed_with(3, "[package]\nname = \"a\"\n[[b]\n", says: "Expected a table, such as `[package]`")
 }
+
+test "an inline table dependency holding a list is malformed as an inline table" uses Panic, RunForever {
+  expect_malformed_with(4, "[package]\nname = \"a\"\n[dependencies]\nfoo = { features = [\"a\"] }\n", says: "foo = []")
+}
+
+test "an inline table path holding a string is malformed as not a string" uses Panic, RunForever {
+  expect_malformed_with(3, "[project]\n[paths]\nfoo = { path = \"../foo\" }\n", says: "must be a path string")
+}
