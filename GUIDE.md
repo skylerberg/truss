@@ -114,8 +114,7 @@ main.strat:3:3: error[capabilities.not_available]: This call uses `Console`, whi
 1 error
 ```
 
-Any error (including a failed proof) stops `run`, `test`, and `build`; warnings
-do not.
+Any error (including a failed proof) stops `run`, `test`, and `build`.
 
 ### Variables, constants, and naming
 
@@ -123,8 +122,10 @@ do not.
 - Values, functions, fields, and modules use `lower_snake_case`; types,
   variants, traits, and capabilities use `UpperCamelCase`.
 - **No shadowing:** redeclaring a name already in scope is an error.
-- **Unused variables** produce a warning (use `_` to ignore). **Unused non-`Unit`
-  expression values** are errors (use `let _ = expr` to discard explicitly).
+- **Unused non-`Unit` expression values** are errors (use `let _ = expr` to
+  discard explicitly). `strat-lint` reports unused variables, parameters,
+  imports, definitions, fields, capabilities, dependencies, unmodified
+  `modifies` entries, unreachable code, and unreachable pattern arms.
 
 A top-level `let` declares a compile-time constant with an explicit type.
 Constants are pure data (no capabilities, `Panic`, `RunForever`, functions,
@@ -265,14 +266,6 @@ test "caller with Panic" uses Panic {
   between the signature and `{`.
 - There is no overloading; definition order in a file does not
   matter.
-- **Unused parameters** produce a warning: remove the parameter, and its
-  argument from each call. A parameter that a clause or a `proof` block reads
-  is used. A parameter whose only reads pass it unchanged to its own position
-  in a call of the same function is unused. The warning skips `self`, `main`,
-  the methods of traits and `impl`s, and a function named as a value, since
-  something other than the function fixes each of their signatures. It also
-  skips a function that holds a `todo`, whose unfinished part may read the
-  parameter.
 - `if` is an expression (both branches must share a type when used as a value;
   `if` without `else` has type `Unit`).
 - `while` and `for` (`0..n` exclusive, `1..=n` inclusive) are statements with

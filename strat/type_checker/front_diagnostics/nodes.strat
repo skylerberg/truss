@@ -5,6 +5,5 @@ public type Node =
   | Node(origin: source.NodeId)
   | Definition
   | DefinitionHeader
-  | DefinitionName
   | InDefinition(definition_id: names.DefinitionId, origin: source.NodeId)
   derives Equal, Hash

@@ -1,15 +1,9 @@
-use syntax
 use type_checker.core
 use type_checker.grant_check
 use type_checker.inference_diagnostics
 use type_checker.interface
 use type_checker.names
 use type_checker.resolve
-
-public type CheckedWithDiagnostics(
-  checked: Checked,
-  diagnostics: List[inference_diagnostics.InferenceDiagnostic],
-)
 
 public opaque type InferenceTable(
   checked: Map[names.DefinitionId, Checked],
@@ -18,17 +12,6 @@ public opaque type InferenceTable(
 public type InferenceDiagnostics(
   definition_id: names.DefinitionId,
   diagnostics: List[inference_diagnostics.InferenceDiagnostic],
-)
-
-public type InferredProgram(
-  inferences: InferenceTable,
-  warnings: List[InferenceDiagnostics],
-  used_imports: Map[names.DefinitionId, List[String]],
-)
-
-public type InferenceErrors(
-  diagnostics: List[InferenceDiagnostics],
-  used_imports: Map[names.DefinitionId, List[String]],
 )
 
 public fn InferenceTable.empty() -> InferenceTable {
@@ -48,26 +31,6 @@ public fn InferenceTable.read_checked(self, definition_id: names.DefinitionId) -
   }
 }
 
-internal fn InferenceTable.visit_checked(
-  self,
-  visit: (fn(Checked) modifies captures uses generic Granted),
-)
-  uses generic Granted
-{
-  for checked in self.checked.values() {
-    visit(checked)
-  }
-}
-
-fn is_error_diagnostic(item: inference_diagnostics.InferenceDiagnostic) -> Bool {
-  inference_diagnostics.find_severity(item) is Error
-}
-
-type CheckOutcome(
-  result: Result[CheckedWithDiagnostics, List[inference_diagnostics.InferenceDiagnostic]],
-  used_imports: List[String],
-)
-
 fn check_definition_with_patterns(
   package_graph: names.PackageGraph,
   file_table: names.FileTable,
@@ -78,10 +41,10 @@ fn check_definition_with_patterns(
   interface_table: interface.InterfaceTable,
   definition_id: names.DefinitionId,
   checks_body: Bool,
-) -> CheckOutcome
+) -> Result[Checked, List[inference_diagnostics.InferenceDiagnostic]]
   uses Panic, RunForever
 {
-  let body_outcome = check_definition_body(
+  let checked = check_definition_body(
     package_graph,
     file_table,
     declaration_table,
@@ -91,24 +54,12 @@ fn check_definition_with_patterns(
     interface_table,
     definition_id,
     checks_body,
-  )
-  let checked = match own body_outcome.result {
-    Ok(value) => own value
-    Err(diagnostics) => return CheckOutcome(result: Err(own diagnostics), used_imports: own body_outcome.used_imports)
-  }
-  let pattern_diagnostics = check_definition_patterns(
-    interface_table,
-    declaration_table,
-    definition_id,
-    checked.form,
-  )
-  if pattern_diagnostics.any(fn(item) { is_error_diagnostic(item) }) {
-    CheckOutcome(result: Err(own pattern_diagnostics), used_imports: own body_outcome.used_imports)
+  )?
+  let pattern_diagnostics = check_definition_patterns(interface_table, checked.form)
+  if !pattern_diagnostics.is_empty() {
+    Err(own pattern_diagnostics)
   } else {
-    CheckOutcome(
-      result: Ok(CheckedWithDiagnostics(checked: own checked, diagnostics: own pattern_diagnostics)),
-      used_imports: own body_outcome.used_imports,
-    )
+    Ok(own checked)
   }
 }
 
@@ -121,7 +72,7 @@ public fn check_contract(
   resolutions: resolve.ResolutionTable,
   interface_table: interface.InterfaceTable,
   definition_id: names.DefinitionId,
-) -> Result[CheckedWithDiagnostics, List[inference_diagnostics.InferenceDiagnostic]]
+) -> Result[Checked, List[inference_diagnostics.InferenceDiagnostic]]
   uses Panic, RunForever
 {
   let checks_body = names.is_constant(declaration_table.read_declaration(definition_id).kind)
@@ -135,7 +86,7 @@ public fn check_contract(
     interface_table,
     definition_id,
     checks_body,
-  ).result
+  )
 }
 
 public fn check_body(
@@ -147,7 +98,7 @@ public fn check_body(
   resolutions: resolve.ResolutionTable,
   interface_table: interface.InterfaceTable,
   definition_id: names.DefinitionId,
-) -> Result[CheckedWithDiagnostics, List[inference_diagnostics.InferenceDiagnostic]]
+) -> Result[Checked, List[inference_diagnostics.InferenceDiagnostic]]
   uses Panic, RunForever
 {
   check_definition_with_patterns(
@@ -160,7 +111,7 @@ public fn check_body(
     interface_table,
     definition_id,
     checks_body: true,
-  ).result
+  )
 }
 
 fn list_grant_diagnostics(
@@ -201,16 +152,15 @@ public fn infer_all(
   interface_table: interface.InterfaceTable,
   definition_ids: List[names.DefinitionId],
   report_progress: (fn(String, UInt64, UInt64) uses generic Granted),
-) -> Result[InferredProgram, InferenceErrors]
+) -> Result[InferenceTable, List[InferenceDiagnostics]]
   uses Panic, RunForever, generic Granted
 {
   var checked: Map[names.DefinitionId, Checked] = Map.with_capacity(definition_ids.length())
-  var used_imports: Map[names.DefinitionId, List[String]] = Map.with_capacity(definition_ids.length())
   var diagnostics: List[InferenceDiagnostics] = []
   var has_failed = false
   for index, definition_id in definition_ids.enumerate() {
     report_progress("checking bodies", index, definition_ids.length())
-    let check_outcome = check_definition_with_patterns(
+    match check_definition_with_patterns(
       package_graph,
       file_table,
       declaration_table,
@@ -220,29 +170,22 @@ public fn infer_all(
       interface_table,
       definition_id,
       checks_body: true,
-    )
-    mut used_imports.insert(definition_id, value: own check_outcome.used_imports)
-    match own check_outcome.result {
-      Ok(outcome) => {
+    ) {
+      Ok(checked_body) => {
         let grant_diagnostics = list_grant_diagnostics(
           declaration_table,
           member_table,
           interface_table,
           definition_id,
-          outcome.checked.form,
+          checked_body.form,
         )
         if grant_diagnostics.is_empty() {
           if !has_failed {
-            mut checked.insert(definition_id, own outcome.checked)
-          }
-          if !outcome.diagnostics.is_empty() {
-            mut diagnostics.push(InferenceDiagnostics(definition_id, diagnostics: own outcome.diagnostics))
+            mut checked.insert(definition_id, own checked_body)
           }
         } else {
           has_failed = true
-          var combined = own outcome.diagnostics
-          mut combined.append(own grant_diagnostics)
-          mut diagnostics.push(InferenceDiagnostics(definition_id, diagnostics: own combined))
+          mut diagnostics.push(InferenceDiagnostics(definition_id, diagnostics: own grant_diagnostics))
         }
       }
       Err(body_diagnostics) => {
@@ -258,26 +201,8 @@ public fn infer_all(
     report_progress("checking bodies", definition_ids.length(), definition_ids.length())
   }
   if has_failed {
-    Err(InferenceErrors(diagnostics: own diagnostics, used_imports: own used_imports))
+    Err(own diagnostics)
   } else {
-    Ok(
-      InferredProgram(
-        inferences: InferenceTable(own checked),
-        warnings: own diagnostics,
-        used_imports: own used_imports,
-      ),
-    )
+    Ok(InferenceTable(own checked))
   }
-}
-
-internal fn statement_diverges(tables: PublishedTables, written: syntax.Node[syntax.Statement]) -> Bool {
-  statement_diverges_with(
-    is_never: fn(value) {
-      match tables.types.get(value.id.number()) {
-        Some(Some(Never)) => true
-        _ => false
-      }
-    },
-    written: written,
-  )
 }

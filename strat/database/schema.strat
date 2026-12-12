@@ -4,7 +4,7 @@ use standard.sqlite
 use support.language
 use type_checker.names
 
-let payload_format_version: UInt64 = 4
+let payload_format_version: UInt64 = 5
 let meta_schema_digest_key: String = "schema_digest"
 let meta_last_gc_at_key: String = "last_gc_at"
 let meta_seeded_prefix: String = "seeded:"
@@ -555,7 +555,7 @@ let create_schema_sql: String =
     mir BLOB,
     tree_body BLOB,
     contract BLOB,
-    body_facts BLOB,
+    instantiations BLOB,
     PRIMARY KEY (package_id, def_id),
     FOREIGN KEY (package_id, def_id) REFERENCES declaration(package_id, def_id)
   );

@@ -451,7 +451,7 @@ test "a syntax error stops the check before names are resolved" uses Environment
 
 test "a syntax error is reported from the source of its file" uses Environment, FileRead, FileWrite, Panic, Random, RunForever {
   let syntax_errors = run_frontend_with_syntax_error()
-  let report = render_report(syntax_errors.sources, [], syntax_errors.diagnostics, [], shows_holes: false, is_colored: false)
+  let report = render_report(syntax_errors.sources, syntax_errors.diagnostics, [], shows_holes: false, is_colored: false)
   if !report.contains("2 ** 3") || !report.ends_with("1 error\n") {
     Panic.crash(report)
   }
@@ -1332,7 +1332,7 @@ let unfinished_render: String = $$"""
 
   """
 
-let holes_beside_an_error_and_a_warning: String = """
+let holes_beside_an_error: String = """
   public type Session = todo
 
   public type Cycle(
@@ -1340,7 +1340,7 @@ let holes_beside_an_error_and_a_warning: String = """
   )
 
   public fn greet() -> String {
-    let unused = 1
+    let value = 1
     todo
   }
 
@@ -1402,7 +1402,7 @@ fn render_demo_report(text: String, shows_holes: Bool) -> String
 {
   let frontend = check_package_tree([TreeEntry(path: "main.strat", text: text.copy())])
   let sources = pipeline.list_reported_sources(frontend.file_table, frontend.diagnostics)
-  render_report(sources, frontend.problems, frontend.diagnostics, pipeline.list_holes(frontend), shows_holes, is_colored: false)
+  render_report(sources, frontend.diagnostics, pipeline.list_holes(frontend), shows_holes, is_colored: false)
 }
 
 fn read_only_hole(holes: List[pipeline.Hole]) -> pipeline.Hole
@@ -1464,9 +1464,9 @@ test "a hole in JSON has its definition, position, kind, type, goal, and names i
 }
 
 test "check prints each hole after the diagnostics when asked" uses Environment, FileRead, FileWrite, Panic, Random, RunForever {
-  let report = render_demo_report(holes_beside_an_error_and_a_warning, shows_holes: true)
-  let listed = "main.strat:1:13: the type demo.Session is defined as todo\nmain.strat:9:3: hole of type String\n    in scope: unused: Int64\n"
-  let Some(diagnostic_at) = report.find("usage.unused_variable") else {
+  let report = render_demo_report(holes_beside_an_error, shows_holes: true)
+  let listed = "main.strat:1:13: the type demo.Session is defined as todo\nmain.strat:9:3: hole of type String\n    in scope: value: Int64\n"
+  let Some(diagnostic_at) = report.find("package.needs_indirect") else {
     Panic.crash(report)
   }
   let Some(listed_at) = report.find(listed) else {
@@ -1477,9 +1477,9 @@ test "check prints each hole after the diagnostics when asked" uses Environment,
   }
 }
 
-test "the summary counts the holes after the errors and the warnings" uses Environment, FileRead, FileWrite, Panic, Random, RunForever {
-  let report = render_demo_report(holes_beside_an_error_and_a_warning, shows_holes: false)
-  if !report.ends_with("1 error, 1 warning, and 2 holes\n") || report.contains("hole of type") {
+test "the summary counts the holes after the errors" uses Environment, FileRead, FileWrite, Panic, Random, RunForever {
+  let report = render_demo_report(holes_beside_an_error, shows_holes: false)
+  if !report.ends_with("1 error and 2 holes\n") || report.contains("hole of type") {
     Panic.crash(report)
   }
 }
@@ -1487,7 +1487,7 @@ test "the summary counts the holes after the errors and the warnings" uses Envir
 test "a hole does not fail the check" uses Environment, FileRead, FileWrite, Panic, Random, RunForever {
   let frontend = check_package_tree([TreeEntry(path: "main.strat", text: unfinished_render.copy())])
   let sources = pipeline.list_reported_sources(frontend.file_table, frontend.diagnostics)
-  let report = render_report(sources, frontend.problems, frontend.diagnostics, pipeline.list_holes(frontend), shows_holes: false, is_colored: false)
+  let report = render_report(sources, frontend.diagnostics, pipeline.list_holes(frontend), shows_holes: false, is_colored: false)
   if pipeline.has_errors(frontend.diagnostics) || report != "1 hole\n" {
     Panic.crash(report)
   }
@@ -1650,13 +1650,7 @@ fn list_release_refusals(main_text: String) -> List[String]
     var reported = frontend.diagnostics.copy()
     mut reported.append_items(lowered.diagnostics)
     mut reported.append_items(proved.reported)
-    let errors: List[String] = reported.filter_map(fn(item) {
-      if item.diagnostic.is_error() {
-        Some(item.diagnostic.message.copy())
-      } else {
-        None
-      }
-    })
+    let errors: List[String] = reported.map(fn(item) { item.diagnostic.message.copy() })
     if !errors.is_empty() {
       let _ = own store.close()
       Panic.crash("the program has errors:\n${errors.join("\n")}")

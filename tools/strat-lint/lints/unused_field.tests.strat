@@ -1,0 +1,44 @@
+test "a private record field that is never read is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    type Boxed(used: Int64, unread: Int64)
+
+    public fn read_used() -> Int64 {
+      let item = Boxed(used: 1, unread: 2)
+      item.used
+    }
+
+    """
+  expect_finding(text, Lint.UnusedField, at: "unread", says: ["unused field `unread`"])
+}
+
+test "a private record field that is only assigned is reported as unread"
+  uses Panic, RunForever
+{
+  let text = """
+    type Counter(value: Int64, writes: Int64)
+
+    public fn bump() -> Int64 {
+      var counter = Counter(value: 0, writes: 0)
+      counter.writes = 1
+      counter.value
+    }
+
+    """
+  expect_finding(text, Lint.UnusedField, at: "writes", says: ["unused field `writes`"])
+}
+
+test "a public record field is not reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Pair(first: Int64, second: Int64)
+
+    public fn make() -> Pair {
+      Pair(first: 1, second: 2)
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedField)
+}

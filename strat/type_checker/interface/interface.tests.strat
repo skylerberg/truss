@@ -61,7 +61,6 @@ test "ElaboratedDefinition with NodeId and UInt64 maps round-trips through JSON"
       self_capabilities: [],
       bounds: [ParameterBounds(parameter, bounds: [own bound])],
     ),
-    modifies: [ModifiesEntry(origin: node_zero, part: types.Modified(position: 0, field_path: [], is_elements: false))],
     written_types: own written_types,
     written_conditions: own written_conditions,
     written_capabilities: own written_capabilities,

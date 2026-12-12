@@ -1136,7 +1136,6 @@ public fn prove(
   }
   let proof_closure = own prepared.closure
   let empty_disjoint_pairs: Map[names.DefinitionId, List[core.DisjointPair]] = Map.with_capacity(0)
-  let empty_body_facts: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(0)
   if persist_mir_entries(
     mut store,
     session,
@@ -1145,7 +1144,6 @@ public fn prove(
     tree_table: Some(proof_closure.tree_table),
     disjoint_pairs: empty_disjoint_pairs,
     definition_ids: prepared.lowered_ids,
-    checked_body_facts: empty_body_facts,
     report_progress: report_progress,
   ) is Err(error) {
     return DatabaseProofOutcome.ProofStoreError(own error)

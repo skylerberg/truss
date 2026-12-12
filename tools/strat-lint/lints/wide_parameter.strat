@@ -4,7 +4,6 @@ use type_checker.core_walk
 use type_checker.infer
 use type_checker.interface
 use type_checker.names
-use type_checker.package_checks
 use type_checker.types
 
 let largest_reported_read_count: UInt64 = 2
@@ -154,11 +153,11 @@ public fn check_field_reads(
 ) -> List[Finding]
   uses Panic
 {
-  let function_values = package_checks.list_function_values(inferences)
+  let function_values = list_function_values(file_table, inferences)
   var findings: List[Finding] = []
   for function in list_written_definitions(declaration_table, packages) {
     let declaration = declaration_table.read_declaration(function)
-    if !is_function_kind(declaration.kind) || package_checks.has_fixed_parameters(declaration_table, function_values, declaration) {
+    if !is_function_kind(declaration.kind) || has_fixed_parameters(declaration_table, function_values, declaration) {
       continue
     }
     let Some(checked) = inferences.find_checked(function) else {

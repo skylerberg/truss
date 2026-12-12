@@ -37,7 +37,6 @@ fn wrap_interface(item_interface: own interface.Interface) -> interface.Elaborat
     interface: own item_interface,
     applications: [],
     scope: empty_scope(),
-    modifies: [],
     written_types: Map.with_capacity(0),
     written_conditions: Map.with_capacity(0),
     written_capabilities: Map.with_capacity(0),

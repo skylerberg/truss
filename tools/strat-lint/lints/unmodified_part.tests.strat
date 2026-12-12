@@ -1,0 +1,57 @@
+test "a modifies entry that the body never changes is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Scanner(position: UInt64, count: UInt64)
+
+    public fn step(scanner: mut Scanner)
+      modifies scanner.position, scanner.count
+    {
+      scanner.position = 0
+    }
+
+    """
+  expect_finding(
+    text,
+    Lint.UnmodifiedPart,
+    at: "scanner.count",
+    says: ["does not modify `scanner.count`; remove it from `modifies`"],
+  )
+}
+
+test "a modifies entry on an unchanged parameter suggests removing mut"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Scanner(position: UInt64, count: UInt64)
+
+    public fn inspect(scanner: mut Scanner)
+      modifies scanner.count
+    {
+      let _ = scanner.position
+    }
+
+    """
+  expect_finding(
+    text,
+    Lint.UnmodifiedPart,
+    at: "scanner.count",
+    says: ["does not modify `scanner`; remove `mut` and its `modifies` entries"],
+  )
+}
+
+test "a function with todo skips unmodified-part findings"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Scanner(position: UInt64, count: UInt64)
+
+    public fn step(scanner: mut Scanner)
+      modifies scanner.count
+    {
+      todo
+    }
+
+    """
+  expect_no_findings(text, Lint.UnmodifiedPart)
+}

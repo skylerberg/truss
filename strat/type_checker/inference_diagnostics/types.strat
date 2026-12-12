@@ -512,9 +512,6 @@ public type InferenceDiagnostic =
       method_name: String,
       parameter: String,
     )
-  | ShadowingArm(arm: source.NodeId, name: String, constant: names.DefinitionId)
-  | UnreachableArm(arm: source.NodeId)
-  | UnreachableAlternative(alternative: source.NodeId, is_after_alternatives: Bool)
   | NotCovered(
       match_origin: source.NodeId,
       witness: List[Witness],
@@ -522,4 +519,10 @@ public type InferenceDiagnostic =
       may_have_more: Bool,
     )
   | Refutable(pattern: source.NodeId, witness: Witness)
+  | SelfComparison(
+      comparison: source.NodeId,
+      operand: source.NodeId,
+      operator: language.Comparison,
+      is_float: Bool,
+    )
   | Interface(interface_diagnostic: interface_diagnostics.InterfaceDiagnostic)

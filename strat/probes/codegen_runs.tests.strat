@@ -2863,16 +2863,6 @@ test "check evaluates a computed constant, and its proofs know the value" uses E
   }
 }
 
-test "check reports an unused private function as a warning, and passes" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
-  let source = "fn main(arguments: List[String]) -> ExitCode {\n  ExitCode.success\n}\n\nfn helper() -> Int64 {\n  1\n}\n"
-  let reported = list_proof_reported(Probe(files: [ProbeFile(name: "app", text: source.copy())]))
-  let diagnostics = select_file_diagnostics(reported, file: "app", passes: [pipeline.Pass.PackageUsage])
-  testing.expect_strings("codes", expected: ["usage.unused_function"], actual: testing.list_code_names(diagnostics))
-  if !(testing.element(diagnostics, index: 0).severity is Warning) {
-    Panic.crash("the unused function is an error")
-  }
-}
-
 test "a lambda in an anonymous tuple is called after the tuple is destructured" uses Environment, FileRead, FileWrite, Handles, Panic, ProbeStore, Processes, Random, RunForever, Tasks {
   let lambda_in_a_tuple = $$"""
     fn main(arguments: List[String]) -> ExitCode

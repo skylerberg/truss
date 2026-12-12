@@ -1,0 +1,83 @@
+test "an unused capability in a function uses clause is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run() -> Int64
+      uses Panic
+    {
+      1
+    }
+
+    """
+  expect_finding(text, Lint.UnusedCapability, at: "Panic", says: ["unused capability `Panic`"])
+}
+
+test "a capability used by the body is not reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn fail() -> Int64
+      uses Panic
+    {
+      Panic.crash("boom")
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedCapability)
+}
+
+test "a capability provided inside the body does not count as using the caller's capability"
+  uses Panic, RunForever
+{
+  let text = """
+    public capability Counter {
+      fn read() -> Int64
+    }
+
+    type LocalImpl()
+
+    impl capability Counter for LocalImpl {
+      fn read(self) -> Int64 {
+        1
+      }
+    }
+
+    public fn run() -> Int64
+      uses Counter
+    {
+      let counter = LocalImpl()
+      provide counter {
+        Counter.read()
+      }
+    }
+
+    """
+  expect_finding(text, Lint.UnusedCapability, at: "Counter", occurrence: 3, says: ["unused capability `Counter`"])
+}
+
+test "an unused capability on a test provide is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    capability Alpha {
+      fn value() -> Int64
+    }
+
+    type AlphaImpl()
+
+    impl capability Alpha for AlphaImpl {
+      fn value(self) -> Int64 {
+        1
+      }
+    }
+
+    test provide Alpha(run) uses Panic {
+      let provider = AlphaImpl()
+      provide provider {
+        run()
+      }
+    }
+
+    """
+  expect_finding(text, Lint.UnusedCapability, at: "Panic", says: ["unused capability `Panic`"])
+}

@@ -1,0 +1,149 @@
+use standard.collections
+use standard.graph
+use type_checker.core
+use type_checker.core_walk
+use type_checker.names
+use type_checker.types
+
+type InstantiationCollector(
+  owner: names.DefinitionId,
+  instantiations: List[InstantiationEdge],
+)
+
+type IndexedEdge(
+  target_id: UInt64,
+  is_growing: Bool,
+)
+
+fn mentions_owner_parameter(owner: names.DefinitionId, nested_type: types.Type) -> Bool {
+  types.type_exists(
+    fn(candidate) {
+      match candidate {
+        GenericParameter(parameter) => parameter.owner == owner
+        _ => false
+      }
+    },
+    nested_type,
+  )
+}
+
+fn argument_grows(owner: names.DefinitionId, argument: types.Argument) -> Bool {
+  match argument {
+    Type(argument_type) => match argument_type {
+      Declared(..)
+      | Array(..)
+      | Storage(_)
+      | Shared(_)
+      | View(_)
+      | Mut(_)
+      | Function(_)
+      | AnonymousTuple(_) => mentions_owner_parameter(owner, nested_type: argument_type)
+      _ => false
+    }
+    Value(_) => false
+  }
+}
+
+fn any_argument_grows(owner: names.DefinitionId, arguments: List[types.Argument]) -> Bool {
+  arguments.any(fn(argument) { argument_grows(owner, argument) })
+}
+
+impl core_walk.Visitor for InstantiationCollector {
+  fn visit_callee(mut self, callee: core.Callee) {
+    if callee.target is Function(callee: target, instantiation) && !instantiation.type_arguments.is_empty() {
+      mut self.instantiations.push(
+        InstantiationEdge(target, grows: any_argument_grows(self.owner, instantiation.type_arguments)),
+      )
+    }
+  }
+}
+
+public fn extract_instantiations(
+  declaration_table: names.DeclarationTable,
+  definition_id: names.DefinitionId,
+  form: core.Definition,
+) -> List[InstantiationEdge]
+  uses Panic
+{
+  var collector = InstantiationCollector(owner: definition_id, instantiations: [])
+  core_walk.walk_definition(mut collector, form)
+  let package = declaration_table.read_declaration(definition_id).module_path.package
+  var instantiations: List[InstantiationEdge] = collector.instantiations.filter(fn(edge) {
+    declaration_table.locate_package(edge.target) == package
+  })
+  mut instantiations.sort_unique()
+  instantiations
+}
+
+fn find_growing_cycles(
+  instantiations: InstantiationsTable,
+  declarations: List[names.Declaration],
+) -> List[names.DefinitionId]
+  uses Panic, RunForever
+{
+  var node_identities: collections.Interner[names.DefinitionId] = collections.Interner.with_capacity(64)
+  var node_definitions: List[names.DefinitionId] = []
+  var declared_identities: Set[names.DefinitionId] = Set.with_capacity(declarations.length())
+  var root_ids: List[UInt64] = []
+
+  for declaration in declarations {
+    mut declared_identities.insert(declaration.id)
+    let node_id = mut node_identities.intern(declaration.id)
+    if node_id == node_definitions.length() {
+      mut node_definitions.push(declaration.id)
+    }
+    mut root_ids.push(node_id)
+  }
+
+  var adjacency: List[List[IndexedEdge]] = List.with_capacity(node_definitions.length())
+  for index in 0..node_definitions.length()
+    invariant adjacency.length() == index
+  {
+    let current = node_definitions[index]
+    var edges: List[IndexedEdge] = []
+    if instantiations.find(current) is Some(edges_for_definition) {
+      for edge in edges_for_definition {
+        if declared_identities.contains(edge.target) {
+          let target_id = mut node_identities.intern(edge.target)
+          mut edges.push(IndexedEdge(target_id, is_growing: edge.grows))
+        }
+      }
+    }
+    mut adjacency.push(own edges)
+  }
+
+  let components = graph.strongly_connected_components(
+    root_ids,
+    successors: fn(node_id) {
+      var successors: List[UInt64] = []
+      if node_id >= adjacency.length() {
+        Panic.crash("instantiation graph: node ${node_id} is out of range")
+      }
+      for edge in adjacency[node_id] {
+        mut successors.push(edge.target_id)
+      }
+      successors
+    },
+  )
+
+  var component_of: Map[UInt64, UInt64] = Map.with_capacity(node_definitions.length())
+  for component_index, component in components.enumerate() {
+    for member_id in component {
+      mut component_of.insert(member_id, component_index)
+    }
+  }
+
+  var growing: List[names.DefinitionId] = []
+  for node_id in 0..node_definitions.length() {
+    let grows_on_cycle = component_of.get(node_id) is Some(node_component)
+      && adjacency[node_id].any(fn(edge) {
+        edge.is_growing && component_of.get(edge.target_id) == Some(node_component)
+      })
+    if grows_on_cycle {
+      mut growing.push(node_definitions[node_id])
+    }
+  }
+
+  mut growing.sort()
+  growing
+}

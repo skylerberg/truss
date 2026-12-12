@@ -1,5 +1,4 @@
 use standard.math
-use support.path
 use type_checker.core
 use type_checker.core_walk
 use type_checker.inference_diagnostics
@@ -168,8 +167,6 @@ fn list_constructors(
   }
 }
 
-type SpaceReplacement(pattern_id: UInt64, only: List[core.Pattern])
-
 fn build_value_space(value: interface.ConstantValue) -> PatternSpace {
   match value {
     Integer(number) => PatternSpace.ConstructedSpace(
@@ -262,7 +259,6 @@ fn build_constructed_space(
   value_type: types.Type,
   constructor: PatternConstructor,
   written: List[core.FieldPattern],
-  replace: Option[SpaceReplacement] = None,
 ) -> PatternSpace
   uses Panic, RunForever
 {
@@ -270,7 +266,7 @@ fn build_constructed_space(
   let declared_fields = read_pattern_constructor_fields(interface_table, value_type, constructor)
   for index in 0..declared_fields.length() {
     match written.find(fn(field) { field.field.index == index }) {
-      Some(field) => mut args.push(build_space(interface_table, written: field.pattern, replace: replace))
+      Some(field) => mut args.push(build_space(interface_table, written: field.pattern))
       None => mut args.push(PatternSpace.WildSpace)
     }
   }
@@ -280,7 +276,6 @@ fn build_constructed_space(
 fn build_space(
   interface_table: interface.InterfaceTable,
   written: core.Pattern,
-  replace: Option[SpaceReplacement] = None,
 ) -> PatternSpace
   uses Panic, RunForever
 {
@@ -328,7 +323,6 @@ fn build_space(
         written.pattern_type,
         PatternConstructor.VariantConstructor(name: own variant_name),
         fields,
-        replace,
       )
     }
     Record(fields) => build_constructed_space(
@@ -336,25 +330,14 @@ fn build_space(
       written.pattern_type,
       constructor: PatternConstructor.RecordConstructor,
       written: fields,
-      replace: replace,
     )
     Tuple(elements) => PatternSpace.ConstructedSpace(
       constructor: PatternConstructor.TupleConstructor,
-      arguments: elements.map(fn(element) { build_space(interface_table, written: element, replace: replace) }),
+      arguments: elements.map(fn(element) { build_space(interface_table, written: element) }),
     )
-    Alternatives(patterns) => {
-      let active = match replace {
-        Some(rep) => if rep.pattern_id == written.id {
-          rep.only.copy()
-        } else {
-          patterns.copy()
-        }
-        None => patterns.copy()
-      }
-      PatternSpace.AlternativesSpace(
-        alternatives: active.map(fn(item) { build_space(interface_table, written: item, replace: replace) }),
-      )
-    }
+    Alternatives(patterns) => PatternSpace.AlternativesSpace(
+      alternatives: patterns.map(fn(item) { build_space(interface_table, written: item) }),
+    )
   }
 }
 
@@ -602,101 +585,6 @@ fn find_witness(
   }
 }
 
-fn is_useful_row(
-  interface_table: interface.InterfaceTable,
-  column_types: List[types.Type],
-  rows: List[List[PatternSpace]],
-  row: List[PatternSpace],
-) -> Bool
-  uses Panic, RunForever
-{
-  if column_types.is_empty() && row.is_empty() {
-    return rows.is_empty()
-  }
-  if column_types.is_empty() || row.is_empty() {
-    return false
-  }
-  let head_type = column_types[0]
-  let rest_types = column_types[1..]
-  let first = row[0]
-  let rest = row[1..]
-  match first {
-    AlternativesSpace(alternatives) => {
-      for alt in alternatives {
-        var candidate: List[PatternSpace] = [alt.copy()]
-        mut candidate.append_items(rest)
-        if is_useful_row(interface_table, column_types, rows, candidate) {
-          return true
-        }
-      }
-      false
-    }
-    ConstructedSpace(constructor, arguments) => {
-      if constructor is IntervalConstructor(..) {
-        var col: List[PatternSpace] = [first.copy()]
-        for existing_row in rows {
-          if !existing_row.is_empty() {
-            mut col.push(existing_row[0].copy())
-          }
-        }
-        let parts = split_value_ranges(head_type, column: col)
-        if !parts.is_empty() {
-          for part in parts {
-            if constructor_covers(constructor, target: part) {
-              let sub_rows = specialize_rows(width: 0, constructor: part, rows: rows)
-              if is_useful_row(interface_table, rest_types, sub_rows, rest) {
-                return true
-              }
-            }
-          }
-          return false
-        }
-      }
-      let field_types = read_field_types(interface_table, head_type, constructor)
-      var sub_types = field_types.copy()
-      mut sub_types.append_items(rest_types)
-      let sub_rows = specialize_rows(field_types.length(), constructor, rows)
-      var sub_row = arguments.copy()
-      mut sub_row.append_items(rest)
-      is_useful_row(interface_table, sub_types, sub_rows, sub_row)
-    }
-    WildSpace => {
-      let column: List[PatternSpace] = rows.filter_map(fn(existing_row) {
-        if !existing_row.is_empty() {
-          Some(existing_row[0].copy())
-        } else {
-          None
-        }
-      })
-      var present: List[PatternConstructor] = []
-      for item in column {
-        collect_head_constructors_into(item, mut present)
-      }
-      if compute_pattern_signature(interface_table, head_type, column) is Some(all)
-        && !all.is_empty()
-      {
-        let all_present = all.all(fn(entry) {
-          present.any(fn(other) { constructor_covers(other, target: entry.constructor) })
-        })
-        if all_present {
-          for entry in all {
-            var sub_types = entry.field_types.copy()
-            mut sub_types.append_items(rest_types)
-            let sub_rows = specialize_rows(entry.field_types.length(), entry.constructor, rows)
-            var sub_row = List.filled(PatternSpace.WildSpace, count: entry.field_types.length())
-            mut sub_row.append_items(rest)
-            if is_useful_row(interface_table, sub_types, sub_rows, sub_row) {
-              return true
-            }
-          }
-          return false
-        }
-      }
-      is_useful_row(interface_table, rest_types, build_default_matrix(rows), rest)
-    }
-  }
-}
-
 fn build_witness(
   interface_table: interface.InterfaceTable,
   value_type: types.Type,
@@ -790,256 +678,6 @@ fn build_witness(
   }
 }
 
-type OrPatternGroup(pattern_id: UInt64, alternatives: List[core.Pattern])
-
-fn collect_or_patterns_into(written: core.Pattern, output: mut List[OrPatternGroup]) {
-  match written.kind {
-    Alternatives(alternatives) => {
-      mut output.push(OrPatternGroup(pattern_id: written.id, alternatives: alternatives.copy()))
-      for alt in alternatives {
-        collect_or_patterns_into(alt, mut output)
-      }
-    }
-    Variant(fields, ..) | Record(fields) => {
-      for field in fields {
-        collect_or_patterns_into(field.pattern, mut output)
-      }
-    }
-    Tuple(elements) => {
-      for element in elements {
-        collect_or_patterns_into(element, mut output)
-      }
-    }
-    Wildcard | Bind(..) | Literal(_) | Range(..) | EqualTo(..) => {}
-  }
-}
-
-type ShadowingInfo(
-  name: String,
-  constant: names.DefinitionId,
-  binding_ids: List[UInt64],
-)
-
-type NamedBinding(name: String, pattern_id: UInt64, value_type: types.Type)
-
-fn collect_pattern_bindings_into(
-  interface_table: interface.InterfaceTable,
-  written: core.Pattern,
-  output: mut List[NamedBinding],
-)
-  uses Panic
-{
-  match written.kind {
-    Bind(local: Declared(name, ..), ..) => mut output.push(
-      NamedBinding(
-        name: name.copy(),
-        pattern_id: written.id,
-        value_type: written.pattern_type.copy(),
-      ),
-    )
-    Variant(variant, fields) => {
-      let variant_name =
-        interface.find_variant_name(interface_table, written.pattern_type, variant).unwrap_or("${variant}")
-      collect_field_bindings_into(
-        interface_table,
-        written.pattern_type,
-        PatternConstructor.VariantConstructor(name: own variant_name),
-        fields,
-        mut output,
-      )
-    }
-    Record(fields) => collect_field_bindings_into(
-      interface_table,
-      written.pattern_type,
-      constructor: PatternConstructor.RecordConstructor,
-      fields: fields,
-      output: mut output,
-    )
-    Tuple(elements) => {
-      for element in elements {
-        collect_pattern_bindings_into(interface_table, element, mut output)
-      }
-    }
-    Alternatives(alternatives) => {
-      for alt in alternatives {
-        collect_pattern_bindings_into(interface_table, alt, mut output)
-      }
-    }
-    _ => {}
-  }
-}
-
-fn collect_field_bindings_into(
-  interface_table: interface.InterfaceTable,
-  value_type: types.Type,
-  constructor: PatternConstructor,
-  fields: List[core.FieldPattern],
-  output: mut List[NamedBinding],
-)
-  uses Panic
-{
-  let declared = read_pattern_constructor_fields(interface_table, value_type, constructor)
-  let has_several_fields = declared.length() > 1
-  for field in fields {
-    let skip = match field.pattern.kind {
-      Bind(local: Declared(name, ..), ..) =>
-        has_several_fields
-          && field.field.index < declared.length()
-          && name == declared[field.field.index].field_name
-      _ => false
-    }
-    if !skip {
-      collect_pattern_bindings_into(interface_table, field.pattern, mut output)
-    }
-  }
-}
-
-fn list_shadowings(
-  module_path: path.ModulePath,
-  interface_table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  patterns: List[core.Pattern],
-) -> List[ShadowingInfo]
-  uses Panic
-{
-  var bindings: List[NamedBinding] = []
-  for pattern in patterns {
-    collect_pattern_bindings_into(interface_table, pattern, mut bindings)
-  }
-  var unique_names: List[String] = []
-  var ids_by_name: Map[String, List[UInt64]] = Map.with_capacity(bindings.length())
-  var first_type_by_name: Map[String, types.Type] = Map.with_capacity(bindings.length())
-  for entry in bindings {
-    if !ids_by_name.contains(entry.name) {
-      mut unique_names.push(entry.name.copy())
-      mut first_type_by_name.insert(entry.name.copy(), entry.value_type.copy())
-    }
-    mut ids_by_name.get_or_insert(entry.name.copy(), default: []).push(entry.pattern_id)
-  }
-  var results: List[ShadowingInfo] = []
-  for name in own unique_names {
-    let ids = match ids_by_name.get(name) {
-      Some(list) => list.copy()
-      None => []
-    }
-    if first_type_by_name.get(name) is Some(binding_type) {
-      if interface.find_shadowed_constant(
-        interface_table,
-        declaration_table,
-        module_path,
-        name,
-        binding_type,
-      ) is Some(constant) {
-        mut results.push(
-          ShadowingInfo(name: own name, constant: constant, binding_ids: own ids),
-        )
-      }
-    }
-  }
-  results
-}
-
-fn substitute_constant_in_pattern(
-  shadowing: ShadowingInfo,
-  written: core.Pattern,
-) -> core.Pattern {
-  if shadowing.binding_ids.contains(written.id) {
-    return core.Pattern(
-      id: written.id,
-      origin: written.origin,
-      pattern_type: written.pattern_type.copy(),
-      kind: core.PatternKind.Literal(
-        constant: core.PatternConstant.NamedConstant(constant: shadowing.constant),
-      ),
-    )
-  }
-  match written.kind {
-    Variant(variant, fields) => core.Pattern(
-      id: written.id,
-      origin: written.origin,
-      pattern_type: written.pattern_type.copy(),
-      kind: core.PatternKind.Variant(
-        variant: variant,
-        fields: fields.map(fn(field) {
-          core.FieldPattern(
-            field: field.field,
-            pattern: substitute_constant_in_pattern(shadowing, field.pattern),
-          )
-        }),
-      ),
-    )
-    Record(fields) => core.Pattern(
-      id: written.id,
-      origin: written.origin,
-      pattern_type: written.pattern_type.copy(),
-      kind: core.PatternKind.Record(
-        fields: fields.map(fn(field) {
-          core.FieldPattern(
-            field: field.field,
-            pattern: substitute_constant_in_pattern(shadowing, field.pattern),
-          )
-        }),
-      ),
-    )
-    Tuple(elements) => core.Pattern(
-      id: written.id,
-      origin: written.origin,
-      pattern_type: written.pattern_type.copy(),
-      kind: core.PatternKind.Tuple(
-        elements: elements.map(fn(element) { substitute_constant_in_pattern(shadowing, element) }),
-      ),
-    )
-    Alternatives(alternatives) => core.Pattern(
-      id: written.id,
-      origin: written.origin,
-      pattern_type: written.pattern_type.copy(),
-      kind: core.PatternKind.Alternatives(
-        patterns: alternatives.map(fn(alt) { substitute_constant_in_pattern(shadowing, alt) }),
-      ),
-    )
-    _ => written.copy()
-  }
-}
-
-fn find_shadowing(
-  module_path: path.ModulePath,
-  interface_table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  column_types: List[types.Type],
-  covering_arms: List[List[core.Pattern]],
-  unreachable_row: List[PatternSpace],
-) -> Option[ShadowingInfo]
-  uses Panic, RunForever
-{
-  var rows: List[List[PatternSpace]] = []
-  for arm_patterns in covering_arms {
-    let row: List[PatternSpace] = arm_patterns.map(fn(pat) { build_space(interface_table, written: pat) })
-    mut rows.push(own row)
-  }
-  for index, patterns in covering_arms.enumerate() {
-    for shadowing in list_shadowings(
-      module_path,
-      interface_table,
-      declaration_table,
-      patterns,
-    ) {
-      let row_with_constant: List[PatternSpace] = patterns.map(fn(pat) { build_space(interface_table, substitute_constant_in_pattern(shadowing, pat)) })
-      var modified_rows: List[List[PatternSpace]] = []
-      for other, rows_element in rows.enumerate() {
-        if other == index {
-          mut modified_rows.push(row_with_constant.copy())
-        } else {
-          mut modified_rows.push(rows_element.copy())
-        }
-      }
-      if is_useful_row(interface_table, column_types, modified_rows, unreachable_row) {
-        return Some(shadowing.copy())
-      }
-    }
-  }
-  None
-}
-
 fn is_unevaluated_constant(
   interface_table: interface.InterfaceTable,
   definition: names.DefinitionId,
@@ -1079,7 +717,6 @@ fn names_unevaluated_constant(
 }
 
 type MatchArmSite(
-  origin: core.Origin,
   patterns: List[core.Pattern],
   has_guard: Bool,
 )
@@ -1095,9 +732,7 @@ type PatternSite =
 type PatternSiteCollector(sites: List[PatternSite])
 
 fn check_core_match(
-  module_path: path.ModulePath,
   interface_table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
   match_origin: core.Origin,
   column_types: List[types.Type],
   arms: List[MatchArmSite],
@@ -1111,70 +746,15 @@ fn check_core_match(
       }
     }
   }
-  var diagnostics: List[inference_diagnostics.InferenceDiagnostic] = []
   var rows: List[List[PatternSpace]] = []
-  var covering_arms: List[List[core.Pattern]] = []
   for arm in arms {
-    if arm.patterns.length() == column_types.length() {
+    if !arm.has_guard && arm.patterns.length() == column_types.length() {
       let row: List[PatternSpace] = arm.patterns.map(fn(pat) { build_space(interface_table, written: pat) })
-      let reachable = is_useful_row(interface_table, column_types, rows, row)
-      if !reachable {
-        match find_shadowing(
-          module_path,
-          interface_table,
-          declaration_table,
-          column_types,
-          covering_arms,
-          row,
-        ) {
-          Some(shadowing) => mut diagnostics.push(
-            inference_diagnostics.InferenceDiagnostic.ShadowingArm(
-              arm: arm.origin.node(),
-              name: own shadowing.name,
-              constant: shadowing.constant,
-            ),
-          )
-          None => mut diagnostics.push(
-            inference_diagnostics.InferenceDiagnostic.UnreachableArm(
-              arm: arm.origin.node(),
-            ),
-          )
-        }
-      } else {
-        var groups: List[OrPatternGroup] = []
-        for pat in arm.patterns {
-          collect_or_patterns_into(pat, mut groups)
-        }
-        for group in groups {
-          for index, alternative in group.alternatives.enumerate() {
-            let before = group.alternatives[..index].copy()
-            var prior_rows = rows.copy()
-            if !before.is_empty() {
-              let rep_before = SpaceReplacement(pattern_id: group.pattern_id, only: before.copy())
-              let before_row: List[PatternSpace] = arm.patterns.map(fn(pat) { build_space(interface_table, written: pat, replace: Some(rep_before.copy())) })
-              mut prior_rows.push(own before_row)
-            }
-            let rep_alt = SpaceReplacement(pattern_id: group.pattern_id, only: [alternative.copy()])
-            let alt_row: List[PatternSpace] = arm.patterns.map(fn(pat) { build_space(interface_table, written: pat, replace: Some(rep_alt.copy())) })
-            if !is_useful_row(interface_table, column_types, prior_rows, alt_row) {
-              mut diagnostics.push(
-                inference_diagnostics.InferenceDiagnostic.UnreachableAlternative(
-                  alternative: alternative.origin.node(),
-                  is_after_alternatives: !before.is_empty(),
-                ),
-              )
-            }
-          }
-        }
-      }
-      if !arm.has_guard {
-        mut rows.push(own row)
-        mut covering_arms.push(arm.patterns.copy())
-      }
+      mut rows.push(own row)
     }
   }
   var witnesses: List[List[PatternSpace]] = []
-  var search_rows = rows.copy()
+  var search_rows = own rows
   while witnesses.length() < exhaustiveness_witness_limit {
     match find_witness(interface_table, column_types, search_rows) {
       Some(witness) => {
@@ -1193,16 +773,16 @@ fn check_core_match(
         build_witness(interface_table, column_types[index], first[index]),
       )
     }
-    mut diagnostics.push(
+    return [
       inference_diagnostics.InferenceDiagnostic.NotCovered(
         match_origin: match_origin.node(),
         witness: own built_row,
         other_count: witnesses.length() - 1,
         may_have_more: witnesses.length() >= exhaustiveness_witness_limit,
       ),
-    )
+    ]
   }
-  diagnostics
+  []
 }
 
 fn check_irrefutable_pattern(
@@ -1238,7 +818,6 @@ impl core_walk.Visitor for PatternSiteCollector {
         let column_types = scrutinees.map(fn(scrutinee) { compute_operand_type(scrutinee) })
         let arm_sites = arms.map(fn(arm) {
           MatchArmSite(
-            origin: arm.origin,
             patterns: arm.patterns.copy(),
             has_guard: arm.guard is Some(_),
           )
@@ -1273,8 +852,6 @@ impl core_walk.Visitor for PatternSiteCollector {
 
 fn check_definition_patterns(
   interface_table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  definition_id: names.DefinitionId,
   form: core.Definition,
 ) -> List[inference_diagnostics.InferenceDiagnostic]
   uses Panic, RunForever
@@ -1297,13 +874,10 @@ fn check_definition_patterns(
     }
     _ => core_walk.walk_definition(mut collector, form)
   }
-  let module_path = declaration_table.read_declaration(definition_id).module_path
   collector.sites.flat_map(fn(site) {
     match site {
       MatchSite(origin, column_types, arms) => check_core_match(
-        module_path,
         interface_table,
-        declaration_table,
         origin,
         column_types,
         arms,

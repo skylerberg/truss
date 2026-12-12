@@ -58,9 +58,6 @@ public type Scope(
 )
   derives Default, serialization.Serialize, serialization.Deserialize
 
-public type ModifiesEntry(origin: source.NodeId, part: types.Modified)
-  derives Equal, serialization.Serialize, serialization.Deserialize
-
 public type ApplicationEntry(node_id: source.NodeId, application: types.Application)
   derives serialization.Serialize, serialization.Deserialize
 
@@ -73,7 +70,6 @@ public type ElaboratedDefinition(
   interface: Interface,
   applications: List[ApplicationEntry],
   scope: Scope,
-  modifies: List[ModifiesEntry],
   written_types: Map[UInt64, types.Type],
   written_conditions: Map[source.NodeId, List[types.BoundCondition]],
   written_capabilities: Map[UInt64, List[types.CapabilityUse]],

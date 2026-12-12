@@ -144,23 +144,6 @@ public fn has_errors(project: Project) -> Bool {
   project.problems.any(fn(problem) { project_diagnostics.is_error(problem.problem) })
 }
 
-public fn list_unused_dependencies(package: Package, used_packages: Set[path.Package]) -> List[Problem] {
-  var problems: List[Problem] = []
-  for dependency in package.dependencies {
-    if !used_packages.contains(dependency.package) {
-      report_manifest_problem(
-        mut problems,
-        package.directory,
-        problem: project_diagnostics.Problem.UnusedDependency(
-          package: package.name.copy(),
-          dependency: dependency.package.copy(),
-        ),
-      )
-    }
-  }
-  problems
-}
-
 type PackageLocation(directory: String, modules: List[String], stem: String)
 
 fn locate_in_package(

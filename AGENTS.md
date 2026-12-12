@@ -197,10 +197,6 @@ the tools.
   checking, so a probe cannot compare two runs. A test of a result that is
   computed again after an edit is in the database tests of `pipeline`,
   such as `codegen_database.tests.strat`.
-- **A probe of unused definitions selects `package_passes`.** The compiler
-  reports unused definitions and unused parameters under
-  `Pass.PackageUsage`, which `fragment_passes` leaves out and
-  `package_passes` includes.
 - **A check of a package checks its dependencies' test files.**
   `strat check -C strat/driver` checks the tests of every
   package that the driver reaches, but not those of `probes`, which no

@@ -5,22 +5,6 @@ use type_checker.interface_diagnostics
 use type_checker.names
 use type_checker.types
 
-internal fn find_severity(item: InferenceDiagnostic) -> diagnostic.Severity {
-  match item {
-    ShadowingArm(..) | UnreachableArm(..) | UnreachableAlternative(..) => diagnostic.Severity.Warning
-    _ => diagnostic.Severity.Error
-  }
-}
-
-fn describe(
-  declaration_table: names.DeclarationTable,
-  item: InferenceDiagnostic,
-) -> diagnostic.Description[front_diagnostics.Node]
-  uses Panic
-{
-  describe_message(declaration_table, item) with (severity: find_severity(item))
-}
-
 public fn describe_unique(
   declaration_table: names.DeclarationTable,
   items: List[InferenceDiagnostic],
@@ -29,12 +13,30 @@ public fn describe_unique(
 {
   var descriptions: List[diagnostic.Description[front_diagnostics.Node]] = []
   for item in items {
-    let description = describe(declaration_table, item)
+    let description = describe_message(declaration_table, item)
     if !descriptions.contains(description) {
       mut descriptions.push(own description)
     }
   }
   descriptions
+}
+
+fn show_comparison_operator(operator: language.Comparison) -> view String {
+  match operator {
+    Equal => "=="
+    NotEqual => "!="
+    Less => "<"
+    LessEqual => "<="
+    Greater => ">"
+    GreaterEqual => ">="
+  }
+}
+
+fn comparison_is_always_true(operator: language.Comparison) -> Bool {
+  match operator {
+    Equal | LessEqual | GreaterEqual => true
+    NotEqual | Less | Greater => false
+  }
 }
 
 fn describe_message(
@@ -1434,32 +1436,6 @@ fn describe_message(
           "monitor method `${declaration_table.show_name(capability_definition)}.${method_name}` takes capability-using callback `${parameter}`, which may deadlock; pass values instead of a callback",
         ),
       )
-    ShadowingArm(arm, name, constant) =>
-      make_pattern(
-        diagnostic.PatternsCode.UnreachableArm,
-        front_diagnostics.at(arm),
-        message: say(
-          "unreachable pattern; `${name}` in an earlier arm binds a variable, ${front_diagnostics.describe_constant_qualification(declaration_table.read_path(constant))} to match the constant",
-        ),
-      )
-    UnreachableArm(arm) =>
-      make_pattern(
-        diagnostic.PatternsCode.UnreachableArm,
-        front_diagnostics.at(arm),
-        say("unreachable pattern"),
-      )
-    UnreachableAlternative(alternative, is_after_alternatives) => {
-      let message = if is_after_alternatives {
-        "unreachable pattern alternative; already covered by earlier alternatives"
-      } else {
-        "unreachable pattern alternative; already covered by earlier arms"
-      }
-      make_pattern(
-        diagnostic.PatternsCode.UnreachableAlternative,
-        front_diagnostics.at(alternative),
-        say(message.copy()),
-      )
-    }
     NotCovered(match_origin, witness, other_count, may_have_more) => {
       let suffix = if other_count == 0 {
         "".copy()
@@ -1484,6 +1460,29 @@ fn describe_message(
           "refutable pattern: `${show_witness(witness)}` not covered; use `match`, `is`, or `let ... else`",
         ),
       )
+    SelfComparison(comparison, operand, operator, is_float) => {
+      let shown = show_comparison_operator(operator)
+      let truth = if comparison_is_always_true(operator) { "true" } else { "false" }
+      var pieces: List[diagnostic.Piece[front_diagnostics.Node]] = [
+        diagnostic.Piece.Text("self-comparison `"),
+        front_diagnostics.quote(operand),
+        diagnostic.Piece.Text(" ${shown} "),
+        front_diagnostics.quote(operand),
+        diagnostic.Piece.Text("` is always `${truth}`"),
+      ]
+      let is_equality = match operator {
+        Equal | NotEqual => true
+        Less | LessEqual | Greater | GreaterEqual => false
+      }
+      if is_equality && is_float {
+        mut pieces.push(
+          diagnostic.Piece.Text("; `==` treats NaN as equal to itself, use `"),
+        )
+        mut pieces.push(front_diagnostics.quote(operand))
+        mut pieces.push(diagnostic.Piece.Text(".is_nan()` to test for NaN"))
+      }
+      make_types(diagnostic.TypesCode.SelfComparison, front_diagnostics.at(comparison), own pieces)
+    }
     Interface(interface_diagnostic) =>
       interface_diagnostics.describe_interface(declaration_table, interface_diagnostic)
   }

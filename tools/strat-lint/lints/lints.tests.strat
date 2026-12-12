@@ -20,7 +20,7 @@ let standard_text: String = "use standard.core\nuse standard.intrinsic\n\npublic
 
 let standard_capabilities: String = "public capability Panic {\n  fn crash(message: String) -> Never\n}\n\npublic capability RunForever {}\n"
 
-type TestedFile(package: String, modules: List[String], text: String)
+type TestedFile(package: String, modules: List[String], text: String, name: Option[String] = None)
 
 type TestedDependency(dependent: String, dependency: String, capabilities: List[String])
 
@@ -29,9 +29,12 @@ fn make_app_file(text: String) -> TestedFile {
 }
 
 fn make_file_path(file: TestedFile) -> path.FilePath {
-  let name = match file.modules.last() {
-    Some(last) => last.copy()
-    None => "main"
+  let name = match file.name {
+    Some(explicit) => explicit.copy()
+    None => match file.modules.last() {
+      Some(last) => last.copy()
+      None => "main"
+    }
   }
   path.FilePath(
     module_path: path.ModulePath(package: path.Package(parts: [file.package.copy()]), modules: file.modules.copy()),
@@ -42,8 +45,11 @@ fn make_file_path(file: TestedFile) -> path.FilePath {
 fn show_tested_path(file: TestedFile) -> String {
   var parts = [file.package.copy()]
   mut parts.append_items(file.modules)
-  if file.modules.is_empty() {
-    mut parts.push("main")
+  match file.name {
+    Some(explicit) => mut parts.push(explicit.copy())
+    None => if file.modules.is_empty() {
+      mut parts.push("main")
+    }
   }
   "${parts.join("/")}.strat"
 }
@@ -143,9 +149,7 @@ fn check_packages(packages: List[project.Package]) -> pipeline.FrontendOutput
   }
   var errors: List[diagnostic.Diagnostic[source.Span]] = []
   for item in frontend.diagnostics {
-    if item.diagnostic.is_error() {
-      mut errors.push(item.diagnostic.copy())
-    }
+    mut errors.push(item.diagnostic.copy())
   }
   if !errors.is_empty() {
     Panic.crash("the program has errors: ${testing.show_diagnostics(errors)}")
@@ -210,6 +214,7 @@ fn list_tested_findings(
     frontend.file_table,
     frontend.declaration_table,
     frontend.member_table,
+    frontend.resolutions,
     frontend.interface_table,
     frontend.inferences,
     tested,
@@ -288,7 +293,89 @@ fn list_tested_findings(
       tested,
     ),
   )
-  mut findings.append(check_unused_imports(frontend.file_table, frontend.diagnostics, tested))
+  mut findings.append(
+    check_unused_imports(
+      frontend.package_graph,
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.interface_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unused_dependencies(
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      packages,
+      manifests,
+    ),
+  )
+  mut findings.append(
+    check_unused_definitions(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unused_parameters(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unused_fields(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unused_variables(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.interface_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unreachable_code(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unused_capabilities(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.interface_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(
+    check_unreachable_patterns(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.interface_table,
+      frontend.inferences,
+      tested,
+    ),
+  )
+  mut findings.append(check_unmodified_parts(frontend, mut mir_table, tested))
   findings
 }
 

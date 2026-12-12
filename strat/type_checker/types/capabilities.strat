@@ -264,16 +264,6 @@ internal fn subtract_capabilities(
 
 public let empty_capabilities: CapabilitySet = CapabilitySet(members: [])
 
-internal fn is_capability_subset(
-  smaller: CapabilitySet,
-  larger: CapabilitySet,
-  implies: (fn(List[BoundCondition], List[BoundCondition]) -> Bool uses generic Granted),
-) -> Bool
-  uses generic Granted
-{
-  smaller.members.all(fn(item) { is_covered(larger, target: item, implies: implies) })
-}
-
 internal fn intersect_capabilities(
   sets: List[CapabilitySet],
   implies: (fn(List[BoundCondition], List[BoundCondition]) -> Bool uses generic Granted),

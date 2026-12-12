@@ -950,7 +950,6 @@ fn check_member_value(
         state.package,
         mut state.visible_packages,
         state.imports,
-        mut state.used_imports,
         mut state.tables,
         mut state.diagnostics,
         mut state.unifier,

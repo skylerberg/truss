@@ -13,18 +13,6 @@ fn expect_package_check_codes(probe: Probe, expected: List[String])
   testing.expect_strings("codes", expected, actual: list_package_check_codes(probe))
 }
 
-fn expect_warning(text: String)
-  uses Panic, ProbeStore
-{
-  let diagnostics = list_file_diagnostics(make_probe(text), file: "app.main", passes: package_passes)
-  if diagnostics.length() != 1 {
-    Panic.crash("found [${testing.show_diagnostics(diagnostics)}]")
-  }
-  if testing.element(diagnostics, index: 0).is_error() {
-    Panic.crash("the unused definition has the other severity")
-  }
-}
-
 fn make_chain_of_types(count: UInt64) -> String {
   var text = ""
   for index in 0..count {
@@ -385,66 +373,6 @@ test "an impl in another package may name a method after the type's `internal` m
     ),
     expected: [],
   )
-}
-
-test "an internal function that nothing in its package uses is a warning" uses Panic, ProbeStore {
-  let internal_helpers = """
-    internal fn double(value: Int64) -> Int64 {
-      value * 2
-    }
-
-    """
-  expect_one_diagnostic(
-    internal_helpers,
-    code: diagnostic.Code.Usage(diagnostic.UsageCode.UnusedFunction),
-    passes: package_passes,
-    says: Some("unused function `app.main.double`"),
-  )
-  expect_warning(internal_helpers)
-}
-
-test "internal functions that only unused definitions call are reported together" uses Panic, ProbeStore {
-  let internal_functions_used_only_by_each_other = """
-    internal fn twice(value: Int64) -> Int64 {
-      value + value
-    }
-
-    internal fn quadruple(value: Int64) -> Int64 {
-      twice(twice(value))
-    }
-
-    """
-  let diagnostics = list_file_diagnostics(
-    make_probe(internal_functions_used_only_by_each_other),
-    file: "app.main",
-    passes: package_passes,
-  )
-  var messages: List[String] = diagnostics.map(fn(item) { item.message.copy() })
-  mut messages.sort()
-  testing.expect_strings(
-    "messages",
-    expected: [
-      "unused function `app.main.quadruple`",
-      "unused function `app.main.twice`; only referenced by unused definitions",
-    ],
-    actual: messages,
-  )
-}
-
-test "a private function that nothing in its package uses is a warning" uses Panic, ProbeStore {
-  let unused_private_function = """
-    fn double(value: Int64) -> Int64 {
-      value * 2
-    }
-
-    """
-  expect_one_diagnostic(
-    unused_private_function,
-    code: diagnostic.Code.Usage(diagnostic.UsageCode.UnusedFunction),
-    passes: package_passes,
-    says: Some("unused function `app.main.double`"),
-  )
-  expect_warning(unused_private_function)
 }
 
 test "an impl must live with its trait or its target type" uses Panic, ProbeStore {
@@ -1246,31 +1174,6 @@ test "impls whose heads unify only through an infinite type do not overlap" uses
 
     """
   expect_fine(impls_unifying_only_through_an_infinite_type, passes: fragment_passes)
-}
-
-test "an internal constant that nothing in its package uses is reported" uses Panic, ProbeStore {
-  expect_one_diagnostic(
-    "internal let limit: Int64 = 10\n",
-    code: diagnostic.Code.Usage(diagnostic.UsageCode.UnusedConstant),
-    passes: package_passes,
-  )
-}
-
-test "an internal function that only calls itself is reported" uses Panic, ProbeStore {
-  let internal_function_used_only_by_itself = """
-    internal fn count_down(steps: UInt64) -> UInt64
-      decreases steps
-    {
-      if steps == 0 { 0 } else { count_down(steps - 1) }
-    }
-
-    """
-  expect_one_diagnostic(
-    internal_function_used_only_by_itself,
-    code: diagnostic.Code.Usage(diagnostic.UsageCode.UnusedFunction),
-    passes: package_passes,
-    says: Some("unused function `app.main.count_down`"),
-  )
 }
 
 test "an internal function that another module of the package calls is used" uses Panic, ProbeStore {

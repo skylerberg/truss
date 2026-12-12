@@ -77,19 +77,11 @@ fn render_pieces(pieces: List[diagnostic.Piece[front_diagnostics.Node]]) -> Stri
   output
 }
 
-fn show_severity(severity: diagnostic.Severity) -> view String {
-  match severity {
-    Error => "error"
-    Warning => "warning"
-  }
-}
-
 fn expect_description(
   declaration_table: names.DeclarationTable,
   item: OwnershipDiagnostic,
   expected_code: diagnostic.Code,
   expected_message: String,
-  expected_severity: diagnostic.Severity = diagnostic.Severity.Error,
   expected_notes: List[String] = [],
 )
   uses Panic
@@ -97,11 +89,6 @@ fn expect_description(
   let description = item.describe(declaration_table)
   if description.code != expected_code {
     Panic.crash("expected code ${expected_code.name()}, got ${description.code.name()}")
-  }
-  if description.severity != expected_severity {
-    Panic.crash(
-      "expected severity ${show_severity(expected_severity)}, got ${show_severity(description.severity)}",
-    )
   }
   let actual_message = render_pieces(description.message)
   if actual_message != expected_message {
@@ -369,20 +356,6 @@ test "contract diagnostics format whole and partial modifies paths and warnings"
     ),
     expected_code: diagnostic.Code.Ownership(diagnostic.OwnershipCode.UndeclaredChange),
     expected_message: "undeclared mutation of `items.values[..]`; add `items.values[..]` to the function type's `modifies` clause",
-  )
-  expect_description(
-    declarations,
-    OwnershipDiagnostic.Contract(
-      ContractDiagnostic.UnmodifiedPart(
-        entry: nodes[0],
-        callee: callee_id,
-        path: ModifiedPath(parameter: "scanner", fields: ["offset"], is_elements: false),
-        is_parameter_changed: true,
-      ),
-    ),
-    expected_code: diagnostic.Code.Usage(diagnostic.UsageCode.UnmodifiedPart),
-    expected_message: "`advance` does not modify `scanner.offset`; remove it from `modifies`",
-    expected_severity: diagnostic.Severity.Warning,
   )
   expect_description(
     declarations,

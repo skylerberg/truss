@@ -509,7 +509,6 @@ public fn lower_run_closure(
     report_progress,
   )?
   let empty_disjoint_pairs: Map[names.DefinitionId, List[core.DisjointPair]] = Map.with_capacity(0)
-  let empty_body_facts: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(0)
   persist_mir_entries(
     mut store,
     session,
@@ -518,7 +517,6 @@ public fn lower_run_closure(
     tree_table: None,
     disjoint_pairs: empty_disjoint_pairs,
     definition_ids: lowered_ids,
-    checked_body_facts: empty_body_facts,
     report_progress: report_progress,
   )
 }
@@ -719,7 +717,6 @@ public fn persist_backend_lowered(
 
   if !bodyless_owner_ids.is_empty() {
     let empty_disjoint_pairs: Map[names.DefinitionId, List[core.DisjointPair]] = Map.with_capacity(0)
-    let empty_body_facts: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(0)
     persist_mir_entries(
       mut store,
       session,
@@ -728,7 +725,6 @@ public fn persist_backend_lowered(
       tree_table: None,
       disjoint_pairs: empty_disjoint_pairs,
       definition_ids: bodyless_owner_ids,
-      checked_body_facts: empty_body_facts,
       report_progress: fn(_) {},
     )?
   }

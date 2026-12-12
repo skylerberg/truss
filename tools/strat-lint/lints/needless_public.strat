@@ -5,7 +5,6 @@ use support.source
 use syntax
 use type_checker.infer
 use type_checker.names
-use type_checker.package_checks
 use type_checker.resolve
 
 type References(
@@ -151,7 +150,7 @@ fn collect_references(
   let from = declaration.module_path
   let checked = inferences.find_checked(definition)
   if checked is Some(checked_definition) {
-    for used in package_checks.extract_body_facts(declaration_table, definition, checked_definition.form).uses {
+    for used in list_body_uses(checked_definition.form) {
       mut references.add(declaration_table, used, from)
     }
   }

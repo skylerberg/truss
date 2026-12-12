@@ -65,7 +65,6 @@ public type ImportDiagnostic =
     )
   | ImportedTwice(item: source.Span, last: String)
   | DefinitionNamedLike(item: source.Span, last: String, module_path: path.ModulePath)
-  | UnusedImport(item: source.Span, module_path: path.ModulePath)
   derives Equal
 
 fn make_resolve(
@@ -286,13 +285,11 @@ fn make_import(
   code: diagnostic.ResolveCode,
   item: source.Span,
   message: own String,
-  severity: diagnostic.Severity = diagnostic.Severity.Error,
 ) -> diagnostic.Description[source.Span] {
   diagnostic.make_description(
     diagnostic.Code.Resolve(code),
     diagnostic.Location.At(item),
     [diagnostic.Piece.Text(own message)],
-    severity,
   )
 }
 
@@ -319,13 +316,6 @@ public fn describe_import(import_diagnostic: ImportDiagnostic) -> diagnostic.Des
         diagnostic.ResolveCode.DuplicateImport,
         item,
         message: "import `${last}` conflicts with definition `${last}` in `${path.show_module(module_path)}`; rename the definition or alias the import with `as`",
-      )
-    UnusedImport(item, module_path) =>
-      make_import(
-        diagnostic.ResolveCode.UnusedImport,
-        item,
-        message: "unused import `${path.show_module(module_path)}`",
-        severity: diagnostic.Severity.Warning,
       )
   }
 }

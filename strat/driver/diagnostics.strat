@@ -1,5 +1,4 @@
 use packages.project
-use packages.project_diagnostics
 use pipeline
 use standard.json
 use support.diagnostic
@@ -47,7 +46,6 @@ fn select_shown_files(sources: List[pipeline.SourceFile], reported: List[pipelin
 }
 
 fn show_summary(
-  problems: List[project.Problem],
   shown_files: List[ShownFile],
   is_colored: Bool,
   hole_count: UInt64,
@@ -55,31 +53,13 @@ fn show_summary(
   uses Panic
 {
   var error_count: UInt64 = 0
-  var warning_count: UInt64 = 0
-  for problem in problems {
-    if project_diagnostics.is_error(problem.problem) {
-      error_count += 1
-    } else {
-      warning_count += 1
-    }
-  }
   for shown_file in shown_files {
-    for shown in shown_file.diagnostics {
-      if shown.is_error() {
-        error_count += 1
-      } else {
-        warning_count += 1
-      }
-    }
+    error_count += shown_file.diagnostics.length()
   }
   var counts: List[String] = []
   if error_count > 0 {
     let shown_count = diagnostic.show_count(error_count, singular: "error", plural: "errors")
-    mut counts.push(diagnostic.paint_severity(is_colored, diagnostic.Severity.Error, text: shown_count))
-  }
-  if warning_count > 0 {
-    let shown_count = diagnostic.show_count(warning_count, singular: "warning", plural: "warnings")
-    mut counts.push(diagnostic.paint_severity(is_colored, diagnostic.Severity.Warning, text: shown_count))
+    mut counts.push(diagnostic.paint_error(is_colored, text: shown_count))
   }
   if hole_count > 0 {
     mut counts.push(diagnostic.show_count(hole_count, singular: "hole", plural: "holes"))
@@ -116,7 +96,6 @@ fn render_hole(hole: pipeline.Hole) -> String {
 
 fn render_report(
   sources: List[pipeline.SourceFile],
-  problems: List[project.Problem],
   reported: List[pipeline.Reported],
   holes: List[pipeline.Hole],
   shows_holes: Bool,
@@ -126,9 +105,6 @@ fn render_report(
 {
   let shown_files = select_shown_files(sources, reported)
   var text = ""
-  for problem in problems {
-    mut text.push("${project.show_problem(problem)}\n")
-  }
   for shown_file in shown_files {
     for shown in shown_file.diagnostics {
       mut text.push(diagnostic.render(is_colored, file: shown_file.file_source, diagnostic: shown))
@@ -139,7 +115,7 @@ fn render_report(
       mut text.push(render_hole(hole))
     }
   }
-  mut text.push(show_summary(problems, shown_files, is_colored, hole_count: holes.length()))
+  mut text.push(show_summary(shown_files, is_colored, hole_count: holes.length()))
   text
 }
 
@@ -199,7 +175,6 @@ fn render_json_report(
 
 fn print_report(
   sources: List[pipeline.SourceFile],
-  problems: List[project.Problem],
   reported: List[pipeline.Reported],
   holes: List[pipeline.Hole],
   is_colored: Bool,
@@ -209,11 +184,10 @@ fn print_report(
   uses Console, Panic, StatusLine
 {
   if is_json {
-    print_problems(problems)
     StatusLine.end_table()
     Console.print_line(render_json_report(sources, reported, holes, shows_holes))
   } else {
-    let report = render_report(sources, problems, reported, holes, shows_holes, is_colored)
+    let report = render_report(sources, reported, holes, shows_holes, is_colored)
     if !report.is_empty() {
       StatusLine.end_table()
       Console.print_error(report)

@@ -5,7 +5,6 @@ use type_checker.core_walk
 use type_checker.infer
 use type_checker.interface
 use type_checker.names
-use type_checker.package_checks
 use type_checker.types
 
 type LookupCandidate(first: core.Local, second: core.Local, result_type: types.Type, is_element: Bool, origin: core.Origin)
@@ -336,10 +335,10 @@ public fn check_table_lookups(
 ) -> List[Finding]
   uses Panic, RunForever
 {
-  let function_values = package_checks.list_function_values(inferences)
+  let function_values = list_function_values(file_table, inferences)
   var findings: List[Finding] = []
   for function in list_written_definitions(declaration_table, packages) {
-    if package_checks.has_fixed_parameters(declaration_table, function_values, declaration_table.read_declaration(function)) {
+    if has_fixed_parameters(declaration_table, function_values, declaration_table.read_declaration(function)) {
       continue
     }
     let Some(checked) = inferences.find_checked(function) else {

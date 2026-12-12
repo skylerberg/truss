@@ -86,7 +86,6 @@ type InferenceState(
   order: names.NodeOrder,
   visible_packages: Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: List[String],
   tables: Tables,
   diagnostics: List[RecordedDiagnostic],
   unifier: Unifier,
@@ -101,7 +100,6 @@ type InferenceState(
   lambdas: List[LambdaScope],
   capability_constraints: List[SubsetConstraint],
   capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  evidence_packages: List[path.Package],
   final_type_checks: List[SavedFinalCheck],
   annotatable: Set[source.NodeId],
 )

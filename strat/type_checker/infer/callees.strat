@@ -703,7 +703,6 @@ fn resolve_static_call(
   owning_type: Option[names.DefinitionId],
   visible_packages: mut Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: mut List[String],
   diagnostics: mut List[RecordedDiagnostic],
   unifier: mut Unifier,
   goals: mut Goals,
@@ -745,7 +744,6 @@ fn resolve_static_call(
         package,
         mut visible_packages,
         imports,
-        mut used_imports,
         mut diagnostics,
         mut unifier,
         mut goals,
@@ -766,7 +764,6 @@ fn resolve_static_call(
       package,
       mut visible_packages,
       imports,
-      mut used_imports,
       mut diagnostics,
       mut unifier,
       mut goals,
@@ -803,7 +800,6 @@ fn resolve_static_method(
   package: path.Package,
   visible_packages: mut Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: mut List[String],
   diagnostics: mut List[RecordedDiagnostic],
   unifier: mut Unifier,
   goals: mut Goals,
@@ -833,20 +829,17 @@ fn resolve_static_method(
     value_type,
     name: member.syntax.text,
   ) {
-    Err(ambiguous) => {
-      record_used_imports(mut used_imports, ambiguous.used_imports)
-      Err(
-        fail(
-          mut diagnostics,
-          inference_diagnostics.InferenceDiagnostic.AmbiguousStaticMethod(
-            origin: member.id,
-            type_value: normalize_known(unifier, interface_table, value_type),
-            name: member.syntax.text.copy(),
-            traits: own ambiguous.traits,
-          ),
+    Err(ambiguous) => Err(
+      fail(
+        mut diagnostics,
+        inference_diagnostics.InferenceDiagnostic.AmbiguousStaticMethod(
+          origin: member.id,
+          type_value: normalize_known(unifier, interface_table, value_type),
+          name: member.syntax.text.copy(),
+          traits: own ambiguous.traits,
         ),
-      )
-    }
+      ),
+    )
     Ok(Hidden(value: hidden, visibility)) => Err(
       fail_hidden(
         mut diagnostics,
@@ -879,8 +872,7 @@ fn resolve_static_method(
         ),
       )
     }
-    Ok(Visible(TraitMethodResolved(trait_reference, method_info, used_imports: method_imports))) => {
-      record_used_imports(mut used_imports, method_imports)
+    Ok(Visible(TraitMethodResolved(trait_reference, method_info))) =>
       resolve_trait_method_through_type(
         mut diagnostics,
         mut unifier,
@@ -893,7 +885,6 @@ fn resolve_static_method(
         trait_reference,
         method_info,
       )
-    }
     Ok(Visible(TypeMethod(definition: method))) | Ok(Visible(ListMethod(definition: method))) => {
       let signature = read_function_signature(interface_table, method)
       match signature.receiver {
@@ -1132,7 +1123,6 @@ fn resolve_method_call(
   order: names.NodeOrder,
   visible_packages: mut Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: mut List[String],
   tables: mut Tables,
   diagnostics: mut List[RecordedDiagnostic],
   unifier: mut Unifier,
@@ -1200,27 +1190,24 @@ fn resolve_method_call(
       receiver_type,
       name: member.syntax.text,
     ) {
-      Some(candidate) => {
-        record_used_imports(mut used_imports, candidate.used_imports)
-        prepare_trait_method_with_receiver(
-          declaration,
-          resolved,
-          self_type,
-          mut diagnostics,
-          mut unifier,
-          mut goals,
-          mut final_type_checks,
-          declaration_table,
-          member_table,
-          interface_table,
-          value,
-          receiver: base,
-          receiver_type: receiver_type,
-          trait_reference: candidate.trait_reference,
-          method_info: candidate.method_info,
-          type_arguments: type_arguments,
-        )
-      }
+      Some(candidate) => prepare_trait_method_with_receiver(
+        declaration,
+        resolved,
+        self_type,
+        mut diagnostics,
+        mut unifier,
+        mut goals,
+        mut final_type_checks,
+        declaration_table,
+        member_table,
+        interface_table,
+        value,
+        receiver: base,
+        receiver_type: receiver_type,
+        trait_reference: candidate.trait_reference,
+        method_info: candidate.method_info,
+        type_arguments: type_arguments,
+      )
       None => {
         let owner = make_method_owner(
           unifier,
@@ -1240,9 +1227,6 @@ fn resolve_method_call(
       }
     }
     Ok(Visible(resolved_method)) => {
-      if resolved_method is TraitMethodResolved(used_imports: method_imports, ..) {
-        record_used_imports(mut used_imports, method_imports)
-      }
       let method_receiver: Option[language.Mode] = match resolved_method {
         TypeMethod(definition: method) | ListMethod(definition: method) => {
           let signature = read_function_signature(interface_table, method)
@@ -1572,8 +1556,7 @@ fn resolve_method_call(
         }
       }
     }
-    Err(ambiguous) => {
-      record_used_imports(mut used_imports, ambiguous.used_imports)
+    Err(_) => {
       let shown = normalize_known(
         unifier,
         interface_table,

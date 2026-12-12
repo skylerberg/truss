@@ -24,6 +24,15 @@ public type Lint =
   | NeedlessBinding
   | PatternTest
   | UnusedImport
+  | UnusedDependency
+  | UnusedDefinition
+  | UnusedParameter
+  | UnusedField
+  | UnusedVariable
+  | UnreachableCode
+  | UnusedCapability
+  | UnreachablePattern
+  | UnmodifiedPart
   derives Equal
 
 public fn Lint.all() -> List[Lint] {
@@ -47,6 +56,15 @@ public fn Lint.all() -> List[Lint] {
     Lint.NeedlessBinding,
     Lint.PatternTest,
     Lint.UnusedImport,
+    Lint.UnusedDependency,
+    Lint.UnusedDefinition,
+    Lint.UnusedParameter,
+    Lint.UnusedField,
+    Lint.UnusedVariable,
+    Lint.UnreachableCode,
+    Lint.UnusedCapability,
+    Lint.UnreachablePattern,
+    Lint.UnmodifiedPart,
   ]
 }
 
@@ -84,6 +102,15 @@ public fn Lint.name(self) -> view String {
     NeedlessBinding => "needless-binding"
     PatternTest => "pattern-test"
     UnusedImport => "unused-import"
+    UnusedDependency => "unused-dependency"
+    UnusedDefinition => "unused-definition"
+    UnusedParameter => "unused-parameter"
+    UnusedField => "unused-field"
+    UnusedVariable => "unused-variable"
+    UnreachableCode => "unreachable-code"
+    UnusedCapability => "unused-capability"
+    UnreachablePattern => "unreachable-pattern"
+    UnmodifiedPart => "unmodified-part"
   }
 }
 
@@ -116,6 +143,15 @@ public fn Lint.rule(self) -> String {
     PatternTest =>
       "a value compared with a constant variant, or tested against several patterns in one chain, should be tested with one `is`, which names each variant without its type or module, calls no `equal`, and evaluates the value once"
     UnusedImport => "a file should import only the modules that it uses"
+    UnusedDependency => "a package should declare only dependencies that it uses"
+    UnusedDefinition => "a private or internal definition should be used by its package, and a test-only definition should live in a test file"
+    UnusedParameter => "a function should not declare parameters that it never reads"
+    UnusedField => "a private or internal record field should be read somewhere in its package"
+    UnusedVariable => "a local variable should be read after it is bound or assigned"
+    UnreachableCode => "a statement after a diverging statement never runs"
+    UnusedCapability => "a function or test should declare only capabilities that its body uses"
+    UnreachablePattern => "every match arm and or-pattern alternative should be reachable"
+    UnmodifiedPart => "every entry in a `modifies` clause should be modified by the function body"
   }
 }
 
@@ -141,6 +177,15 @@ public fn Lint.help(self) -> view String {
     NeedlessBinding => "pass the bound expression as the argument and delete the binding, unless the binding's name says what the expression does not"
     PatternTest => "test the value with `is` and the variant's pattern, and join the patterns that one value is tested against with `|`"
     UnusedImport => "delete the `use` line"
+    UnusedDependency => "remove the dependency from `strat.toml`"
+    UnusedDefinition => "remove the unused definition, or move a test-only definition into a test file"
+    UnusedParameter => "remove the unused parameter and its argument from callers"
+    UnusedField => "remove the unread field"
+    UnusedVariable => "replace the binding with `_` or remove the unused variable"
+    UnreachableCode => "remove the unreachable statements"
+    UnusedCapability => "remove the unused capability from `uses`"
+    UnreachablePattern => "remove the unreachable pattern, or qualify the constant name if shadowing was unintended"
+    UnmodifiedPart => "remove the unmodified entry from `modifies`, or remove `mut` if the parameter is not modified"
   }
 }
 
@@ -158,7 +203,16 @@ public fn Lint.is_enabled_by_default(self) -> Bool {
     | IndexLoop
     | ParallelLists
     | PatternTest
-    | UnusedImport => true
+    | UnusedImport
+    | UnusedDependency
+    | UnusedDefinition
+    | UnusedParameter
+    | UnusedField
+    | UnusedVariable
+    | UnreachableCode
+    | UnusedCapability
+    | UnreachablePattern
+    | UnmodifiedPart => true
   }
 }
 
@@ -192,7 +246,16 @@ public fn Lint.has_fix(self) -> Bool {
     | QuadraticListContains
     | ParallelLists
     | NeedlessBinding
-    | NeedlessOwn => false
+    | NeedlessOwn
+    | UnusedDependency
+    | UnusedDefinition
+    | UnusedParameter
+    | UnusedField
+    | UnusedVariable
+    | UnreachableCode
+    | UnusedCapability
+    | UnreachablePattern
+    | UnmodifiedPart => false
   }
 }
 

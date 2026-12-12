@@ -1,29 +1,16 @@
 use standard.serialization
 use standard_library.well_known
 use support.path
-use support.source
 use syntax
-use type_checker.front_diagnostics
 use type_checker.interface
 use type_checker.interface_diagnostics
 use type_checker.names
-use type_checker.resolve
 use type_checker.types
-
-public type Diagnostic =
-  | Package(item: interface_diagnostics.PackageDiagnostic)
-  | PackageUsage(item: front_diagnostics.PackageUsageDiagnostic)
 
 public type PlacedDiagnostic(
   definition_id: names.DefinitionId,
-  diagnostic: Diagnostic,
+  diagnostic: interface_diagnostics.PackageDiagnostic,
 )
-
-type Use =
-  | Used
-  | UsedOnlyByTests
-  | Unused(is_named: Bool)
-  derives Equal, Hash
 
 public type InstantiationEdge(
   target: names.DefinitionId,
@@ -31,46 +18,28 @@ public type InstantiationEdge(
 )
   derives Equal, Hash, Ordered, serialization.Serialize, serialization.Deserialize
 
-public type ReadField(owner: names.DefinitionId, field: types.FieldIndex)
-  derives Equal, Hash, Ordered, serialization.Serialize, serialization.Deserialize
-
-public type BodyFacts(
-  function_values: List[names.DefinitionId],
-  forwarded_reads: List[source.NodeId],
-  instantiations: List[InstantiationEdge],
-  uses: List[names.DefinitionId],
-  read_fields: List[ReadField],
-)
-  derives Equal, serialization.Serialize, serialization.Deserialize
-
-public type BodyFactsTable(
-  entries: Map[names.DefinitionId, BodyFacts],
+public type InstantiationsTable(
+  entries: Map[names.DefinitionId, List[InstantiationEdge]],
 )
 
-public fn BodyFactsTable.with_capacity(capacity: UInt64) -> BodyFactsTable {
-  BodyFactsTable(entries: Map.with_capacity(capacity))
+public fn InstantiationsTable.with_capacity(capacity: UInt64) -> InstantiationsTable {
+  InstantiationsTable(entries: Map.with_capacity(capacity))
 }
 
-public fn BodyFactsTable.insert(
+public fn InstantiationsTable.insert(
   mut self,
   definition_id: names.DefinitionId,
-  facts: own BodyFacts,
+  instantiations: own List[InstantiationEdge],
 ) {
-  mut self.entries.insert(definition_id, value: own facts)
+  mut self.entries.insert(definition_id, value: own instantiations)
 }
 
-fn BodyFactsTable.find(
+fn InstantiationsTable.find(
   self,
   definition_id: names.DefinitionId,
-) -> Option[view BodyFacts] {
+) -> Option[view List[InstantiationEdge]] {
   self.entries.get(definition_id)
 }
-
-type ClassifiedUse(
-  declaration: names.Declaration,
-  use_status: Use,
-)
-  derives Equal
 
 fn place_package(
   definition_id: names.DefinitionId,
@@ -78,7 +47,7 @@ fn place_package(
 ) -> PlacedDiagnostic {
   PlacedDiagnostic(
     definition_id: definition_id,
-    diagnostic: Diagnostic.Package(item: own diagnostic),
+    diagnostic: own diagnostic,
   )
 }
 
@@ -637,14 +606,12 @@ fn check_test_providers(
   diagnostics
 }
 
-public fn check_package_with_facts(
+public fn check_package(
   interface_table: interface.InterfaceTable,
   file_table: names.FileTable,
   declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
-  resolutions: resolve.ResolutionTable,
-  body_facts: BodyFactsTable,
-  function_values: Set[names.DefinitionId],
+  instantiations: InstantiationsTable,
   package: path.Package,
 ) -> List[PlacedDiagnostic]
   uses Panic, RunForever
@@ -694,45 +661,16 @@ public fn check_package_with_facts(
           )
         }
       }
-      Function | Method => {
-        let is_contracted = declaration_table.find_contracted_operation(declaration.id) is Some(_)
-        if is_checked_parameter_function(is_contracted, function_values, declaration)
-          && !resolutions.has_holes(declaration.id)
-        {
-          let forwarded_reads = match body_facts.find(declaration.id) {
-            Some(facts) => facts.forwarded_reads.copy()
-            None => []
-          }
-          mut diagnostics.append(
-            find_unused_parameters(
-              declaration.id,
-              declaration.item_path,
-              file_table.read_definition(declaration.id),
-              resolutions.read_resolved(declaration.id).names,
-              forwarded_reads,
-            ),
-          )
-        }
-      }
       _ => {}
     }
   }
 
   mut diagnostics.append(check_test_providers(interface_table, declarations))
-  mut diagnostics.append(check_unread_fields(file_table, body_facts, declarations))
 
-  for growing_definition in find_growing_cycles(body_facts, declarations) {
+  for growing_definition in find_growing_cycles(instantiations, declarations) {
     mut diagnostics.push(
       place_package(growing_definition, interface_diagnostics.PackageDiagnostic.InstantiationCycle),
     )
-  }
-
-  let type_references = list_type_references(declaration_table, resolutions, declarations)
-  let test_files = list_test_files(file_table, declarations)
-  for use_entry in classify_uses(body_facts, type_references, test_files, declarations) {
-    if check_definition_use(use_entry.use_status, use_entry.declaration) is Some(use_diagnostic) {
-      mut diagnostics.push(own use_diagnostic)
-    }
   }
 
   diagnostics

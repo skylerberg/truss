@@ -1,0 +1,80 @@
+test "an arm covered by earlier arms is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Maybe = Present(value: Int64) | Empty
+
+    public fn choose(present: Maybe) -> Int64 {
+      match present {
+        Present(value) => value
+        Empty => 0
+        _ => 1
+      }
+    }
+
+    """
+  expect_finding(text, Lint.UnreachablePattern, at: "_ => 1", says: ["unreachable pattern"])
+}
+
+test "an or-pattern alternative covered by an earlier alternative is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Maybe = Present(value: Int64) | Empty
+
+    public fn choose(present: Maybe) -> Int64 {
+      match present {
+        Empty | Empty => 0
+        Present(value) => value
+      }
+    }
+
+    """
+  expect_finding(
+    text,
+    Lint.UnreachablePattern,
+    at: "Empty",
+    occurrence: 3,
+    says: ["unreachable pattern alternative; already covered by earlier alternatives"],
+  )
+}
+
+test "an arm shadowed by an earlier binding named like a constant suggests qualifying the constant"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Maybe = Present(value: Int64) | Empty
+
+    let lucky: Int64 = 7
+
+    public fn choose(drawn: Maybe) -> Int64 {
+      match drawn {
+        Present(lucky) => 2
+        Present(_) => 1
+        Empty => 0
+      }
+    }
+
+    """
+  expect_finding(
+    text,
+    Lint.UnreachablePattern,
+    at: "Present(_) => 1",
+    says: ["`lucky` in an earlier arm binds a variable", "write `app.lucky` to match the constant"],
+  )
+}
+
+test "an exhaustive match with no redundant arms produces no findings"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn choose(flag: Bool) -> Int64 {
+      match flag {
+        true => 1
+        false => 0
+      }
+    }
+
+    """
+  expect_no_findings(text, Lint.UnreachablePattern)
+}

@@ -6,6 +6,7 @@ use type_checker.grant_check
 use type_checker.infer
 use type_checker.interface
 use type_checker.names
+use type_checker.resolve
 
 public type PackageUses(package: path.Package, grant_uses: Set[interface.GrantUse], used_packages: Set[path.Package])
 
@@ -21,6 +22,7 @@ public fn collect_package_uses(
   file_table: names.FileTable,
   declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
+  resolutions: resolve.ResolutionTable,
   interface_table: interface.InterfaceTable,
   inferences: infer.InferenceTable,
   packages: List[path.Package],
@@ -30,12 +32,9 @@ public fn collect_package_uses(
   var all_uses: List[PackageUses] = []
   for package in packages {
     var grant_uses: Set[interface.GrantUse] = Set.with_capacity(16)
-    var used_packages: Set[path.Package] = Set.with_capacity(16)
+    let used_packages = collect_package_used_packages(declaration_table, resolutions, inferences, package)
     for definition_id in declaration_table.list_package_definitions(package) {
       if inferences.find_checked(definition_id) is Some(checked) {
-        for used_package in checked.used_packages {
-          mut used_packages.insert(used_package.copy())
-        }
         let requirements = grant_check.list_body_grant_requirements(
           interface_table,
           declaration_table,

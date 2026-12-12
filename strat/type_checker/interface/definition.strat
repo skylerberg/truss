@@ -372,22 +372,6 @@ public fn read_constant_type(
   }
 }
 
-internal fn find_shadowed_constant(
-  table: InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  module_path: path.ModulePath,
-  name: String,
-  expected_type: types.Type,
-) -> Option[names.DefinitionId] {
-  let Some(constant) = declaration_table.find_id(path.ItemPath.Top(module_path: module_path.copy(), name: name.copy())) else {
-    return None
-  }
-  match table.find_interface(constant) {
-    Some(ConstantInterface(constant_interface)) if constant_interface.type == expected_type => Some(constant)
-    _ => None
-  }
-}
-
 public fn read_method_signature(
   table: view InterfaceTable,
   method: names.DefinitionId,

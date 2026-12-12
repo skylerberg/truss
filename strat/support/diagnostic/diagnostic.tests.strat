@@ -4,12 +4,11 @@ fn make_semicolon_source() -> source.Source {
   source.Source.create("test.strat", "let a = 1;\n")
 }
 
-fn make_semicolon_diagnostic(severity: Severity) -> Diagnostic[source.Span] {
+fn make_semicolon_diagnostic() -> Diagnostic[source.Span] {
   make_diagnostic(
     Code.Lexer(LexerCode.Semicolon),
     span: source.Span(start: 9, stop: 10),
     message: "unexpected `;`; statements do not end with semicolons",
-    severity: severity,
     notes: [DiagnosticNote(span: source.Span(start: 0, stop: 3), message: "statement starts here")],
   )
 }
@@ -62,7 +61,7 @@ test "at most 200 diagnostics are shown, then a count" {
 }
 
 test "a diagnostic renders with Rust-style gutter, line numbers, and note snippets" uses Panic {
-  let rendered = render(is_colored: false, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic(Severity.Error))
+  let rendered = render(is_colored: false, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic())
   assert rendered == [
     "error[lexer.semicolon]: unexpected `;`; statements do not end with semicolons",
     " --> test.strat:1:10",
@@ -125,13 +124,9 @@ test "a long multi-line span elides interior lines" uses Panic {
 }
 
 test "a colored diagnostic is the plain one with escapes that close on every line" uses Panic {
-  for severity, painted in [Severity.Error, Severity.Warning].zip(
-    ["\u{1B}[0;1;31merror[lexer.semicolon]\u{1B}[0m", "\u{1B}[0;1;33mwarning[lexer.semicolon]\u{1B}[0m"],
-  ) {
-    let plain = render(is_colored: false, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic(severity))
-    let colored = render(is_colored: true, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic(severity))
-    assert remove_escapes(colored) == plain
-    assert colored.contains(painted)
-    assert !has_line_ending_in_color(colored)
-  }
+  let plain = render(is_colored: false, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic())
+  let colored = render(is_colored: true, file: make_semicolon_source(), diagnostic: make_semicolon_diagnostic())
+  assert remove_escapes(colored) == plain
+  assert colored.contains("\u{1B}[0;1;31merror[lexer.semicolon]\u{1B}[0m")
+  assert !has_line_ending_in_color(colored)
 }

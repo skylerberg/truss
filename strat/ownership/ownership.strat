@@ -95,7 +95,6 @@ public fn check(
   uses Panic, RunForever
 {
   let item_interface = interface_table.read_interface(definition_id)
-  let modifies_entries = interface_table.read_elaborated(definition_id).modifies
   let scope = interface.read_scope(interface_table, definition_id)
   let body_kind = match item_interface {
     FunctionInterface(_) => BodyKind.FunctionBody(
@@ -136,7 +135,6 @@ public fn check(
             declaration_table,
             member_table,
             definition_id,
-            modifies_entries,
             graph,
           ) {
             mut output.record_contract(own item)

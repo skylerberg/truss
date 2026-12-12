@@ -1,0 +1,128 @@
+use standard_library.well_known
+use support.language
+use support.path
+use support.testing
+use type_checker.names
+use type_checker.types
+
+fn make_app_module() -> path.ModulePath {
+  path.ModulePath(package: path.Package(parts: ["app"]), modules: ["main"])
+}
+
+fn make_app_path(name: String) -> path.ItemPath {
+  path.ItemPath.Top(module_path: make_app_module(), name: name.copy())
+}
+
+fn make_declaration(
+  index: UInt64,
+  name: String,
+  kind: language.DefinitionKind,
+  visibility: language.Visibility,
+  file: UInt64 = 0,
+) -> names.Declaration {
+  names.Declaration(
+    id: names.DefinitionId(high: 1, low: index),
+    item_path: make_app_path(name),
+    module_path: make_app_module(),
+    kind: kind,
+    visibility: visibility,
+    is_generic: false,
+    is_duplicate: false,
+    is_derived: false,
+    file: names.FileId(high: 1, low: file),
+    container: None,
+    methods: [],
+  )
+}
+
+fn show_placed_package_diagnostics(diagnostics: List[PlacedDiagnostic]) -> List[String] {
+  diagnostics.map(fn(placed) {
+    match placed.diagnostic {
+      DuplicateTestProvider(capability) => "${placed.definition_id.low}:duplicate:${capability.low}"
+      CyclicTestProvider => "${placed.definition_id.low}:cyclic"
+      SealedTraitImpl(is_floating_point, ..) => "${placed.definition_id.low}:sealed:${is_floating_point}"
+      OverlappingImpls(..) => "${placed.definition_id.low}:overlap"
+      _ => "${placed.definition_id.low}:other"
+    }
+  })
+}
+
+test "check_module_test_providers reports duplicate and cyclic providers" uses Panic, RunForever {
+  let cap_a = names.DefinitionId(high: 2, low: 10)
+  let cap_b = names.DefinitionId(high: 2, low: 20)
+  let provider_a = TestProviderInfo(
+    id: names.DefinitionId(high: 1, low: 1),
+    item_path: make_app_path("provide_a"),
+    provided: [cap_a],
+    used_capabilities: [cap_b],
+  )
+  let provider_b = TestProviderInfo(
+    id: names.DefinitionId(high: 1, low: 2),
+    item_path: make_app_path("provide_b"),
+    provided: [cap_b],
+    used_capabilities: [cap_a],
+  )
+  let duplicate_a = TestProviderInfo(
+    id: names.DefinitionId(high: 1, low: 3),
+    item_path: make_app_path("provide_a_again"),
+    provided: [cap_a],
+    used_capabilities: [],
+  )
+  testing.expect_strings(
+    "provider diagnostics",
+    expected: ["3:duplicate:10", "1:cyclic", "2:cyclic"],
+    actual: show_placed_package_diagnostics(check_module_test_providers([own duplicate_a, own provider_b, own provider_a])),
+  )
+}
+
+test "find_growing_cycles detects a growing instantiation cycle without a declaration table" uses Panic, RunForever {
+  let declarations = [
+    make_declaration(1, "grow", language.DefinitionKind.Function, language.Visibility.Public),
+    make_declaration(2, "flat", language.DefinitionKind.Function, language.Visibility.Public),
+  ]
+  let grow_id = names.DefinitionId(high: 1, low: 1)
+  let flat_id = names.DefinitionId(high: 1, low: 2)
+  var instantiations = InstantiationsTable.with_capacity(2)
+  mut instantiations.insert(grow_id, instantiations: [InstantiationEdge(target: grow_id, grows: true)])
+  mut instantiations.insert(flat_id, instantiations: [InstantiationEdge(target: flat_id, grows: false)])
+  let growing = find_growing_cycles(instantiations, declarations)
+    .map(fn(definition_id) { "${definition_id.low}" })
+  testing.expect_strings("growing cycles", expected: ["1"], actual: growing)
+}
+
+fn make_sealed_test_impl_interface(
+  trait_definition: names.DefinitionId,
+  for_type: own types.Type,
+) -> types.ImplInterface {
+  types.ImplInterface(
+    impl_generics: [],
+    trait: types.TraitReference(trait_definition, trait_arguments: [], associated: []),
+    for_type: own for_type,
+    uses: types.make_capability_set([]),
+    capability_sets: [],
+    impl_methods: [],
+  )
+}
+
+test "check_sealed rejects user types and allows permitted builtins" uses Panic {
+  let signed_trait = names.make_well_known_id(well_known.Item.SignedInteger)
+  let impl_id = names.DefinitionId(high: 1, low: 5)
+  let allowed_impl = make_sealed_test_impl_interface(
+    signed_trait,
+    for_type: types.Type.Primitive(primitive: language.Primitive.Int64),
+  )
+  let rejected_impl = make_sealed_test_impl_interface(
+    signed_trait,
+    for_type: types.Type.Declared(definition: names.DefinitionId(high: 9, low: 42), arguments: []),
+  )
+  let allowed = match check_sealed(impl_id, allowed_impl) {
+    Some(item) => [own item]
+    None => []
+  }
+  let rejected = match check_sealed(impl_id, rejected_impl) {
+    Some(item) => [own item]
+    None => []
+  }
+  testing.expect_strings("allowed builtin", expected: [], actual: show_placed_package_diagnostics(allowed))
+  testing.expect_strings("rejected user type", expected: ["5:sealed:false"], actual: show_placed_package_diagnostics(rejected))
+}

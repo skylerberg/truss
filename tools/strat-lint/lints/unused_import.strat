@@ -1,34 +1,209 @@
-use pipeline
+use support.language
 use support.path
 use support.source
+use type_checker.core
+use type_checker.core_walk
+use type_checker.infer
+use type_checker.interface
 use type_checker.names
+use type_checker.resolve
+use type_checker.types
 
-fn describe_unused_import(file_source: source.Source, item: pipeline.Reported) -> String {
-  match file_source.slice(item.diagnostic.span) {
+type TraitCall(
+  trait_definition: names.DefinitionId,
+  self_type: types.Type,
+)
+
+type TraitCallCollector(calls: List[TraitCall])
+
+impl core_walk.Visitor for TraitCallCollector {
+  fn visit_callee(mut self, callee: core.Callee) {
+    if callee.target is TraitMethod(trait: trait_reference, self_type, ..) {
+      mut self.calls.push(TraitCall(trait_definition: trait_reference.trait_definition, self_type: self_type.copy()))
+    }
+  }
+}
+
+fn is_trait_always_in_scope(
+  module_path: path.ModulePath,
+  visible_packages: List[path.Package],
+  declaration_table: names.DeclarationTable,
+  interface_table: interface.InterfaceTable,
+  trait_call: TraitCall,
+) -> Bool
+  uses Panic
+{
+  let trait_definition = trait_call.trait_definition
+  if resolve.prelude_traits().contains(trait_definition) {
+    return true
+  }
+  if declaration_table.find_declaration(trait_definition) is Some(declaration)
+    && declaration.module_path == module_path
+  {
+    return true
+  }
+  if interface.find_head(types.strip_view(trait_call.self_type)) is Some(type_definition) {
+    let home = declaration_table.locate_home_module(type_definition)
+    if visible_packages.contains(home.package) {
+      for entry in interface.list_impls_for_type(interface_table, type_definition, home.package) {
+        if entry.trait_definition == trait_definition {
+          if declaration_table.find_declaration(entry.impl_definition) is Some(impl_declaration)
+            && impl_declaration.module_path == home
+          {
+            return true
+          }
+        }
+      }
+    }
+  }
+  false
+}
+
+fn is_trait_visible_from(
+  from: path.ModulePath,
+  target: path.ModulePath,
+  visibility: language.Visibility,
+) -> Bool {
+  match visibility {
+    Public | PublicOpaque => true
+    Internal => from.package == target.package
+    Private => from == target
+  }
+}
+
+fn mark_imported_trait_aliases(
+  module_path: path.ModulePath,
+  imports: List[names.ImportEntry],
+  visible_packages: List[path.Package],
+  declaration_table: names.DeclarationTable,
+  interface_table: interface.InterfaceTable,
+  trait_call: TraitCall,
+  used_aliases: mut Set[String],
+)
+  uses Panic
+{
+  if is_trait_always_in_scope(module_path, visible_packages, declaration_table, interface_table, trait_call) {
+    return
+  }
+  let trait_definition = trait_call.trait_definition
+  var direct_match = false
+  for import_entry in imports {
+    if !visible_packages.contains(import_entry.module_path.package) {
+      continue
+    }
+    if declaration_table.find_declaration(trait_definition) is Some(declaration)
+      && declaration.module_path == import_entry.module_path
+      && is_trait_visible_from(from: module_path, target: declaration.module_path, visibility: declaration.visibility)
+    {
+      mut used_aliases.insert(import_entry.alias.copy())
+      direct_match = true
+    }
+  }
+  if direct_match {
+    return
+  }
+  for import_entry in imports {
+    if !visible_packages.contains(import_entry.module_path.package) {
+      continue
+    }
+    for definition in declaration_table.list_module_definitions(import_entry.module_path) {
+      if declaration_table.find_declaration(definition) is Some(declaration)
+        && declaration.kind is Trait
+        && !declaration.is_duplicate
+        && is_trait_visible_from(from: module_path, target: declaration.module_path, visibility: declaration.visibility)
+        && interface.find_trait_interface(interface_table, definition) is Some(trait_interface)
+      {
+        if trait_interface.supertraits.any(fn(supertrait) { supertrait.trait_definition == trait_definition }) {
+          mut used_aliases.insert(import_entry.alias.copy())
+        }
+      }
+    }
+  }
+}
+
+fn collect_file_used_aliases(
+  package_graph: names.PackageGraph,
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  interface_table: interface.InterfaceTable,
+  inferences: infer.InferenceTable,
+  program_file: names.ProgramFile,
+) -> Set[String]
+  uses Panic
+{
+  var used_aliases: Set[String] = Set.with_capacity(program_file.imports.length())
+  let module_path = program_file.file_path.module_path
+  let visible_packages = names.list_visible_packages(package_graph, module_path.package)
+  let file_source = program_file.file_source
+  for definition_id in program_file.definitions {
+    if resolutions.contains(definition_id) {
+      let positions = file_table.read_positions(definition_id)
+      let resolved = resolutions.read_resolved(definition_id)
+      for node_id in positions.list_ids() {
+        if resolved.names.get(node_id.number()) is Some(Some(Module(_))) {
+          if file_source.slice(positions.locate(node_id)) is Some(written_alias) {
+            mut used_aliases.insert(written_alias.copy())
+          }
+        }
+      }
+    }
+    if inferences.find_checked(definition_id) is Some(checked) {
+      var collector = TraitCallCollector(calls: [])
+      core_walk.walk_definition(mut collector, checked.form)
+      for trait_call in collector.calls {
+        mark_imported_trait_aliases(
+          module_path,
+          program_file.imports,
+          visible_packages,
+          declaration_table,
+          interface_table,
+          trait_call,
+          mut used_aliases,
+        )
+      }
+    }
+  }
+  used_aliases
+}
+
+fn describe_unused_import(file_source: source.Source, span: source.Span, module_path: path.ModulePath) -> String {
+  match file_source.slice(span) {
     Some(written) => "nothing in this file uses the module that `${written}` imports"
-    None => item.diagnostic.message.copy()
+    None => "unused import `${path.show_module(module_path)}`"
   }
 }
 
 public fn check_unused_imports(
+  package_graph: names.PackageGraph,
   file_table: names.FileTable,
-  diagnostics: List[pipeline.Reported],
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  interface_table: interface.InterfaceTable,
+  inferences: infer.InferenceTable,
   packages: List[path.Package],
 ) -> List[Finding]
   uses Panic
 {
-  var unused_imports: List[pipeline.Reported] = []
-  for item in diagnostics {
-    if item.diagnostic.code is Resolve(UnusedImport) && packages.contains(item.file.module_path.package) {
-      mut unused_imports.push(item.copy())
-    }
-  }
   var findings: List[Finding] = []
-  for reported_source in pipeline.list_reported_sources(file_table, unused_imports) {
-    let file_source = reported_source.file_source
-    for item in unused_imports {
-      if item.file == reported_source.file {
-        let edits = match delete_line_holding(file_source, span: item.diagnostic.span) {
+  for file_id in file_table.file_order {
+    let program_file = file_table.read_file(file_id)
+    if !packages.contains(program_file.file_path.module_path.package) || program_file.imports.is_empty() {
+      continue
+    }
+    let used_aliases = collect_file_used_aliases(
+      package_graph,
+      file_table,
+      declaration_table,
+      resolutions,
+      interface_table,
+      inferences,
+      program_file,
+    )
+    let file_source = program_file.file_source
+    for import_entry in program_file.imports {
+      if !used_aliases.contains(import_entry.alias) {
+        let edits = match delete_line_holding(file_source, span: import_entry.span) {
           Some(deletion) => [own deletion]
           None => []
         }
@@ -36,8 +211,8 @@ public fn check_unused_imports(
           Finding(
             lint: Lint.UnusedImport,
             source_path: file_source.path.copy(),
-            message: describe_unused_import(file_source, item),
-            primary: Label(span: item.diagnostic.span, text: ""),
+            message: describe_unused_import(file_source, import_entry.span, import_entry.module_path),
+            primary: Label(span: import_entry.span, text: ""),
             secondary: [],
             own edits,
           ),

@@ -429,7 +429,6 @@ fn make_container_interface(
     interface: own elaborated,
     applications: header.container_applications.copy(),
     scope: close_scope(table, header.container_scope.copy()),
-    modifies: [],
     written_types: Map.with_capacity(0),
     written_conditions: Map.with_capacity(0),
     written_capabilities: Map.with_capacity(0),
