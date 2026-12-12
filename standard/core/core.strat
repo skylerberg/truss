@@ -87,6 +87,7 @@ public trait Ordered: Equal {
     ensures self < low ==> identical(result, low)
     ensures self > high ==> identical(result, high)
     cost time O(time(Self.compare))
+    cost allocations == 0
   {
     if low > high {
       Panic.crash("the low bound is greater than the high bound")
@@ -301,6 +302,7 @@ internal theorem seed_total_of_sum(first: fn(Seed) -> Integer, second: fn(Seed) 
 
 public trait Default {
   fn default() -> Self
+    cost allocations == 0
 }
 
 public trait Display {

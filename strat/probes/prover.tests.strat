@@ -21039,14 +21039,14 @@ test "a derived equality spends the equality of a list field" uses Environment, 
   )
 }
 
-test "a derived default spends its fields' defaults" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+test "a derived default costs constant time and no allocations" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
   let derived_default_of_settings = """
-    type Settings(retries: Int64 = 3, levels: List[Int64] = [1, 2], verbosity: UInt8)
+    type Settings(retries: Int64 = 3, levels: List[Int64] = [], verbosity: UInt8)
       derives Default
 
     fn fresh() -> Settings
       cost time O(1)
-      cost allocations <= 1
+      cost allocations == 0
     {
       Settings.default()
     }
@@ -21055,22 +21055,43 @@ test "a derived default spends its fields' defaults" uses Environment, Panic, Pr
   expect_proven(derived_default_of_settings)
 }
 
-test "a derived default spends the allocation of a written list default" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
-  let derived_default_of_settings_without_allocations = """
+test "a derived default whose field default allocates fails `Default`'s allocation cost" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let derived_default_of_settings_with_a_written_list = """
     type Settings(retries: Int64 = 3, levels: List[Int64] = [1, 2], verbosity: UInt8)
       derives Default
 
-    fn fresh() -> Settings
+    """
+  expect_not_proven(
+    derived_default_of_settings_with_a_written_list,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+    at: Some("Default"),
+    says: Some("cost may differ from `Default`'s"),
+  )
+}
+
+test "a default through a `Default` bound costs no allocations" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let default_of_a_bound = """
+    fn fresh[Value: Default]() -> Value
       cost allocations == 0
     {
-      Settings.default()
+      Value.default()
     }
 
     """
-  expect_not_proven(
-    derived_default_of_settings_without_allocations,
-    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
-  )
+  expect_proven(default_of_a_bound)
+}
+
+test "a clamp through an `Ordered` bound costs no allocations" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let clamp_of_a_bound = """
+    fn limit[Value: Ordered](value: own Value, low: own Value, high: own Value) -> Value
+      requires low <= high
+      cost allocations == 0
+    {
+      own value.clamp(low: own low, high: own high)
+    }
+
+    """
+  expect_proven(clamp_of_a_bound)
 }
 
 test "a proof for a generic impl names its own generic parameters" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
