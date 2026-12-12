@@ -1487,6 +1487,11 @@ test "traits and conditional impl" {
 manually implemented). `derives` requires every field's type to implement the
 trait.
 
+Every method of `Equal`, `Ordered`, `Hash`, and `Default` states
+`cost allocations == 0`, and the prover holds every `impl` to it, derived or
+written. A type whose default allocates, such as one with the field default
+`levels: List[Int64] = [1, 2]`, cannot implement `Default`.
+
 Associated types (`type Output`, `type Key`) are chosen by each `impl`,
 referenced in generic code as `Collection.Key`, and constrained in bounds as
 `core.Cursor[Element = Int64]`.
