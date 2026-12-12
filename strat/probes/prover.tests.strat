@@ -6705,6 +6705,69 @@ test "a construction spends the allocations of copying a field default" uses Env
   )
 }
 
+test "a construction with an empty list field default allocates nothing" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let construction_with_an_empty_list_default = """
+    type Settings(retries: Int64 = 3, levels: List[Int64] = [])
+
+    fn fresh() -> Settings
+      cost allocations == 0
+      cost allocated_bytes == 0
+    {
+      Settings()
+    }
+
+    """
+  expect_proven(construction_with_an_empty_list_default)
+}
+
+test "a construction with an empty string field default allocates nothing" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let construction_with_an_empty_string_default = """
+    type Profile(name: String = "", age: Int64)
+
+    fn fresh() -> Profile
+      cost allocations == 0
+      cost allocated_bytes == 0
+    {
+      Profile(age: 1)
+    }
+
+    """
+  expect_proven(construction_with_an_empty_string_default)
+}
+
+test "a construction spends the allocation of copying a written string field default" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let construction_with_a_written_string_default = """
+    type Profile(name: String = "guest", age: Int64)
+
+    fn fresh() -> Profile
+      cost allocations == 0
+    {
+      Profile(age: 1)
+    }
+
+    """
+  expect_not_proven(
+    construction_with_a_written_string_default,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
+test "a copy of an empty list may allocate bytes for its capacity" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
+  let copy_of_an_empty_list_in_no_bytes = """
+    fn duplicate(items: List[Int64]) -> List[Int64]
+      requires items.is_empty()
+      cost allocated_bytes == 0
+    {
+      items.copy()
+    }
+
+    """
+  expect_not_proven(
+    copy_of_an_empty_list_in_no_bytes,
+    code: diagnostic.Code.Prover(diagnostic.ProverCode.Cost),
+  )
+}
+
 test "a call through a bound has the clauses that the bound's trait restates" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
   let restated_clause_through_a_bound = """
     use standard.core

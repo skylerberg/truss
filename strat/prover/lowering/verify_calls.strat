@@ -1509,6 +1509,24 @@ fn storage_capacity_term(arena: mut logic.Arena, storage_type: types.Type, stora
   mut arena.apply(symbol: cap_symbol, arguments: [storage_term])
 }
 
+fn find_capacity_term(
+  arena: mut logic.Arena,
+  current: names.DefinitionId,
+  tables: TypeTables,
+  value_type: types.Type,
+  value: logic.Term,
+) -> Option[logic.Term]
+  uses Panic
+{
+  let erased = types.erase_views(value_type)
+  if erased is Storage(_) {
+    return Some(storage_capacity_term(mut arena, storage_type: erased, storage_term: value))
+  }
+  let wrapper = encoding.find_storage_wrapper(current, tables.declaration_table, tables.interface_table, erased)?
+  let storage = encoding.select_field(mut arena, value_type: erased, variant: None, field: wrapper.field, term: value)
+  Some(storage_capacity_term(mut arena, storage_type: wrapper.field_type, storage_term: storage))
+}
+
 fn try_verify_contracted_intrinsic(
   symbols: mut SymbolTable, axioms: mut AxiomQueue, path: mut Path,
   model: ProgramModel, allowed: AllowedCapabilities,
