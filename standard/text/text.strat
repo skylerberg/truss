@@ -62,6 +62,7 @@ public fn String.push(mut self, text: String)
 internal fn String.from_storage(storage: own intrinsic.Storage[UInt8]) -> String
   requires utf8.is_valid(intrinsic.storage_model(storage))
   ensures identical(result.model(), intrinsic.storage_model(storage))
+  ensures intrinsic.storage_capacity(result.storage) == intrinsic.storage_capacity(storage)
   cost time O(intrinsic.storage_length(storage))
   cost allocations == 0
 {

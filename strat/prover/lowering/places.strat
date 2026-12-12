@@ -855,24 +855,9 @@ fn assume_capacity_preserved(
 )
   uses Panic
 {
-  let erased = types.erase_views(collection_type)
-  if erased is Storage(_) {
-    let before_cap = storage_capacity_term(mut symbols.arena, storage_type: erased, storage_term: before)
-    let after_cap = storage_capacity_term(mut symbols.arena, storage_type: erased, storage_term: after)
-    mut path.assume(logic.equal(mut symbols.arena, left: after_cap, right: before_cap))
-    return
-  }
-  if encoding.find_storage_wrapper(current, tables.declaration_table, tables.interface_table, erased) is Some(wrapper) {
-    let before_storage = encoding.select_field(
-      mut symbols.arena,
-      value_type: erased, variant: None, field: wrapper.field, term: before,
-    )
-    let after_storage = encoding.select_field(
-      mut symbols.arena,
-      value_type: erased, variant: None, field: wrapper.field, term: after,
-    )
-    let before_cap = storage_capacity_term(mut symbols.arena, storage_type: wrapper.field_type, storage_term: before_storage)
-    let after_cap = storage_capacity_term(mut symbols.arena, storage_type: wrapper.field_type, storage_term: after_storage)
+  if find_capacity_term(mut symbols.arena, current, tables, value_type: collection_type, value: before) is Some(before_cap)
+    && find_capacity_term(mut symbols.arena, current, tables, value_type: collection_type, value: after) is Some(after_cap)
+  {
     mut path.assume(logic.equal(mut symbols.arena, left: after_cap, right: before_cap))
   }
 }

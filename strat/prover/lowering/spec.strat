@@ -339,6 +339,14 @@ fn assume_literal_facts(
   if valid_or_range_term(mut symbols, mut axioms, model, scope, resolved, term) is Some(valid_fact) {
     mut builder.assume(valid_fact)
   }
+  if find_capacity_term(mut symbols.arena, scope.source, model.tables, value_type: resolved, value: term) is Some(capacity) {
+    let literal_length = match literal {
+      Text(text) => text.length()
+      Elements(items) => items.length()
+    }
+    let length_term = mut symbols.arena.integer(math.BigInteger.from(literal_length))
+    mut builder.assume(logic.equal(mut symbols.arena, left: capacity, right: length_term))
+  }
   match literal {
     Text(text) => {
       if resolve_collection_model(mut symbols, mut axioms, model, scope, value_type: resolved, value: term)

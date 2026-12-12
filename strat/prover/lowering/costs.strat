@@ -307,33 +307,31 @@ fn find_declared_collection_element(declared: types.Type, erased: types.Type) ->
   }
 }
 
-fn find_copy_sequence_model(
+type CopiedStorage =
+  | Inline
+  | Buffer(capacity: logic.Term)
+
+type CopiedSequence(element_type: types.Type, model: logic.Term, storage: CopiedStorage)
+
+fn find_copied_sequence(
   symbols: mut SymbolTable,
   model: ProgramModel,
   scope: TypeScope,
   value_type: types.Type,
   value: logic.Term,
-) -> Option[(types.Type, logic.Term)]
+) -> Option[CopiedSequence]
   uses Panic, RunForever
 {
-  let has_buffer_backing = match value_type {
-    Storage(_) | Array(..) => true
-    _ => types.is_well_known(well_known.Item.String, value_type)
-      || types.is_well_known(well_known.Item.List, value_type)
-      || encoding.find_storage_wrapper(
-        scope.source,
-        model.tables.declaration_table,
-        model.tables.interface_table,
-        value_type,
-      ) is Some(_)
+  let sequence = find_sequence_model(model.tables.interface_table, value_type)?
+  let storage = if value_type is Array(..) {
+    CopiedStorage.Inline
+  } else {
+    CopiedStorage.Buffer(
+      capacity: find_capacity_term(mut symbols.arena, scope.source, model.tables, value_type, value)?,
+    )
   }
-  if has_buffer_backing {
-    if find_sequence_model(model.tables.interface_table, value_type) is Some(seq) {
-      let model_term = seq.declare_model_term(mut symbols, value)
-      return Some((own seq.element_type, model_term))
-    }
-  }
-  None
+  let model_term = sequence.declare_model_term(mut symbols, value)
+  Some(CopiedSequence(element_type: own sequence.element_type, model: model_term, storage))
 }
 
 fn lookup_contract(
@@ -744,14 +742,14 @@ fn charge_copy_allocation(
   scope: TypeScope,
   metric: language.Metric,
   value_type: types.Type,
-  sequence_model: Option[(types.Type, logic.Term)],
+  copied: Option[CopiedSequence],
 )
   uses Panic, RunForever
   ensures path.is_live() == old(path.is_live())
 {
-  let upper_bound = match sequence_model {
-    Some((element_type, seq_term)) => {
-      let declared_element = find_declared_collection_element(types.strip_view(value_type), erased: element_type)
+  let upper_bound = match copied {
+    Some(sequence) => {
+      let declared_element = find_declared_collection_element(types.strip_view(value_type), erased: sequence.element_type)
       let per_element = copy_cost_term(
         mut symbols,
         mut axioms,
@@ -760,12 +758,23 @@ fn charge_copy_allocation(
         metric,
         value_type: declared_element,
       )
-      let length = sequence_length_term(mut symbols.arena, element_type, seq_term)
+      let length = sequence_length_term(mut symbols.arena, sequence.element_type, sequence.model)
       let elements_cost = logic.multiply(mut symbols.arena, left: length, right: per_element)
-      let buffer_cost = match metric {
-        Allocations => logic.one_term()
-        AllocatedBytes => logic.multiply(mut symbols.arena, left: length, right: block_bytes_term(mut symbols.arena, element_type))
-        Time => logic.one_term()
+      let buffer_cost = match sequence.storage {
+        Inline => logic.zero_term()
+        Buffer(capacity) => {
+          let owned_buffer_cost = match metric {
+            Allocations => logic.one_term()
+            AllocatedBytes => logic.multiply(mut symbols.arena, left: capacity, right: block_bytes_term(mut symbols.arena, sequence.element_type))
+            Time => logic.one_term()
+          }
+          logic.ite(
+            mut symbols.arena,
+            condition: logic.greater(mut symbols.arena, left: capacity, right: logic.zero_term()),
+            then_branch: owned_buffer_cost,
+            else_branch: logic.zero_term(),
+          )
+        }
       }
       logic.add(mut symbols.arena, left: elements_cost, right: buffer_cost)
     }
@@ -801,12 +810,12 @@ fn charge_copy_metric(
   if interface.is_plain(model.tables.interface_table, scope.bounds, erased) {
     return
   }
-  let sequence_model = find_copy_sequence_model(mut symbols, model, scope, value_type: erased, value: value)
+  let copied = find_copied_sequence(mut symbols, model, scope, value_type: erased, value: value)
   match metric {
     Time => {
-      let time_amount = match sequence_model {
-        Some((element_type, seq_term)) => {
-          let declared_element = find_declared_collection_element(types.strip_view(value_type), erased: element_type)
+      let time_amount = match copied {
+        Some(sequence) => {
+          let declared_element = find_declared_collection_element(types.strip_view(value_type), erased: sequence.element_type)
           let per_element = copy_cost_term(
             mut symbols,
             mut axioms,
@@ -815,7 +824,7 @@ fn charge_copy_metric(
             metric: language.Metric.Time,
             value_type: declared_element,
           )
-          let length = sequence_length_term(mut symbols.arena, element_type, seq_term)
+          let length = sequence_length_term(mut symbols.arena, sequence.element_type, sequence.model)
           logic.add(mut symbols.arena, left: logic.multiply(mut symbols.arena, left: length, right: per_element), right: logic.one_term())
         }
         None => logic.add(
@@ -834,7 +843,7 @@ fn charge_copy_metric(
       scope,
       metric: metric,
       value_type: value_type,
-      sequence_model: sequence_model,
+      copied: copied,
     )
   }
 }
