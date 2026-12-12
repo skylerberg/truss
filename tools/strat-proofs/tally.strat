@@ -58,7 +58,7 @@ fn ObligationTally.record_proof(mut self, definition_proof: core.Proof)
   self.proven_definitions += 1
   let outcome = definition_proof.outcome
   self.holes += outcome.holes.length()
-  self.failed_evaluations += outcome.failed_evaluations.length()
+  self.failed_evaluations += outcome.immediate_failures.length()
   for item in outcome.obligations {
     mut self.record_obligation(item.obligation)
   }

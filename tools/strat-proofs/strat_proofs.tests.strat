@@ -62,7 +62,7 @@ test "tally groups obligation kinds under diagnostic codes and sorts by count th
       outcome: core.Outcome(
         obligations: own first_obligations,
         holes: [ir.Hole(definition_id: names.DefinitionId(high: 1, low: 0), origin: type_core.Origin.Written(node_id: sample_node()))],
-        failed_evaluations: [],
+        immediate_failures: [],
       ),
       arena: logic.Arena.create(),
     ),
@@ -221,7 +221,7 @@ test "module tally groups obligations by module and sorts by obligation count th
       outcome: core.Outcome(
         obligations: [sample_obligation(diagnostics.Obligation.OutOfBounds(at: quoted))],
         holes: [],
-        failed_evaluations: [],
+        immediate_failures: [],
       ),
       arena: logic.Arena.create(),
     ),
@@ -235,7 +235,7 @@ test "module tally groups obligations by module and sorts by obligation count th
           sample_obligation(diagnostics.Obligation.DivisionOverflow(at: quoted, type_value: own int_type)),
         ],
         holes: [],
-        failed_evaluations: [],
+        immediate_failures: [],
       ),
       arena: logic.Arena.create(),
     ),
@@ -246,7 +246,7 @@ test "module tally groups obligations by module and sorts by obligation count th
       outcome: core.Outcome(
         obligations: [sample_obligation(diagnostics.Obligation.UnreachableReached)],
         holes: [],
-        failed_evaluations: [],
+        immediate_failures: [],
       ),
       arena: logic.Arena.create(),
     ),
@@ -254,7 +254,7 @@ test "module tally groups obligations by module and sorts by obligation count th
   mut tally.record_proof(
     "prover.empty".copy(),
     core.Proof(
-      outcome: core.Outcome(obligations: [], holes: [], failed_evaluations: []),
+      outcome: core.Outcome(obligations: [], holes: [], immediate_failures: []),
       arena: logic.Arena.create(),
     ),
   )
