@@ -1,0 +1,112 @@
+use prover.tree
+use support.language
+use type_checker.core
+use type_checker.types
+
+fn unit_expr(offset: UInt64) -> tree.Expr {
+  tree.Expr(
+    origin: make_layer1_origin(offset),
+    expr_type: types.unit_type(),
+    kind: tree.ExprKind.Constant(constant: tree.ScalarConstant.Unit),
+  )
+}
+
+fn unit_block(offset: UInt64) -> tree.Block {
+  tree.Block(statements: [], value: Some(unit_expr(offset)))
+}
+
+fn wildcard_arm(offset: UInt64) -> tree.Arm {
+  tree.Arm(
+    patterns: [tree.Pattern(origin: make_layer1_origin(offset), pattern_type: types.unit_type(), kind: tree.PatternKind.Wildcard)],
+    guard: None,
+    body: unit_block(offset),
+    origin: make_layer1_origin(offset),
+  )
+}
+
+fn mut_binding_arm(offset: UInt64) -> tree.Arm {
+  tree.Arm(
+    patterns: [
+      tree.Pattern(
+        origin: make_layer1_origin(offset),
+        pattern_type: types.unit_type(),
+        kind: tree.PatternKind.Bind(local: core.Local.Synthetic(id: offset), is_var: false, mode: language.Mode.Mut),
+      ),
+    ],
+    guard: None,
+    body: unit_block(offset),
+    origin: make_layer1_origin(offset),
+  )
+}
+
+fn control_expr(control: own tree.ControlExpr) -> tree.Expr {
+  tree.Expr(origin: make_layer1_origin(0), expr_type: types.unit_type(), kind: tree.ExprKind.Control(control: own control))
+}
+
+fn tail_of(block: tree.Block) -> tree.Expr
+  uses Panic
+{
+  match block.value {
+    Some(value) => value.copy()
+    None => Panic.crash("expected the block to have a value")
+  }
+}
+
+fn is_return_of_value(expr: tree.Expr) -> Bool {
+  expr.kind is Control(control: Return(value: Some(_)))
+}
+
+fn tail_arms(block: tree.Block) -> List[tree.Arm]
+  uses Panic
+{
+  match tail_of(block).kind {
+    Control(control: Match(arms, ..)) => arms.copy()
+    _ => Panic.crash("expected the tail to stay a match")
+  }
+}
+
+test "the value of a body's tail becomes a return of the value" uses Panic, RunForever {
+  let returning = returns_at_tail(unit_block(1))
+  expect_layer1(is_return_of_value(tail_of(returning)), "expected the tail value to be returned")
+}
+
+test "each arm of a tail match returns its own value" uses Panic, RunForever {
+  let body = tree.Block(statements: [], value: Some(control_expr(tree.ControlExpr.Match(scrutinees: [unit_expr(2)], arms: [wildcard_arm(3), wildcard_arm(4)]))))
+  let arms = tail_arms(returns_at_tail(body))
+  expect_layer1(arms.length() == 2, "expected both arms to remain")
+  for arm in arms {
+    expect_layer1(is_return_of_value(tail_of(arm.body)), "expected each arm to return its value")
+  }
+}
+
+test "an arm that binds by mut keeps its value, so its binding is written back before the return" uses Panic, RunForever {
+  let body = tree.Block(statements: [], value: Some(control_expr(tree.ControlExpr.Match(scrutinees: [unit_expr(5)], arms: [mut_binding_arm(6), wildcard_arm(7)]))))
+  let arms = tail_arms(returns_at_tail(body))
+  expect_layer1(arms.length() == 2, "expected both arms to remain")
+  expect_layer1(!is_return_of_value(tail_of(arms[0].body)), "expected the mut-binding arm to keep its value")
+  expect_layer1(is_return_of_value(tail_of(arms[1].body)), "expected the other arm to return its value")
+}
+
+test "both branches of a tail if with an else return their values" uses Panic, RunForever {
+  let body = tree.Block(statements: [], value: Some(control_expr(tree.ControlExpr.If(condition: unit_expr(8), then_branch: unit_block(9), else_branch: Some(unit_block(10))))))
+  match tail_of(returns_at_tail(body)).kind {
+    Control(control: If(then_branch, else_branch: Some(else_block), ..)) => {
+      expect_layer1(is_return_of_value(tail_of(then_branch)), "expected the then branch to return its value")
+      expect_layer1(is_return_of_value(tail_of(else_block)), "expected the else branch to return its value")
+    }
+    _ => Panic.crash("expected the tail to stay an if with an else")
+  }
+}
+
+test "a tail if without an else is returned as a whole" uses Panic, RunForever {
+  let body = tree.Block(statements: [], value: Some(control_expr(tree.ControlExpr.If(condition: unit_expr(11), then_branch: unit_block(12), else_branch: None))))
+  expect_layer1(is_return_of_value(tail_of(returns_at_tail(body))), "expected the if to be returned as a whole")
+}
+
+test "a tail return stays a single return" uses Panic, RunForever {
+  let body = tree.Block(statements: [], value: Some(control_expr(tree.ControlExpr.Return(value: Some(unit_expr(13))))))
+  match tail_of(returns_at_tail(body)).kind {
+    Control(control: Return(value: Some(returned))) => expect_layer1(!is_return_of_value(returned), "expected no return inside the return")
+    _ => Panic.crash("expected the tail to stay a return")
+  }
+}

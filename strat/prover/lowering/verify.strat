@@ -679,7 +679,7 @@ fn check_return_obligations(
           let goal = denote_formula(mut symbols, mut axioms, model, env: post_env, formula: postcondition).emit(mut symbols, mut scratch_path)
           mut scratch_path.assert_check(
             allowed,
-            check: ir.Check(location: locate(body_spec.scope.source, postcondition.origin), obligation: diagnostics.Obligation.Postcondition(clause, promiser), goal, cited: Some(clause)),
+            check: ir.Check(location: locate(body_spec.scope.source, return_origin), obligation: diagnostics.Obligation.Postcondition(clause, promiser), goal, cited: Some(clause)),
           )
           append_checked_commands(target: mut path, commands: scratch_path.commands)
           mut path.assume(goal)
@@ -791,9 +791,90 @@ fn verify_body_block(
 )
   uses Panic, RunForever
 {
-  let result_value = verify_block(mut symbols, mut axioms, mut path, mut lexical, model, allowed, body_spec, active_loop: None, block: block)
+  let result_value = match body_spec.returns {
+    FunctionReturn(..) => verify_block(mut symbols, mut axioms, mut path, mut lexical, model, allowed, body_spec, active_loop: None, block: returns_at_tail(block))
+    NoReturn | LambdaReturn(..) => verify_block(mut symbols, mut axioms, mut path, mut lexical, model, allowed, body_spec, active_loop: None, block: block)
+  }
   if path.is_live() {
     check_return_obligations(mut symbols, mut axioms, mut path, mut lexical, model, allowed, body_spec, return_value: result_value, return_origin: end_origin)
+  }
+}
+
+fn returns_at_tail(block: tree.Block) -> tree.Block
+  uses RunForever
+{
+  match block.value {
+    Some(value) => tree.Block(statements: block.statements.copy(), value: Some(returned_at_tail(value)))
+    None => block.copy()
+  }
+}
+
+fn returned_at_tail(value: tree.Expr) -> tree.Expr
+  uses RunForever
+{
+  let kind = match value.kind {
+    Control(control: If(condition, then_branch, else_branch: Some(else_block))) => tree.ExprKind.Control(
+      control: tree.ControlExpr.If(condition: condition.copy(), then_branch: returns_at_tail(then_branch), else_branch: Some(returns_at_tail(else_block))),
+    )
+    Control(control: Match(scrutinees, arms)) => {
+      var returning_arms: List[tree.Arm] = List.with_capacity(arms.length())
+      for arm in arms {
+        if arm_binds_mut(arm) {
+          mut returning_arms.push(arm.copy())
+        } else {
+          mut returning_arms.push(tree.Arm(patterns: arm.patterns.copy(), guard: arm.guard.copy(), body: returns_at_tail(arm.body), origin: arm.origin))
+        }
+      }
+      tree.ExprKind.Control(control: tree.ControlExpr.Match(scrutinees: scrutinees.copy(), arms: own returning_arms))
+    }
+    Control(control: Block(block)) => tree.ExprKind.Control(control: tree.ControlExpr.Block(block: returns_at_tail(block)))
+    Control(control: Return(_) | Break | Continue | Todo | Unreachable) => return value.copy()
+    _ => tree.ExprKind.Control(control: tree.ControlExpr.Return(value: Some(value.copy())))
+  }
+  tree.Expr(origin: value.origin, expr_type: value.expr_type.copy(), kind: own kind)
+}
+
+fn arm_binds_mut(arm: tree.Arm) -> Bool
+  uses RunForever
+{
+  for pattern in arm.patterns {
+    if pattern_binds_mut(pattern) {
+      return true
+    }
+  }
+  false
+}
+
+fn pattern_binds_mut(pattern: tree.Pattern) -> Bool
+  uses RunForever
+{
+  match pattern.kind {
+    Bind(mode, ..) => mode is Mut
+    Variant(fields, ..) | Record(fields) => {
+      for field in fields {
+        if pattern_binds_mut(field.pattern) {
+          return true
+        }
+      }
+      false
+    }
+    Tuple(elements) => {
+      for element in elements {
+        if pattern_binds_mut(element) {
+          return true
+        }
+      }
+      false
+    }
+    Alternatives(patterns) => {
+      for alternative in patterns {
+        if pattern_binds_mut(alternative) {
+          return true
+        }
+      }
+      false
+    }
+    Wildcard | Literal(_) | Range(..) | EqualTo(..) => false
   }
 }
 
