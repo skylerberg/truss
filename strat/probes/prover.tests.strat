@@ -548,7 +548,7 @@ test "code that reads a computed constant knows its value, and trusts compiled c
     }
 
     """
-  expect_proven_trusting_compiled_code(computed_constants, code: "prover.ensures", count: 4)
+  expect_proven_trusting_compiled_code(computed_constants, code: "prover.ensures", count: 6)
 }
 
 test "an obligation that does not read a computed constant does not trust compiled code" uses Environment, Panic, ProbeStore, RunForever, Tasks, solver.SolveProof {
