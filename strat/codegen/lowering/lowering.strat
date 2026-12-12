@@ -68,7 +68,9 @@ fn emit_tuple_return(
 
 fn call_tuple_element_method(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   trait_definition: names.DefinitionId,
@@ -91,7 +93,9 @@ fn call_tuple_element_method(
   )
   lower_call_with_places(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     callee,
@@ -111,18 +115,19 @@ fn lower_tuple_method(
 ) -> lowered.Definition
   uses Panic, RunForever
 {
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let classified = classify_output(context, mut layout_env, code.substitution, code.result)
-  set_result_slot(mut state.result, mut builder, classified.call_result)
+  let result = make_result_slot(mut builder, classified.call_result)
+  let no_evidence = create_evidence([])
   let signature = read_signature(context, definition)
   var parameter_locals: List[UInt64] = []
   var parameter_types: List[ground.Type] = []
   var parameter_places: List[lowered.Place] = []
   for param in list_interface_parameters(signature.receiver, signature.parameters) {
-    let param_type = ground_in_code(context, state.code, param.parameter_type)
+    let param_type = ground_in_code(context, code, param.parameter_type)
     let allocated = allocate_parameter(
-      mut state.scopes,
+      mut cleanups,
       mut layout_env,
       mut builder,
       in_scope: false,
@@ -150,10 +155,12 @@ fn lower_tuple_method(
     let bool_type = ground.make_primitive(language.Primitive.Bool)
     for index in 0..elements.length() {
       let field = types.FieldIndex(index: index)
-      let is_equal = allocate_binding(mut state.scopes, mut layout_env, mut builder, bool_type)
+      let is_equal = mut cleanups.allocate_binding(mut layout_env, mut builder, bool_type)
       call_tuple_element_method(
         context,
-        mut state,
+        code,
+        no_evidence,
+        mut cleanups,
         mut layout_env,
         mut builder,
         trait_definition,
@@ -174,14 +181,14 @@ fn lower_tuple_method(
       )
       mut builder.start(mismatch_block)
       emit_tuple_return(
-        state.result,
+        result,
         mut builder,
         lowered.Rvalue.Use(operand: lowered.Operand.Constant(constant: lowered.Constant.Bool(value: false))),
       )
       mut builder.start(next_block)
     }
     emit_tuple_return(
-      state.result,
+      result,
       mut builder,
       lowered.Rvalue.Use(operand: lowered.Operand.Constant(constant: lowered.Constant.Bool(value: true))),
     )
@@ -199,10 +206,12 @@ fn lower_tuple_method(
     let last_index = elements.length() - 1
     for index in 0..elements.length() {
       let field = types.FieldIndex(index: index)
-      let ordering = allocate_binding(mut state.scopes, mut layout_env, mut builder, ordering_type)
+      let ordering = mut cleanups.allocate_binding(mut layout_env, mut builder, ordering_type)
       call_tuple_element_method(
         context,
-        mut state,
+        code,
+        no_evidence,
+        mut cleanups,
         mut layout_env,
         mut builder,
         trait_definition,
@@ -216,7 +225,7 @@ fn lower_tuple_method(
       )
       if index == last_index {
         emit_tuple_return(
-          state.result,
+          result,
           mut builder,
           lowered.Rvalue.Use(operand: lowered.Operand.Copy(place: own ordering)),
         )
@@ -234,7 +243,7 @@ fn lower_tuple_method(
         )
         mut builder.start(done_block)
         emit_tuple_return(
-          state.result,
+          result,
           mut builder,
           lowered.Rvalue.Use(operand: lowered.Operand.Copy(place: own ordering)),
         )
@@ -245,10 +254,12 @@ fn lower_tuple_method(
     var current = second_place.copy()
     for index in 0..elements.length() {
       let field = types.FieldIndex(index: index)
-      let next_hasher = allocate_binding(mut state.scopes, mut layout_env, mut builder, second_type)
+      let next_hasher = mut cleanups.allocate_binding(mut layout_env, mut builder, second_type)
       call_tuple_element_method(
         context,
-        mut state,
+        code,
+        no_evidence,
+        mut cleanups,
         mut layout_env,
         mut builder,
         trait_definition,
@@ -263,7 +274,7 @@ fn lower_tuple_method(
       current = own next_hasher
     }
     emit_tuple_return(
-      state.result,
+      result,
       mut builder,
       lowered.Rvalue.Use(operand: lowered.Operand.Copy(place: own current)),
     )
@@ -273,7 +284,8 @@ fn lower_tuple_method(
     )
   }
   finish_item(
-    state,
+    cleanups,
+    result,
     mut layout_env,
     mut builder,
     classified.returns,
@@ -333,10 +345,10 @@ fn lower_source_code(
       method_info,
     )
   }
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let classified = classify_output(context, mut layout_env, code.substitution, code.result)
-  set_result_slot(mut state.result, mut builder, classified.call_result)
+  let result = make_result_slot(mut builder, classified.call_result)
   var parameter_locals: List[UInt64] = []
   var parameter_places: List[lowered.Place] = []
   let graph = match context.mir_table.find_source_graph(
@@ -350,9 +362,9 @@ fn lower_source_code(
   }
   for local in graph.body.parameters {
     let extracted = extract_parameter(graph.body, local)
-    let param_type = ground_in_code(context, state.code, extracted.parameter_type)
+    let param_type = ground_in_code(context, code, extracted.parameter_type)
     let allocated = allocate_parameter(
-      mut state.scopes,
+      mut cleanups,
       mut layout_env,
       mut builder,
       in_scope: false,
@@ -366,8 +378,9 @@ fn lower_source_code(
     }
     mut parameter_places.push(own allocated.place)
   }
+  var evidence: List[EvidenceEntry] = []
   let evidence_locals = list_evidence_parameters(
-    mut state.evidence,
+    mut evidence,
     mut builder,
     list_evidence(context, code.substitution, code.used_capabilities),
   )
@@ -375,16 +388,28 @@ fn lower_source_code(
     mut parameter_locals.push(local)
   }
   mut builder.start(mut builder.allocate_block())
-  lower_code(
+  let built = make_body_frame(
     context,
-    mut state,
+    code: code.copy(),
+    layout_env: layout_env,
+    builder: mut builder,
+    result_slot: result,
+    drops_parameters: true,
+    lambdas: graph.lambdas,
+    body: graph.body,
+  )
+  var lowering = enter_body(own built.frame, create_evidence(own evidence), own cleanups)
+  lower_frame_body(
+    context,
+    mut lowering,
     mut layout_env,
     mut builder,
-    graph,
-    parameter_places,
+    parameters: parameter_places,
+    owned_locals: built.owned_locals,
   )
   finish_item(
-    state,
+    lowering.cleanups,
+    result,
     mut layout_env,
     mut builder,
     classified.returns,

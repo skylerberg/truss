@@ -28,7 +28,7 @@ type ProvidedCapabilityEntry(
 )
 
 fn pass_argument(
-  moved: mut Set[lowered.Place],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   mode: language.Mode,
   type_value: ground.Type,
@@ -40,14 +40,14 @@ fn pass_argument(
   match classified {
     None => None
     Some(Pointer(..)) if mode is Own => {
-      let _ = move_place(mut moved, place)
+      mut cleanups.disarm(place)
       Some(lowered.Operand.MovedAddress(place: place.copy()))
     }
     Some(Pointer(is_writable, ..)) =>
       Some(lowered.Operand.Address(place: place.copy(), is_writable: is_writable))
     Some(_) => match mode {
       Own => Some(
-        make_owned_operand(mut moved, mut layout_env, place, type_value),
+        mut cleanups.make_owned_operand(mut layout_env, place, type_value),
       )
       Read | Mut => Some(lowered.Operand.Copy(place: place.copy()))
     }
@@ -190,21 +190,20 @@ fn lower_implementation_evidence(
 
 fn lookup_evidence(
   context: LoweringContext,
-  evidence: List[EvidenceEntry],
   code: CodeInfo,
-  frame: Frame,
+  evidence: Evidence,
   builder: mut lowered.Builder,
   capability_definition: names.DefinitionId,
 ) -> lowered.Operand
   uses Panic, RunForever
 {
-  match find_evidence_entry(evidence, capability_definition) {
+  match find_evidence_entry(evidence.entries, capability_definition) {
     Some(operand) => operand
     None => match code.enclosing_impl {
       Some(impl_definition) => {
         let impl_interface = interface.read_impl_interface(context.interface_table, impl_definition)
         if impl_interface.trait.trait_definition == capability_definition {
-          let implementation = match frame.self_place {
+          let implementation = match evidence.self_place {
             Some(self_place) =>
               lowered.Operand.Address(place: self_place.copy(), is_writable: true)
             None => Panic.crash("Lower: no evidence for ${context.declaration_table.show(capability_definition)} here")
@@ -220,7 +219,7 @@ fn lookup_evidence(
           }
           lower_implementation_evidence(
             context,
-            evidence,
+            evidence.entries,
             mut builder,
             impl_definition,
             type_arguments,
@@ -238,24 +237,22 @@ fn lookup_evidence(
 
 fn pass_evidence(
   context: LoweringContext,
-  evidence: List[EvidenceEntry],
   code: CodeInfo,
-  frame: Frame,
+  evidence: Evidence,
   builder: mut lowered.Builder,
   site: Option[lowered.Site],
   capability_definition: names.DefinitionId,
 ) -> lowered.Operand
   uses Panic, RunForever
 {
-  let capability_evidence = lookup_evidence(context, evidence, code, frame, mut builder, capability_definition)
+  let capability_evidence = lookup_evidence(context, code, evidence, mut builder, capability_definition)
   extend_evidence(mut builder, site, capability_definition, capability_evidence)
 }
 
 fn pass_capabilities(
   context: LoweringContext,
-  evidence: List[EvidenceEntry],
   code: CodeInfo,
-  frame: Frame,
+  evidence: Evidence,
   builder: mut lowered.Builder,
   site: Option[lowered.Site],
   capabilities: List[names.DefinitionId],
@@ -278,7 +275,7 @@ fn pass_capabilities(
       ),
     )
     mut args.push(
-      pass_evidence(context, evidence, code, frame, mut builder, site, capability_definition),
+      pass_evidence(context, code, evidence, mut builder, site, capability_definition),
     )
   }
   mut builder.emit(
@@ -291,26 +288,20 @@ fn pass_capabilities(
   lowered.Operand.Address(place: lowered.make_local_place(table), is_writable: false)
 }
 
-fn lacks_assumed_evidence(
-  code: CodeInfo,
-  evidence: List[EvidenceEntry],
-  capability_definition: names.DefinitionId,
-) -> Bool {
+fn lacks_assumed_evidence(code: CodeInfo, evidence: Evidence, capability_definition: names.DefinitionId) -> Bool {
   code.assumed.contains(capability_definition)
-    && find_evidence_entry(evidence, capability_definition) is None
+    && find_evidence_entry(evidence.entries, capability_definition) is None
 }
 
-fn is_unreachable_call(
-  evidence: List[EvidenceEntry],
-  code: CodeInfo,
-  capabilities: List[names.DefinitionId],
-) -> Bool {
+fn is_unreachable_call(code: CodeInfo, evidence: Evidence, capabilities: List[names.DefinitionId]) -> Bool {
   capabilities.any(fn(capability_definition) { lacks_assumed_evidence(code, evidence, capability_definition) })
 }
 
 fn lower_indirect_call(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   function_type: ground.FunctionType,
@@ -321,7 +312,7 @@ fn lower_indirect_call(
 )
   uses Panic, RunForever
 {
-  if is_unreachable_call(state.evidence, state.code, function_type.used_capabilities) {
+  if is_unreachable_call(code, evidence, function_type.used_capabilities) {
     emit_unreachable_block(mut builder)
     return
   }
@@ -331,7 +322,7 @@ fn lower_indirect_call(
   for index in 0..count {
     let param = function_type.parameters[index]
     match pass_argument(
-      mut state.moved,
+      mut cleanups,
       mut layout_env,
       param.mode,
       param.value,
@@ -342,15 +333,7 @@ fn lower_indirect_call(
     }
   }
   mut passed.push(
-    pass_capabilities(
-      context,
-      state.evidence,
-      state.code,
-      state.frame,
-      mut builder,
-      site,
-      function_type.used_capabilities,
-    ),
+    pass_capabilities(context, code, evidence, mut builder, site, function_type.used_capabilities),
   )
   let signature = convention.make_function_value_signature(mut layout_env, function_type)
   let call_result = convention.classify_result(mut layout_env, function_type.return_type)
@@ -372,8 +355,8 @@ fn lower_indirect_call(
 
 fn lower_provided_evidence(
   context: LoweringContext,
-  evidence: List[EvidenceEntry],
   code: CodeInfo,
+  evidence: Evidence,
   builder: mut lowered.Builder,
   implementation: lowered.Operand,
   site: Option[lowered.Site],
@@ -393,7 +376,7 @@ fn lower_provided_evidence(
     }
     let provided_evidence = lower_implementation_evidence(
       context,
-      evidence,
+      evidence.entries,
       mut builder,
       provided.impl_definition,
       type_arguments,
@@ -409,7 +392,9 @@ fn lower_provided_evidence(
 
 fn lower_item_call(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   item: lowered.Item,
@@ -424,7 +409,7 @@ fn lower_item_call(
   let resolved_item = match item {
     Code(definition, instantiation, assumed) if assumed.is_empty() => {
       let missing_assumed = list_conditional_evidence(context, substitution, signature.uses).filter(
-        fn(capability_definition) { find_evidence_entry(state.evidence, capability_definition) is None },
+        fn(capability_definition) { find_evidence_entry(evidence.entries, capability_definition) is None },
       )
       lowered.Item.Code(definition, instantiation: instantiation.copy(), assumed: own missing_assumed)
     }
@@ -435,7 +420,7 @@ fn lower_item_call(
     _ => signature.uses.copy()
   }
   let evidence_capabilities = list_evidence(context, substitution, capabilities: effective_uses)
-  if is_unreachable_call(state.evidence, state.code, evidence_capabilities) {
+  if is_unreachable_call(code, evidence, evidence_capabilities) {
     emit_unreachable_block(mut builder)
     return
   }
@@ -450,7 +435,7 @@ fn lower_item_call(
   var call_args: List[lowered.Operand] = []
   for arg in arguments {
     match pass_argument(
-      mut state.moved,
+      mut cleanups,
       mut layout_env,
       arg.mode,
       arg.argument_type,
@@ -462,7 +447,7 @@ fn lower_item_call(
   }
   for capability_definition in evidence_capabilities {
     mut call_args.push(
-      pass_evidence(context, state.evidence, state.code, state.frame, mut builder, site, capability_definition),
+      pass_evidence(context, code, evidence, mut builder, site, capability_definition),
     )
   }
   let returns = c_sig_result.signature.returns

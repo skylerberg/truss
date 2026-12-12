@@ -10,14 +10,14 @@ fn output_type() -> ground.Type {
 }
 
 fn begin_output(
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
 ) -> lowered.Place
   uses Panic, RunForever
 {
   let out_type = output_type()
-  let output = allocate_temporary(mut scopes, mut layout_env, mut builder, out_type)
+  let output = mut cleanups.allocate_temporary(mut layout_env, mut builder, out_type)
   mut builder.emit(
     lowered.Statement.Assign(place: output.copy(), rvalue: storage.build_empty(out_type)),
   )

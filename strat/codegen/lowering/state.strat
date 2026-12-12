@@ -8,18 +8,33 @@ use support.language
 use type_checker.names
 use type_checker.types
 
-type Cleanup =
-  | DropValue(place: lowered.Place)
-  | JoinGroup(statement: lowered.Statement, tag: UInt64)
-
-type ScopeKind = Bindings | Statement
-  derives Equal
-
-type Scope(kind: ScopeKind, owned: List[Cleanup])
-
 type EvidenceEntry(capability_definition: names.DefinitionId, operand: lowered.Operand)
 
-type FrameExit(exit_block: UInt64, depth: UInt64)
+type Evidence(
+  entries: List[EvidenceEntry],
+  enclosing: List[List[EvidenceEntry]],
+  self_place: Option[lowered.Place],
+)
+
+fn create_evidence(entries: own List[EvidenceEntry]) -> Evidence {
+  Evidence(entries: own entries, enclosing: [], self_place: None)
+}
+
+fn Evidence.start_provide(mut self, provided: own List[EvidenceEntry]) {
+  mut self.enclosing.push(self.entries.copy())
+  var entries = own provided
+  mut entries.append(self.entries.copy())
+  self.entries = own entries
+}
+
+fn Evidence.end_provide(mut self)
+  uses Panic
+{
+  match mut self.enclosing.pop() {
+    Some(enclosing) => self.entries = own enclosing
+    None => Panic.crash("Lower: the end of a provide that did not start")
+  }
+}
 
 type LocalBinding =
   | At(place: lowered.Place)
@@ -32,57 +47,35 @@ fn LocalBinding.place(self) -> lowered.Place {
   }
 }
 
-type MirFrame(
-  body: mir.GraphBody,
-  lambdas: List[mir.GraphBody],
-  places: Map[UInt64, LocalBinding],
-  returns_into: Option[lowered.Place],
-  provides: List[List[EvidenceEntry]],
-  returned: List[UInt64],
-)
-
-type Frame(
-  self_place: Option[lowered.Place],
-  exit: Option[FrameExit],
-  mir_frame_id: Option[UInt64],
-)
-
 type ResultSlot =
   | Through(local: UInt64)
   | ReturnedIn(local: UInt64)
+  | Into(place: lowered.Place)
   | NoResult
 
-type AllocatedParameter(arrives: Option[UInt64], place: lowered.Place)
-
-type LoweringState(
+type MirFrame(
   code: CodeInfo,
-  frame: Frame,
-  mir_frames: List[MirFrame],
-  regions: List[Region],
-  scopes: List[Scope],
-  loops: List[LoopTarget],
+  body: mir.GraphBody,
+  lambdas: List[mir.GraphBody],
+  places: Map[UInt64, LocalBinding],
   result: ResultSlot,
-  next_cleanup_tag: UInt64,
-  evidence: List[EvidenceEntry],
-  tasks: List[TaskState],
-  moved: Set[lowered.Place],
+  returned: List[UInt64],
 )
 
-fn enter_state(code: own CodeInfo, self_place: Option[lowered.Place] = None) -> LoweringState {
-  LoweringState(
-    code: own code,
-    frame: Frame(self_place: self_place.copy(), exit: None, mir_frame_id: None),
-    mir_frames: [],
-    regions: [],
-    scopes: [Scope(kind: ScopeKind.Bindings, owned: [])],
-    loops: [],
-    result: ResultSlot.NoResult,
-    next_cleanup_tag: 0,
-    evidence: [],
-    tasks: [],
-    moved: Set.with_capacity(8),
-  )
+type BodyLowering(
+  frame: MirFrame,
+  regions: List[Region],
+  loops: List[LoopTarget],
+  tasks: List[TaskState],
+  evidence: Evidence,
+  cleanups: Cleanups,
+)
+
+fn enter_body(frame: own MirFrame, evidence: own Evidence, cleanups: own Cleanups) -> BodyLowering {
+  BodyLowering(frame: own frame, regions: [], loops: [], tasks: [], evidence: own evidence, cleanups: own cleanups)
 }
+
+type AllocatedParameter(arrives: Option[UInt64], place: lowered.Place)
 
 fn make_item_builder(
   item: lowered.Item,
@@ -97,10 +90,6 @@ fn make_item_builder(
     )
   })
   lowered.Builder.create(item, site)
-}
-
-fn enter_item_state(code: CodeInfo) -> LoweringState {
-  enter_state(code.copy())
 }
 
 fn allocate_local_place(
@@ -121,86 +110,8 @@ fn ground_in_code(
   ground_type_in(context, code.substitution, type_value)
 }
 
-fn find_binding_scope(scopes: mut List[Scope]) -> mut Scope
-  uses Panic
-{
-  var index = scopes.length()
-  while index > 0
-    invariant index <= scopes.length()
-  {
-    index -= 1
-    if scopes[index].kind is Bindings {
-      return mut scopes[index]
-    }
-  }
-  Panic.crash("Lower: no scope")
-}
-
-fn lookup_innermost_scope_index(scopes: List[Scope]) -> UInt64
-  uses Panic
-  ensures result < scopes.length()
-{
-  if scopes.is_empty() {
-    Panic.crash("Lower: no scope")
-  }
-  scopes.length() - 1
-}
-
-fn move_place(moved: mut Set[lowered.Place], place: lowered.Place) -> lowered.Operand {
-  mut moved.insert(place.copy())
-  lowered.Operand.Move(place: place.copy())
-}
-
-fn own_in_scope(scopes: mut List[Scope], place: lowered.Place)
-  uses Panic
-{
-  let scope = find_binding_scope(mut scopes)
-  mut scope.owned.push(Cleanup.DropValue(place: place.copy()))
-}
-
-fn allocate_owned_local(
-  scope: mut Scope,
-  layout_env: mut memory_layout.LayoutEnvironment,
-  builder: mut lowered.Builder,
-  type_value: ground.Type,
-) -> lowered.Place
-  uses Panic, RunForever
-{
-  let place = lowered.make_local_place(
-    mut builder.allocate_local(lowered.Type.Value(type: type_value.copy())),
-  )
-  if !mut layout_env.is_trivial(type_value) {
-    mut scope.owned.push(Cleanup.DropValue(place: place.copy()))
-  }
-  place
-}
-
-fn allocate_temporary(
-  scopes: mut List[Scope],
-  layout_env: mut memory_layout.LayoutEnvironment,
-  builder: mut lowered.Builder,
-  type_value: ground.Type,
-) -> lowered.Place
-  uses Panic, RunForever
-{
-  let scope_index = lookup_innermost_scope_index(scopes)
-  allocate_owned_local(mut scopes[scope_index], mut layout_env, mut builder, type_value)
-}
-
-fn allocate_binding(
-  scopes: mut List[Scope],
-  layout_env: mut memory_layout.LayoutEnvironment,
-  builder: mut lowered.Builder,
-  type_value: ground.Type,
-) -> lowered.Place
-  uses Panic, RunForever
-{
-  let scope = find_binding_scope(mut scopes)
-  allocate_owned_local(mut scope, mut layout_env, mut builder, type_value)
-}
-
 fn allocate_parameter(
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   in_scope: Bool = true,
@@ -214,7 +125,7 @@ fn allocate_parameter(
   match classified {
     None => AllocatedParameter(
       arrives: None,
-      place: allocate_temporary(mut scopes, mut layout_env, mut builder, type_value),
+      place: mut cleanups.allocate_temporary(mut layout_env, mut builder, type_value),
     )
     Some(passed_type) => {
       let arrives = mut builder.allocate_local(passed_type.copy(), name)
@@ -224,7 +135,7 @@ fn allocate_parameter(
         lowered.make_local_place(arrives)
       }
       if in_scope && mode is Own && !mut layout_env.is_trivial(type_value) {
-        own_in_scope(mut scopes, place)
+        mut cleanups.own_in_scope(place)
       }
       AllocatedParameter(arrives: Some(arrives), place: own place)
     }
@@ -253,11 +164,10 @@ fn list_evidence_parameters(
 }
 
 fn look_up_capabilities(
-  evidence: mut List[EvidenceEntry],
   builder: mut lowered.Builder,
   table: lowered.Operand,
   capabilities: List[names.DefinitionId],
-)
+) -> List[EvidenceEntry]
   uses Panic
 {
   var entries: List[EvidenceEntry] = List.with_capacity(capabilities.length())
@@ -282,7 +192,7 @@ fn look_up_capabilities(
       ),
     )
   }
-  evidence = own entries
+  entries
 }
 
 fn find_evidence_entry(
@@ -301,12 +211,8 @@ fn find_panic_trace(evidence: List[EvidenceEntry]) -> Option[lowered.Operand] {
   find_evidence_entry(evidence, panic_capability())
 }
 
-fn set_result_slot(
-  result_slot: mut ResultSlot,
-  builder: mut lowered.Builder,
-  call_result: convention.CallResult,
-) {
-  result_slot = match call_result {
+fn make_result_slot(builder: mut lowered.Builder, call_result: convention.CallResult) -> ResultSlot {
+  match call_result {
     ThroughPointer(pointer_type) =>
       ResultSlot.Through(local: mut builder.allocate_local(pointer_type.copy()))
     Returned(type_value) =>
@@ -319,6 +225,7 @@ fn find_result_place(result_slot: ResultSlot) -> Option[lowered.Place] {
   match result_slot {
     Through(pointer) => Some(lowered.make_deref_place(pointer))
     ReturnedIn(local) => Some(lowered.make_local_place(local))
+    Into(place) => Some(place.copy())
     NoResult => None
   }
 }
@@ -328,78 +235,13 @@ fn make_return_terminator(result_slot: ResultSlot) -> lowered.Terminator {
     ReturnedIn(local) => lowered.Terminator.Return(
       value: Some(lowered.Operand.Move(place: lowered.make_local_place(local))),
     )
-    Through(_) | NoResult => lowered.Terminator.Return(value: None)
+    Through(_) | Into(_) | NoResult => lowered.Terminator.Return(value: None)
   }
-}
-
-fn drop_scope_at(
-  scopes: List[Scope],
-  moved: Set[lowered.Place],
-  builder: mut lowered.Builder,
-  scope_index: UInt64,
-)
-  uses Panic
-{
-  if scope_index >= scopes.length() {
-    Panic.crash("Lower: scope index out of bounds")
-  }
-  let owned = scopes[scope_index].owned
-  var index = owned.length()
-  while index > 0
-    invariant index <= owned.length()
-  {
-    index -= 1
-    match owned[index] {
-      DropValue(place) => {
-        if !moved.contains(place) {
-          mut builder.emit_drop(place.copy())
-        }
-      }
-      JoinGroup(statement, ..) => mut builder.emit(statement.copy())
-    }
-  }
-}
-
-fn leave_to_depth(
-  moved: Set[lowered.Place],
-  scopes: List[Scope],
-  builder: mut lowered.Builder,
-  depth: UInt64,
-)
-  uses Panic
-{
-  var index = scopes.length()
-  while index > depth {
-    index -= 1
-    drop_scope_at(scopes, moved, mut builder, index)
-  }
-}
-
-fn open_scope(scopes: mut List[Scope], kind: ScopeKind) -> UInt64
-  ensures result < scopes.length()
-{
-  let index = scopes.length()
-  mut scopes.push(Scope(kind: kind, owned: []))
-  index
-}
-
-fn close_scope(
-  moved: Set[lowered.Place],
-  scopes: mut List[Scope],
-  builder: mut lowered.Builder,
-  scope_index: UInt64,
-)
-  uses Panic
-{
-  if scopes.is_empty() || scopes.length() - 1 != scope_index {
-    Panic.crash("Lower: a scope closed out of order")
-  }
-  drop_scope_at(scopes, moved, mut builder, scope_index)
-  let _ = mut scopes.pop()
 }
 
 fn finish_function(
-  state: LoweringState,
+  cleanups: Cleanups,
+  result_slot: ResultSlot,
   builder: mut lowered.Builder,
   returns: Bool = true,
   first: own List[UInt64],
@@ -407,32 +249,29 @@ fn finish_function(
 ) -> lowered.Prototype
   uses Panic
 {
-  if state.scopes.length() != 1 {
-    Panic.crash("Lower: a function ended in a scope")
-  }
-  drop_scope_at(state.scopes, state.moved, mut builder, scope_index: 0)
+  cleanups.finish(mut builder)
   if returns {
-    mut builder.finish(make_return_terminator(state.result))
+    mut builder.finish(make_return_terminator(result_slot))
   } else {
     mut builder.finish(lowered.Terminator.Unreachable)
   }
   var parameters = own first
-  match state.result {
-    Through(pointer) => mut parameters.push(pointer)
-    ReturnedIn(_) | NoResult => {}
+  if result_slot is Through(pointer) {
+    mut parameters.push(pointer)
   }
   for local in own rest {
     mut parameters.push(local)
   }
-  let result_type = match state.result {
+  let result_type = match result_slot {
     ReturnedIn(local) => Some(builder.lookup_local_type(local).copy())
-    Through(_) | NoResult => None
+    Through(_) | Into(_) | NoResult => None
   }
   lowered.Prototype(parameters: own parameters, result: own result_type, returns: returns)
 }
 
 fn finish_item(
-  state: LoweringState,
+  cleanups: Cleanups,
+  result_slot: ResultSlot,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   returns: Bool = true,
@@ -440,7 +279,7 @@ fn finish_item(
 ) -> lowered.Definition
   uses Panic, RunForever
 {
-  let prototype = finish_function(state, mut builder, returns, first: [], rest: own rest)
+  let prototype = finish_function(cleanups, result_slot, mut builder, returns, first: [], rest: own rest)
   mut builder.build(mut layout_env, prototype)
 }
 
@@ -449,21 +288,6 @@ fn emit_unreachable_block(builder: mut lowered.Builder)
 {
   mut builder.finish(lowered.Terminator.Unreachable)
   mut builder.start(mut builder.allocate_block())
-}
-
-fn make_owned_operand(
-  moved: mut Set[lowered.Place],
-  layout_env: mut memory_layout.LayoutEnvironment,
-  place: lowered.Place,
-  type_value: ground.Type,
-) -> lowered.Operand
-  uses Panic, RunForever
-{
-  if mut layout_env.is_trivial(type_value) {
-    lowered.Operand.Copy(place: place.copy())
-  } else {
-    move_place(mut moved, place)
-  }
 }
 
 fn make_int_constant(

@@ -20,6 +20,10 @@ type Schedule =
   | Sequential
   | Spawned(spawn_loop: SpawnLoop)
 
+type SpawnedItem =
+  | Index(scalar: memory_layout.Scalar)
+  | Boxed
+
 type CharacterGap(low: UInt64, high: UInt64)
 
 type RangeScalar =
@@ -57,7 +61,7 @@ fn make_range_constant(range_scalar: RangeScalar, value: UInt64) -> lowered.Oper
 
 fn lower_range_loop(
   context: LoweringContext,
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   region_id: UInt64,
@@ -70,7 +74,7 @@ fn lower_range_loop(
 )
   uses Panic, RunForever
 {
-  let element = compute_operand_type(context, state.code, low)
+  let element = compute_operand_type(context, lowering.frame.code, low)
   let scalar = classify_scalar(mut layout_env, type_value: element)
   let range_scalar = match scalar {
     Integer(integer) => RangeScalar.Integer(integer)
@@ -78,28 +82,28 @@ fn lower_range_loop(
     _ => Panic.crash("Lower: a range of ${ground.show_unnamed(element)}")
   }
   let gap = find_character_gap(range_scalar)
-  let index = allocate_binding(
-    mut state.scopes,
+  let index = mut lowering.cleanups.allocate_binding(
     mut layout_env,
     mut builder,
     type_value: element,
   )
-  let stop = allocate_binding(
-    mut state.scopes,
+  let stop = mut lowering.cleanups.allocate_binding(
     mut layout_env,
     mut builder,
     type_value: element,
   )
   let low_operand = lower_mir_operand(
     context,
-    mut state,
+    mut lowering.frame,
+    mut lowering.cleanups,
     mut layout_env,
     mut builder,
     low,
   )
   let high_operand = lower_mir_operand(
     context,
-    mut state,
+    mut lowering.frame,
+    mut lowering.cleanups,
     mut layout_env,
     mut builder,
     high,
@@ -114,7 +118,7 @@ fn lower_range_loop(
   let inside = mut builder.allocate_block()
   let step = mut builder.allocate_block()
   let after = mut builder.allocate_block()
-  let depth = state.scopes.length()
+  let depth = lowering.cleanups.depth()
   mut builder.finish(lowered.Terminator.Goto(target: test_block))
   mut builder.start(test_block)
   let cmp = if is_inclusive {
@@ -134,7 +138,7 @@ fn lower_range_loop(
     no: after,
   )
   mut builder.start(inside)
-  mut state.loops.push(
+  mut lowering.loops.push(
     LoopTarget(
       continue_block: step,
       continue_depth: depth,
@@ -144,112 +148,30 @@ fn lower_range_loop(
   )
   match schedule {
     Spawned(spawn_loop) => {
-      let item_place = lowered.make_local_place(spawn_loop.item)
       mut builder.emit(
         lowered.Statement.Assign(
-          place: own item_place,
+          place: lowered.make_local_place(spawn_loop.item),
           rvalue: lowered.Rvalue.Convert(
             operand: lowered.Operand.Copy(place: index.copy()),
             scalar: memory_layout.Scalar.Integer(integer: memory_layout.IntegerType.UInt64),
           ),
         ),
       )
-      let task_fn_type = compute_task_function_type(context)
-      let function_value = mut builder.allocate_local(own task_fn_type)
-      let capabilities = mut builder.allocate_local(convention.capabilities())
-      let outlined = mut builder.begin_outline([spawn_loop.item, capabilities])
-      let end_block = mut builder.allocate_block()
-      let task_depth = state.scopes.length()
-      mut state.tasks.push(
-        TaskState(
-          id: spawn_loop.task,
-          group: spawn_loop.group.copy(),
-          end_block: end_block,
-          scope_depth: task_depth,
-        ),
-      )
-      mut state.loops.push(
-        LoopTarget(
-          continue_block: end_block,
-          continue_depth: task_depth,
-          break_block: end_block,
-          break_depth: task_depth,
-        ),
-      )
-      let iter_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-      let bound = allocate_binding(
-        mut state.scopes,
-        mut layout_env,
-        mut builder,
-        type_value: element,
-      )
-      mut builder.emit(
-        lowered.Statement.Assign(
-          place: bound.copy(),
-          rvalue: lowered.Rvalue.Convert(
-            operand: lowered.Operand.Copy(place: lowered.make_local_place(spawn_loop.item)),
-            scalar: scalar.copy(),
-          ),
-        ),
-      )
-      lower_loop_body(
+      lower_spawned_iteration(
         context,
-        mut state,
+        mut lowering,
         mut layout_env,
         mut builder,
         region_id,
         part,
         body,
-        value: bound,
+        spawn_loop,
+        SpawnedItem.Index(scalar: scalar.copy()),
       )
-      close_scope(state.moved, mut state.scopes, mut builder, iter_scope)
-      let _ = mut state.loops.pop()
-      let _ = mut state.tasks.pop()
-      mut builder.finish(lowered.Terminator.Goto(target: end_block))
-      mut builder.start(end_block)
-      mut builder.finish(lowered.Terminator.Return(value: None))
-      let holder = mut builder.end_outline(outlined)
-      mut builder.emit(
-        lowered.Statement.Assign(
-          place: lowered.make_local_place(function_value),
-          rvalue: lowered.Rvalue.FunctionValue(
-            code: lowered.FunctionRef.Nested(nested_index: outlined.index),
-            environment: Some(
-              lowered.Operand.Address(
-                place: lowered.make_local_place(holder),
-                is_writable: false,
-              ),
-            ),
-          ),
-        ),
-      )
-      let spawned = call_tasks_bool(
-        context,
-        mut state,
-        mut layout_env,
-        mut builder,
-        method: well_known.Method.TasksSpawn,
-        places: [
-          spawn_loop.group.copy(),
-          lowered.make_local_place(function_value),
-          lowered.make_local_place(spawn_loop.item),
-        ],
-      )
-      let next_block = mut builder.allocate_block()
-      let cancelled = mut builder.allocate_block()
-      mut builder.branch(
-        lowered.Condition.Holds(operand: own spawned),
-        yes: next_block,
-        no: cancelled,
-      )
-      mut builder.start(cancelled)
-      break_loop(state, mut builder)
-      mut builder.start(next_block)
     }
     Sequential => {
-      let iter_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-      let bound = allocate_binding(
-        mut state.scopes,
+      let iter_scope = mut lowering.cleanups.open(ScopeKind.Bindings)
+      let bound = mut lowering.cleanups.allocate_binding(
         mut layout_env,
         mut builder,
         type_value: element,
@@ -262,7 +184,7 @@ fn lower_range_loop(
       )
       lower_loop_body(
         context,
-        mut state,
+        mut lowering,
         mut layout_env,
         mut builder,
         region_id,
@@ -270,10 +192,10 @@ fn lower_range_loop(
         body,
         value: bound,
       )
-      close_scope(state.moved, mut state.scopes, mut builder, iter_scope)
+      mut lowering.cleanups.close(mut builder, iter_scope)
     }
   }
-  let _ = mut state.loops.pop()
+  let _ = mut lowering.loops.pop()
   mut builder.finish(lowered.Terminator.Goto(target: step))
   mut builder.start(step)
   if is_inclusive {
@@ -329,7 +251,7 @@ fn lower_range_loop(
 
 fn lower_for_each(
   context: LoweringContext,
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   region_id: UInt64,
@@ -344,7 +266,7 @@ fn lower_for_each(
   match iteration {
     Range(start, stop, is_inclusive) => lower_range_loop(
       context,
-      mut state,
+      mut lowering,
       mut layout_env,
       mut builder,
       region_id,
@@ -358,27 +280,30 @@ fn lower_for_each(
     Pull(cursor, next, ..) => {
       let cursor_place = lower_mir_place(
         context,
-        mut state,
+        mut lowering.frame,
+        mut lowering.cleanups,
         mut layout_env,
         mut builder,
         cursor,
       )
-      let option_type = compute_call_result_type(context, state.code, callee: next)
-      let outer_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
+      let option_type = compute_call_result_type(context, lowering.frame.code, callee: next)
+      let outer_scope = mut lowering.cleanups.open(ScopeKind.Bindings)
       let next_place = allocate_local_place(
         mut builder,
         lowered.Type.Value(type: own option_type),
       )
-      let depth = state.scopes.length()
+      let depth = lowering.cleanups.depth()
       let test_block = mut builder.allocate_block()
       let inside = mut builder.allocate_block()
       let after = mut builder.allocate_block()
       mut builder.finish(lowered.Terminator.Goto(target: test_block))
       mut builder.start(test_block)
-      let site = locate_site(state.code, origin)
+      let site = locate_site(lowering.frame.code, origin)
       lower_call_with_places(
         context,
-        mut state,
+        lowering.frame.code,
+        lowering.evidence,
+        mut lowering.cleanups,
         mut layout_env,
         mut builder,
         callee: next,
@@ -396,8 +321,8 @@ fn lower_for_each(
         ),
       )
       mut builder.start(inside)
-      let inner_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-      mut state.loops.push(
+      let inner_scope = mut lowering.cleanups.open(ScopeKind.Bindings)
+      mut lowering.loops.push(
         LoopTarget(
           continue_block: test_block,
           continue_depth: depth,
@@ -415,113 +340,27 @@ fn lower_for_each(
       match schedule {
         Spawned(spawn_loop) => {
           box_spawn_item(
-            mut state.moved,
+            mut lowering.cleanups,
             mut layout_env,
             mut builder,
             spawn_loop,
             value_place,
-            is_owned: true,
           )
-          let task_fn_type = compute_task_function_type(context)
-          let function_value = mut builder.allocate_local(own task_fn_type)
-          let capabilities = mut builder.allocate_local(convention.capabilities())
-          let outlined = mut builder.begin_outline([spawn_loop.item, capabilities])
-          let end_block = mut builder.allocate_block()
-          let task_depth = state.scopes.length()
-          mut state.tasks.push(
-            TaskState(
-              id: spawn_loop.task,
-              group: spawn_loop.group.copy(),
-              end_block: end_block,
-              scope_depth: task_depth,
-            ),
-          )
-          mut state.loops.push(
-            LoopTarget(
-              continue_block: end_block,
-              continue_depth: task_depth,
-              break_block: end_block,
-              break_depth: task_depth,
-            ),
-          )
-          let spawn_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-          let unboxed = unbox_spawn_item(
-            mut state.moved,
-            mut state.scopes,
-            mut layout_env,
-            mut builder,
-            spawn_loop,
-            is_owned: true,
-            dropped_here: false,
-          )
-          lower_loop_body(
+          lower_spawned_iteration(
             context,
-            mut state,
+            mut lowering,
             mut layout_env,
             mut builder,
             region_id,
             part,
             body,
-            value: unboxed,
-          )
-          close_scope(state.moved, mut state.scopes, mut builder, spawn_scope)
-          let _ = mut state.loops.pop()
-          let _ = mut state.tasks.pop()
-          mut builder.finish(lowered.Terminator.Goto(target: end_block))
-          mut builder.start(end_block)
-          mut builder.finish(lowered.Terminator.Return(value: None))
-          let holder = mut builder.end_outline(outlined)
-          mut builder.emit(
-            lowered.Statement.Assign(
-              place: lowered.make_local_place(function_value),
-              rvalue: lowered.Rvalue.FunctionValue(
-                code: lowered.FunctionRef.Nested(nested_index: outlined.index),
-                environment: Some(
-                  lowered.Operand.Address(
-                    place: lowered.make_local_place(holder),
-                    is_writable: false,
-                  ),
-                ),
-              ),
-            ),
-          )
-          let spawned = call_tasks_bool(
-            context,
-            mut state,
-            mut layout_env,
-            mut builder,
-            method: well_known.Method.TasksSpawn,
-            places: [
-              spawn_loop.group.copy(),
-              lowered.make_local_place(function_value),
-              lowered.make_local_place(spawn_loop.item),
-            ],
-          )
-          let next_block = mut builder.allocate_block()
-          let cancelled = mut builder.allocate_block()
-          mut builder.branch(
-            lowered.Condition.Holds(operand: own spawned),
-            yes: next_block,
-            no: cancelled,
-          )
-          mut builder.start(cancelled)
-          let cancel_scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-          let _ = unbox_spawn_item(
-            mut state.moved,
-            mut state.scopes,
-            mut layout_env,
-            mut builder,
             spawn_loop,
-            is_owned: true,
-            dropped_here: true,
+            SpawnedItem.Boxed,
           )
-          close_scope(state.moved, mut state.scopes, mut builder, cancel_scope)
-          break_loop(state, mut builder)
-          mut builder.start(next_block)
         }
         Sequential => lower_loop_body(
           context,
-          mut state,
+          mut lowering,
           mut layout_env,
           mut builder,
           region_id,
@@ -530,11 +369,113 @@ fn lower_for_each(
           value_place,
         )
       }
-      let _ = mut state.loops.pop()
-      close_scope(state.moved, mut state.scopes, mut builder, inner_scope)
+      let _ = mut lowering.loops.pop()
+      mut lowering.cleanups.close(mut builder, inner_scope)
       mut builder.finish(lowered.Terminator.Goto(target: test_block))
       mut builder.start(after)
-      close_scope(state.moved, mut state.scopes, mut builder, outer_scope)
+      mut lowering.cleanups.close(mut builder, outer_scope)
     }
   }
+}
+
+fn lower_spawned_iteration(
+  context: LoweringContext,
+  lowering: mut BodyLowering,
+  layout_env: mut memory_layout.LayoutEnvironment,
+  builder: mut lowered.Builder,
+  region_id: UInt64,
+  part: UInt64,
+  body: UInt64,
+  spawn_loop: SpawnLoop,
+  item: SpawnedItem,
+)
+  uses Panic, RunForever
+{
+  let function_value = mut builder.allocate_local(compute_task_function_type(context))
+  let capabilities = mut builder.allocate_local(convention.capabilities())
+  let outlined = mut builder.begin_outline([spawn_loop.item, capabilities])
+  let end_block = mut builder.allocate_block()
+  let task_depth = lowering.cleanups.depth()
+  mut lowering.tasks.push(
+    TaskState(id: spawn_loop.task, group: spawn_loop.group.copy(), end_block: end_block, scope_depth: task_depth),
+  )
+  mut lowering.loops.push(
+    LoopTarget(
+      continue_block: end_block,
+      continue_depth: task_depth,
+      break_block: end_block,
+      break_depth: task_depth,
+    ),
+  )
+  let iteration_scope = mut lowering.cleanups.open(ScopeKind.Bindings)
+  let value = match item {
+    Index(scalar) => {
+      let bound = mut lowering.cleanups.allocate_binding(mut layout_env, mut builder, type_value: spawn_loop.element)
+      mut builder.emit(
+        lowered.Statement.Assign(
+          place: bound.copy(),
+          rvalue: lowered.Rvalue.Convert(
+            operand: lowered.Operand.Copy(place: lowered.make_local_place(spawn_loop.item)),
+            scalar: scalar.copy(),
+          ),
+        ),
+      )
+      bound
+    }
+    Boxed => unbox_spawn_item(
+      mut lowering.cleanups,
+      mut layout_env,
+      mut builder,
+      spawn_loop,
+      dropped_here: false,
+    )
+  }
+  lower_loop_body(context, mut lowering, mut layout_env, mut builder, region_id, part, body, value: value)
+  mut lowering.cleanups.close(mut builder, iteration_scope)
+  let _ = mut lowering.loops.pop()
+  let _ = mut lowering.tasks.pop()
+  mut builder.finish(lowered.Terminator.Goto(target: end_block))
+  mut builder.start(end_block)
+  mut builder.finish(lowered.Terminator.Return(value: None))
+  let holder = mut builder.end_outline(outlined)
+  mut builder.emit(
+    lowered.Statement.Assign(
+      place: lowered.make_local_place(function_value),
+      rvalue: lowered.Rvalue.FunctionValue(
+        code: lowered.FunctionRef.Nested(nested_index: outlined.index),
+        environment: Some(lowered.Operand.Address(place: lowered.make_local_place(holder), is_writable: false)),
+      ),
+    ),
+  )
+  let spawned = call_tasks_bool(
+    context,
+    lowering.frame.code,
+    lowering.evidence,
+    mut lowering.cleanups,
+    mut layout_env,
+    mut builder,
+    method: well_known.Method.TasksSpawn,
+    places: [
+      spawn_loop.group.copy(),
+      lowered.make_local_place(function_value),
+      lowered.make_local_place(spawn_loop.item),
+    ],
+  )
+  let next_block = mut builder.allocate_block()
+  let cancelled = mut builder.allocate_block()
+  mut builder.branch(lowered.Condition.Holds(operand: own spawned), yes: next_block, no: cancelled)
+  mut builder.start(cancelled)
+  if item is Boxed {
+    let cancel_scope = mut lowering.cleanups.open(ScopeKind.Bindings)
+    let _ = unbox_spawn_item(
+      mut lowering.cleanups,
+      mut layout_env,
+      mut builder,
+      spawn_loop,
+      dropped_here: true,
+    )
+    mut lowering.cleanups.close(mut builder, cancel_scope)
+  }
+  break_loop(lowering.loops, lowering.cleanups, mut builder)
+  mut builder.start(next_block)
 }

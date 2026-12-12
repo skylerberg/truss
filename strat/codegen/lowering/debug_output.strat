@@ -54,7 +54,7 @@ fn write_debug_text(
 }
 
 fn emit_echo(
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   place: lowered.Place,
@@ -63,7 +63,7 @@ fn emit_echo(
 )
   uses Panic, RunForever
 {
-  let output = begin_output(mut scopes, mut layout_env, mut builder)
+  let output = begin_output(mut cleanups, mut layout_env, mut builder)
   emit_debug_call(
     mut layout_env,
     mut builder,
