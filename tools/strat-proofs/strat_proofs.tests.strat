@@ -58,7 +58,7 @@ test "tally groups obligation kinds under diagnostic codes and sorts by count th
     sample_obligation(diagnostics.Obligation.VisitedOutOfOrder),
   ]
   mut tally.record_proof(
-    core.Proof.Obligations(
+    core.Proof(
       outcome: core.Outcome(
         obligations: own first_obligations,
         holes: [ir.Hole(definition_id: names.DefinitionId(high: 1, low: 0), origin: type_core.Origin.Written(node_id: sample_node()))],
@@ -67,10 +67,9 @@ test "tally groups obligation kinds under diagnostic codes and sorts by count th
       arena: logic.Arena.create(),
     ),
   )
-  mut tally.record_proof(core.Proof.NotProvenHere)
   let summary = tally.summarize()
   let expected = ObligationSummary(
-    definitions: 2,
+    definitions: 1,
     proven_definitions: 1,
     total_obligations: 7,
     holes: 1,
@@ -218,7 +217,7 @@ test "module tally groups obligations by module and sorts by obligation count th
   let int_type = types.make_primitive(language.Primitive.Int64)
   mut tally.record_proof(
     "prover.logic".copy(),
-    core.Proof.Obligations(
+    core.Proof(
       outcome: core.Outcome(
         obligations: [sample_obligation(diagnostics.Obligation.OutOfBounds(at: quoted))],
         holes: [],
@@ -229,7 +228,7 @@ test "module tally groups obligations by module and sorts by obligation count th
   )
   mut tally.record_proof(
     "prover.core".copy(),
-    core.Proof.Obligations(
+    core.Proof(
       outcome: core.Outcome(
         obligations: [
           sample_obligation(diagnostics.Obligation.Overflow(at: quoted, type_value: int_type.copy())),
@@ -243,7 +242,7 @@ test "module tally groups obligations by module and sorts by obligation count th
   )
   mut tally.record_proof(
     "prover.diagnostics".copy(),
-    core.Proof.Obligations(
+    core.Proof(
       outcome: core.Outcome(
         obligations: [sample_obligation(diagnostics.Obligation.UnreachableReached)],
         holes: [],
@@ -252,7 +251,13 @@ test "module tally groups obligations by module and sorts by obligation count th
       arena: logic.Arena.create(),
     ),
   )
-  mut tally.record_proof("prover.empty".copy(), core.Proof.NotProvenHere)
+  mut tally.record_proof(
+    "prover.empty".copy(),
+    core.Proof(
+      outcome: core.Outcome(obligations: [], holes: [], failed_evaluations: []),
+      arena: logic.Arena.create(),
+    ),
+  )
   let breakdown = tally.summarize()
   var module_names: List[String] = []
   for entry in breakdown.modules {

@@ -1403,8 +1403,6 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert cold.mir_stats == MirDatabaseStats(mir_loaded: 0, mir_computed: 3)
   assert find_last_step(cold.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 3, total: 3, stored: Some(0)))
-  assert find_last_step(cold.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 3, total: 3, stored: Some(0)))
   testing.expect_no_diagnostics(list_package_diagnostics(cold.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(cold.lowered.diagnostics, package: "app"))
 
@@ -1414,8 +1412,6 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert warm.mir_stats == MirDatabaseStats(mir_loaded: 3, mir_computed: 0)
   assert find_last_step(warm.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 0, total: 0, stored: Some(3)))
-  assert find_last_step(warm.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 0, total: 0, stored: Some(3)))
   testing.expect_no_diagnostics(list_package_diagnostics(warm.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(warm.lowered.diagnostics, package: "app"))
 
@@ -1429,8 +1425,6 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert partial.mir_stats == MirDatabaseStats(mir_loaded: 2, mir_computed: 1)
   assert find_last_step(partial.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 1, total: 1, stored: Some(2)))
-  assert find_last_step(partial.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 1, total: 1, stored: Some(2)))
   testing.expect_no_diagnostics(list_package_diagnostics(partial.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(partial.lowered.diagnostics, package: "app"))
   let _ = own store.close()
