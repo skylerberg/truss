@@ -411,7 +411,7 @@ impl core_walk.Visitor for ExecutabilityChecker {
     }
   }
 
-  fn visit_callee(mut self, callee: core.Callee)
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin)
     uses Panic, RunForever
   {
     match callee.target {

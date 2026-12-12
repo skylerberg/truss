@@ -1235,7 +1235,7 @@ impl core_walk.Visitor for PatternSiteCollector {
   {
     match expression.kind {
       Match(scrutinees, arms) => {
-        let column_types = scrutinees.map(fn(scrutinee) { compute_operand_type(scrutinee) })
+        let column_types = scrutinees.map(fn(scrutinee) { core_walk.compute_operand_type(scrutinee) })
         let arm_sites = arms.map(fn(arm) {
           MatchArmSite(
             origin: arm.origin,

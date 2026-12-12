@@ -99,7 +99,7 @@ fn record_bound(used: mut List[names.DefinitionId], bound: core.RangeBound) {
 }
 
 impl core_walk.Visitor for BodyFactsCollector {
-  fn visit_callee(mut self, callee: core.Callee) {
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin) {
     match callee.target {
       Function(callee: target, instantiation) => {
         mut self.uses.push(target)
