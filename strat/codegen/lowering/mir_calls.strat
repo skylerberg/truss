@@ -191,7 +191,9 @@ fn compute_call_result_type(
 
 fn lower_call_with_places(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   callee: mir.Callee,
@@ -201,7 +203,7 @@ fn lower_call_with_places(
 )
   uses Panic, RunForever
 {
-  let resolved = resolve_call_signature(context, state.code, callee)
+  let resolved = resolve_call_signature(context, code, callee)
   let params = list_interface_parameters(resolved.signature.receiver, resolved.signature.parameters)
   var arguments: List[CallArgument] = List.with_capacity(params.length())
   require_equal_lengths(params.length(), places.length())
@@ -215,7 +217,9 @@ fn lower_call_with_places(
   }
   lower_item_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     resolved.item,
@@ -507,7 +511,8 @@ fn convert_wrapper(
 
 fn evaluate_call_arguments(
   context: LoweringContext,
-  state: mut LoweringState,
+  frame: mut MirFrame,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   parameters: List[types.ParameterInfo],
@@ -529,7 +534,8 @@ fn evaluate_call_arguments(
     let grounded = ground_type_in(context, substitution, param.parameter_type)
     let typed = lower_typed_mir_operand_place(
       context,
-      mut state,
+      mut frame,
+      mut cleanups,
       mut layout_env,
       mut builder,
       argument.value,
@@ -549,7 +555,8 @@ fn evaluate_call_arguments(
 
 fn lower_argument_place(
   context: LoweringContext,
-  state: mut LoweringState,
+  frame: mut MirFrame,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   argument: mir.Argument,
@@ -558,7 +565,8 @@ fn lower_argument_place(
 {
   let typed = lower_typed_mir_operand_place(
     context,
-    mut state,
+    mut frame,
+    mut cleanups,
     mut layout_env,
     mut builder,
     argument.value,
@@ -568,7 +576,9 @@ fn lower_argument_place(
 
 fn lower_shared_update(
   context: LoweringContext,
-  state: mut LoweringState,
+  frame: mut MirFrame,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   shared: mir.Argument,
@@ -581,21 +591,24 @@ fn lower_shared_update(
 {
   let shared_arg = lower_argument_place(
     context,
-    mut state,
+    mut frame,
+    mut cleanups,
     mut layout_env,
     mut builder,
     shared,
   )
   let input_arg = lower_argument_place(
     context,
-    mut state,
+    mut frame,
+    mut cleanups,
     mut layout_env,
     mut builder,
     input,
   )
   let change_arg = lower_argument_place(
     context,
-    mut state,
+    mut frame,
+    mut cleanups,
     mut layout_env,
     mut builder,
     change,
@@ -630,11 +643,13 @@ fn lower_shared_update(
   )
   let result = match destination {
     Some(dest) => dest.copy()
-    None => allocate_temporary(mut state.scopes, mut layout_env, mut builder, result_type)
+    None => mut cleanups.allocate_temporary(mut layout_env, mut builder, result_type)
   }
   lower_indirect_call(
     context,
-    mut state,
+    frame.code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     function_type,
@@ -654,7 +669,9 @@ fn lower_shared_update(
 
 fn lower_mir_intrinsic(
   context: LoweringContext,
-  state: mut LoweringState,
+  frame: mut MirFrame,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   operation: intrinsic.Operation,
@@ -669,7 +686,9 @@ fn lower_mir_intrinsic(
     Runtime(SharedUpdate) if arguments.length() == 3 => {
       lower_shared_update(
         context,
-        mut state,
+        mut frame,
+        evidence,
+        mut cleanups,
         mut layout_env,
         mut builder,
         shared: arguments[0],
@@ -682,7 +701,7 @@ fn lower_mir_intrinsic(
     }
     _ => {}
   }
-  let split = split_type_arguments(context, state.code, type_arguments)
+  let split = split_type_arguments(context, frame.code, type_arguments)
   var lowered_args: List[IntrinsicArgument] = List.with_capacity(arguments.length())
   for argument in arguments {
     match argument.value {
@@ -690,7 +709,8 @@ fn lower_mir_intrinsic(
         IntrinsicArgument.Place(
           place: lower_mir_operand_place(
             context,
-            mut state,
+            mut frame,
+            mut cleanups,
             mut layout_env,
             mut builder,
             argument.value,
@@ -698,13 +718,14 @@ fn lower_mir_intrinsic(
         ),
       )
       passed => {
-        let operand_type = compute_operand_type(context, state.code, passed)
+        let operand_type = compute_operand_type(context, frame.code, passed)
         if storage.find_storage_element(operand_type) is Some(_) {
           mut lowered_args.push(
             IntrinsicArgument.Place(
               place: lower_mir_operand_place(
                 context,
-                mut state,
+                mut frame,
+                mut cleanups,
                 mut layout_env,
                 mut builder,
                 passed,
@@ -716,7 +737,8 @@ fn lower_mir_intrinsic(
             IntrinsicArgument.Value(
               operand: lower_mir_operand(
                 context,
-                mut state,
+                mut frame,
+                mut cleanups,
                 mut layout_env,
                 mut builder,
                 passed,
@@ -733,12 +755,12 @@ fn lower_mir_intrinsic(
     }
     match lowered_args[position] {
       Place(place) => {
-        let _ = move_place(mut state.moved, place)
+        mut cleanups.disarm(place)
       }
       Value(_) => {}
     }
   }
-  let trace = find_panic_trace(state.evidence)
+  let trace = find_panic_trace(evidence.entries)
   lower_intrinsic(
     mut layout_env,
     mut builder,

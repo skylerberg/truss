@@ -1,0 +1,175 @@
+use codegen.ground
+use codegen.lowered
+use codegen.memory_layout
+
+type ScopeKind =
+  | Bindings
+  | Statement
+  | TaskGroup(join: lowered.Statement)
+
+type Scope(kind: ScopeKind, owned: List[lowered.Place])
+
+type Cleanups(scopes: List[Scope])
+
+fn create_cleanups() -> Cleanups {
+  Cleanups(scopes: [Scope(kind: ScopeKind.Bindings, owned: [])])
+}
+
+fn Cleanups.depth(self) -> UInt64 {
+  self.scopes.length()
+}
+
+fn Cleanups.open(mut self, kind: own ScopeKind) -> UInt64 {
+  let index = self.scopes.length()
+  mut self.scopes.push(Scope(kind: own kind, owned: []))
+  index
+}
+
+fn Scope.emit_cleanup(self, builder: mut lowered.Builder)
+  uses Panic
+{
+  if self.kind is TaskGroup(join) {
+    mut builder.emit(join.copy())
+  }
+  var index = self.owned.length()
+  while index > 0
+    invariant index <= self.owned.length()
+  {
+    index -= 1
+    mut builder.emit_drop(self.owned[index].copy())
+  }
+}
+
+fn Cleanups.close(mut self, builder: mut lowered.Builder, scope_index: UInt64)
+  uses Panic
+{
+  if self.scopes.is_empty() || self.scopes.length() - 1 != scope_index {
+    Panic.crash("Lower: scope ${scope_index} closed while ${self.scopes.length()} scopes are open")
+  }
+  match mut self.scopes.pop() {
+    Some(closed) => closed.emit_cleanup(mut builder)
+    None => Panic.crash("Lower: a scope closed while none is open")
+  }
+}
+
+fn Cleanups.leave_to(self, builder: mut lowered.Builder, depth: UInt64)
+  uses Panic
+{
+  var index = self.scopes.length()
+  while index > depth
+    invariant index <= self.scopes.length()
+  {
+    index -= 1
+    self.scopes[index].emit_cleanup(mut builder)
+  }
+}
+
+fn Cleanups.finish(self, builder: mut lowered.Builder)
+  uses Panic
+{
+  if self.scopes.length() != 1 {
+    Panic.crash("Lower: a function ended with ${self.scopes.length()} scopes open")
+  }
+  self.scopes[0].emit_cleanup(mut builder)
+}
+
+fn Cleanups.disarm(mut self, place: lowered.Place) {
+  var index: UInt64 = 0
+  while index < self.scopes.length()
+    invariant index <= self.scopes.length()
+  {
+    mut self.scopes[index].owned.retain(fn(owned) { owned != place })
+    index += 1
+  }
+}
+
+fn Scope.allocate_owned(
+  mut self,
+  layout_env: mut memory_layout.LayoutEnvironment,
+  builder: mut lowered.Builder,
+  type_value: ground.Type,
+) -> lowered.Place
+  uses Panic, RunForever
+{
+  let place = lowered.make_local_place(mut builder.allocate_local(lowered.Type.Value(type: type_value.copy())))
+  if !mut layout_env.is_trivial(type_value) {
+    mut self.owned.push(place.copy())
+  }
+  place
+}
+
+fn Cleanups.find_innermost(mut self) -> mut Scope
+  uses Panic
+{
+  if self.scopes.is_empty() {
+    Panic.crash("Lower: no scope is open")
+  }
+  let index = self.scopes.length() - 1
+  return mut self.scopes[index]
+}
+
+fn Cleanups.find_bindings(mut self) -> mut Scope
+  uses Panic
+{
+  var index = self.scopes.length()
+  while index > 0
+    invariant index <= self.scopes.length()
+  {
+    index -= 1
+    if self.scopes[index].kind is Bindings {
+      return mut self.scopes[index]
+    }
+  }
+  Panic.crash("Lower: no scope holds bindings")
+}
+
+fn Cleanups.allocate_temporary(
+  mut self,
+  layout_env: mut memory_layout.LayoutEnvironment,
+  builder: mut lowered.Builder,
+  type_value: ground.Type,
+) -> lowered.Place
+  uses Panic, RunForever
+{
+  let scope = mut self.find_innermost()
+  mut scope.allocate_owned(mut layout_env, mut builder, type_value)
+}
+
+fn Cleanups.allocate_binding(
+  mut self,
+  layout_env: mut memory_layout.LayoutEnvironment,
+  builder: mut lowered.Builder,
+  type_value: ground.Type,
+) -> lowered.Place
+  uses Panic, RunForever
+{
+  let scope = mut self.find_bindings()
+  mut scope.allocate_owned(mut layout_env, mut builder, type_value)
+}
+
+fn Cleanups.own_in_scope(mut self, place: lowered.Place)
+  uses Panic
+{
+  let scope = mut self.find_bindings()
+  mut scope.owned.push(place.copy())
+}
+
+fn Cleanups.move_place(mut self, place: lowered.Place) -> lowered.Operand {
+  mut self.disarm(place)
+  lowered.Operand.Move(place: place.copy())
+}
+
+fn Cleanups.make_owned_operand(
+  mut self,
+  layout_env: mut memory_layout.LayoutEnvironment,
+  place: lowered.Place,
+  type_value: ground.Type,
+) -> lowered.Operand
+  uses Panic, RunForever
+{
+  if mut layout_env.is_trivial(type_value) {
+    lowered.Operand.Copy(place: place.copy())
+  } else {
+    mut self.move_place(place)
+  }
+}

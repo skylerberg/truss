@@ -26,7 +26,7 @@ type AllocatedParamEntry(
 
 fn choose_result_place(
   result_slot: ResultSlot,
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   result_type: ground.Type,
@@ -35,13 +35,13 @@ fn choose_result_place(
 {
   match find_result_place(result_slot) {
     Some(place) => place
-    None => allocate_temporary(mut scopes, mut layout_env, mut builder, result_type)
+    None => mut cleanups.allocate_temporary(mut layout_env, mut builder, result_type)
   }
 }
 
 fn allocate_signature_parameters(
   context: LoweringContext,
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   substitution: types.Substitution,
@@ -53,7 +53,7 @@ fn allocate_signature_parameters(
   for info in parameters {
     let param_type = ground_type_in(context, substitution, info.type)
     let allocated = allocate_parameter(
-      mut scopes,
+      mut cleanups,
       mut layout_env,
       mut builder,
       mode: info.mode,
@@ -131,14 +131,14 @@ fn build_entry(
     substitution,
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let entry_sig = make_entry_signature(context, mut layout_env, method_slot.signature)
   let evidence = mut builder.allocate_local(convention.evidence())
-  set_result_slot(mut state.result, mut builder, entry_sig.call_result)
+  let result = make_result_slot(mut builder, entry_sig.call_result)
   let parameter_places = allocate_signature_parameters(
     context,
-    mut state.scopes,
+    mut cleanups,
     mut layout_env,
     mut builder,
     substitution,
@@ -168,7 +168,7 @@ fn build_entry(
       ),
     )
   }
-  state.evidence = own loaded_evidence
+  let entry_evidence = create_evidence(own loaded_evidence)
   let self_mode = match method_signature.receiver {
     Some(receiver) => receiver.mode
     None => Panic.crash("Lower: capability method ${context.declaration_table.show(method)} has no receiver")
@@ -189,7 +189,9 @@ fn build_entry(
   }))
   lower_item_call(
     context,
-    mut state,
+    code,
+    entry_evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     lowered.make_code(
@@ -202,12 +204,12 @@ fn build_entry(
     method_signature,
     substitution,
     call_args,
-    destination: choose_result_place(state.result, mut state.scopes, mut layout_env, mut builder, result_type),
+    destination: choose_result_place(result, mut cleanups, mut layout_env, mut builder, result_type),
     site: None,
   )
   var rest = parameter_places.filter_map(fn(entry) { entry.allocated.arrives })
   let returns = !(method_slot.signature.output is Never)
-  let prototype = finish_function(state, mut builder, returns, first: [evidence], rest: own rest)
+  let prototype = finish_function(cleanups, result, mut builder, returns, first: [evidence], rest: own rest)
   mut builder.build(mut layout_env, prototype)
 }
 
@@ -226,14 +228,14 @@ fn build_locked_entry(
     types.Substitution.default(),
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let entry_sig = make_entry_signature(context, mut layout_env, method_slot.signature)
   let evidence = mut builder.allocate_local(convention.evidence())
-  set_result_slot(mut state.result, mut builder, entry_sig.call_result)
+  let result = make_result_slot(mut builder, entry_sig.call_result)
   let parameter_places = allocate_signature_parameters(
     context,
-    mut state.scopes,
+    mut cleanups,
     mut layout_env,
     mut builder,
     types.Substitution.default(),
@@ -276,7 +278,7 @@ fn build_locked_entry(
   var passed: List[lowered.Operand] = []
   for entry in parameter_places {
     match pass_argument(
-      mut state.moved,
+      mut cleanups,
       mut layout_env,
       entry.mode,
       entry.param_type,
@@ -290,7 +292,7 @@ fn build_locked_entry(
     types.Substitution.default(),
     method_slot.signature.output,
   )
-  let dest = choose_result_place(state.result, mut state.scopes, mut layout_env, mut builder, result_type)
+  let dest = choose_result_place(result, mut cleanups, mut layout_env, mut builder, result_type)
   mut builder.emit(
     lowered.Statement.Call(
       target: lowered.Target.EvidenceCall(
@@ -313,7 +315,7 @@ fn build_locked_entry(
   )
   var rest = parameter_places.filter_map(fn(entry) { entry.allocated.arrives })
   let returns = !(method_slot.signature.output is Never)
-  let prototype = finish_function(state, mut builder, returns, first: [evidence], rest: own rest)
+  let prototype = finish_function(cleanups, result, mut builder, returns, first: [evidence], rest: own rest)
   mut builder.build(mut layout_env, prototype)
 }
 
@@ -416,7 +418,8 @@ fn build_impl_table(
 
 fn build_real_implementation(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   user: String,
@@ -436,7 +439,8 @@ fn build_real_implementation(
   }
   let for_type = interface.read_impl_interface(context.interface_table, impl_definition).for_type
   let grounded_type = ground_type_in(context, types.Substitution.default(), for_type)
-  let value = allocate_binding(mut state.scopes, mut layout_env, mut builder, grounded_type)
+  let value = mut cleanups.allocate_binding(mut layout_env, mut builder, grounded_type)
+  let no_evidence = create_evidence([])
   if !mut layout_env.has_zero_size(grounded_type) {
     let resolved_default = match find_default_method(
       context.interface_table,
@@ -450,7 +454,9 @@ fn build_real_implementation(
     }
     lower_item_call(
       context,
-      mut state,
+      code,
+      no_evidence,
+      mut cleanups,
       mut layout_env,
       mut builder,
       lowered.make_code(resolved_default, ground.Instantiation.default()),
@@ -463,7 +469,7 @@ fn build_real_implementation(
   }
   lower_implementation_evidence(
     context,
-    state.evidence,
+    no_evidence.entries,
     mut builder,
     impl_definition,
     type_arguments: [],
@@ -474,7 +480,8 @@ fn build_real_implementation(
 
 fn list_real_implementations(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   user: String,
@@ -489,7 +496,8 @@ fn list_real_implementations(
     } else {
       build_real_implementation(
         context,
-        mut state,
+        code,
+        mut cleanups,
         mut layout_env,
         mut builder,
         user,
@@ -516,7 +524,7 @@ fn build_program_main(
     types.Substitution.default(),
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let count = mut builder.allocate_local(
     lowered.Type.Raw(scalar: memory_layout.Scalar.Integer(integer: memory_layout.IntegerType.Int32)),
@@ -524,8 +532,7 @@ fn build_program_main(
   let arguments_pointer = mut builder.allocate_local(
     lowered.Type.Raw(scalar: memory_layout.Scalar.Pointer(pointee: memory_layout.Pointee.Opaque)),
   )
-  set_result_slot(
-    mut state.result,
+  let result = make_result_slot(
     mut builder,
     call_result: convention.CallResult.Returned(
       type_value: lowered.Type.Raw(
@@ -551,7 +558,7 @@ fn build_program_main(
     _ => Panic.crash("Lower: main takes a list of ${ground.to_string(context.declaration_table, list_type)}")
   }
   let list_parts = read_list_parts(context, list_type)
-  let list = allocate_temporary(mut state.scopes, mut layout_env, mut builder, list_type)
+  let list = mut cleanups.allocate_temporary(mut layout_env, mut builder, list_type)
   let main_site = lowered.Site(
     definition: entry,
     source_definition: entry,
@@ -629,11 +636,14 @@ fn build_program_main(
       ),
     ),
   )
-  let text = allocate_temporary(mut state.scopes, mut layout_env, mut builder, string_type)
+  let text = mut cleanups.allocate_temporary(mut layout_env, mut builder, string_type)
   let text_copied_from = runtime_callee_id(RuntimeCallee.TextCopiedFrom)
+  let no_evidence = create_evidence([])
   lower_item_call(
     context,
-    mut state,
+    code,
+    no_evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     lowered.make_code(text_copied_from, ground.Instantiation.default()),
@@ -645,7 +655,7 @@ fn build_program_main(
     destination: text,
     site: None,
   )
-  let moved_text = move_place(mut state.moved, text)
+  let moved_text = mut cleanups.move_place(text)
   let _ = lower_intrinsic(
     mut layout_env,
     mut builder,
@@ -661,19 +671,24 @@ fn build_program_main(
   )
   mut builder.end_loop(argument_loop)
   let main_caps = list_evidence(context, types.Substitution.default(), signature.uses)
-  state.evidence = list_real_implementations(
-    context,
-    mut state,
-    mut layout_env,
-    mut builder,
-    user: "main",
-    capabilities: main_caps,
+  let main_evidence = create_evidence(
+    list_real_implementations(
+      context,
+      code,
+      mut cleanups,
+      mut layout_env,
+      mut builder,
+      user: "main",
+      capabilities: main_caps,
+    ),
   )
   let exit_type = ground_type_in(context, types.Substitution.default(), signature.output)
-  let exit = allocate_temporary(mut state.scopes, mut layout_env, mut builder, exit_type)
+  let exit = mut cleanups.allocate_temporary(mut layout_env, mut builder, exit_type)
   lower_item_call(
     context,
-    mut state,
+    code,
+    main_evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     lowered.make_code(entry, ground.Instantiation.default()),
@@ -683,7 +698,7 @@ fn build_program_main(
     destination: exit,
     site: None,
   )
-  match compute_shape_in(context, exit_type), find_result_place(state.result) {
+  match compute_shape_in(context, exit_type), find_result_place(result) {
     Record(fields), Some(status) if fields.length() == 1 => mut builder.emit(
       lowered.Statement.Assign(
         place: own status,
@@ -697,19 +712,20 @@ fn build_program_main(
     )
     _, _ => Panic.crash("Lower: an ExitCode that is not a record of one field")
   }
-  let prototype = finish_function(state, mut builder, first: [count, arguments_pointer], rest: [])
+  let prototype = finish_function(cleanups, result, mut builder, first: [count, arguments_pointer], rest: [])
   mut builder.build(mut layout_env, prototype)
 }
 
 fn populate_test_evidence(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   user: String,
   capabilities: List[names.DefinitionId],
   test_provided: List[names.DefinitionId],
-)
+) -> Evidence
   uses Panic, RunForever
 {
   var real_caps: List[names.DefinitionId] = []
@@ -721,9 +737,10 @@ fn populate_test_evidence(
       mut real_caps.push(capability_definition)
     }
   }
-  state.evidence = list_real_implementations(
+  var evidence = list_real_implementations(
     context,
-    mut state,
+    code,
+    mut cleanups,
     mut layout_env,
     mut builder,
     user,
@@ -738,15 +755,14 @@ fn populate_test_evidence(
         result: lowered.Destination.Returned(place: lowered.make_local_place(table_local)),
       ),
     )
-    var provided_evidence: List[EvidenceEntry] = []
-    look_up_capabilities(
-      mut provided_evidence,
+    let provided_evidence = look_up_capabilities(
       mut builder,
       lowered.Operand.Copy(place: lowered.make_local_place(table_local)),
       provided_caps,
     )
-    mut state.evidence.append(own provided_evidence)
+    mut evidence.append(own provided_evidence)
   }
+  create_evidence(own evidence)
 }
 
 fn emit_push_test_capabilities(
@@ -796,7 +812,7 @@ fn build_test_main(
     types.Substitution.default(),
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   mut builder.start(mut builder.allocate_block())
   let signature = read_signature(context, test_definition)
@@ -809,9 +825,10 @@ fn build_test_main(
     signature.uses,
   )
   let test_provided = interface.list_provided_capabilities(context.interface_table, providers)
-  populate_test_evidence(
+  let evidence = populate_test_evidence(
     context,
-    mut state,
+    code,
+    mut cleanups,
     mut layout_env,
     mut builder,
     context.declaration_table.show(test_definition),
@@ -824,17 +841,19 @@ fn build_test_main(
   )
   lower_item_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     lowered.make_code(test_definition, ground.Instantiation.default()),
     signature,
     types.Substitution.default(),
     arguments: [],
-    destination: choose_result_place(state.result, mut state.scopes, mut layout_env, mut builder, unit_type),
+    destination: choose_result_place(ResultSlot.NoResult, mut cleanups, mut layout_env, mut builder, unit_type),
     site: None,
   )
-  finish_item(state, mut layout_env, mut builder, rest: [])
+  finish_item(cleanups, ResultSlot.NoResult, mut layout_env, mut builder, rest: [])
 }
 
 fn build_test_group_step(
@@ -859,7 +878,7 @@ fn build_test_group_step(
     types.Substitution.default(),
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   var first_parameters: List[UInt64] = []
   var rest_parameters: List[UInt64] = []
@@ -896,9 +915,10 @@ fn build_test_group_step(
       context.interface_table,
       providers[..index],
     )
-    populate_test_evidence(
+    let evidence = populate_test_evidence(
       context,
-      mut state,
+      code,
+      mut cleanups,
       mut layout_env,
       mut builder,
       context.declaration_table.show(provider_id),
@@ -925,7 +945,9 @@ fn build_test_group_step(
     let unit_type = ground_type_in(context, types.Substitution.default(), type_value: types.unit_type())
     lower_item_call(
       context,
-      mut state,
+      code,
+      evidence,
+      mut cleanups,
       mut layout_env,
       mut builder,
       lowered.make_code(provider_id, ground.Instantiation.default()),
@@ -938,14 +960,14 @@ fn build_test_group_step(
           place: lowered.make_local_place(runner_local),
         ),
       ],
-      destination: choose_result_place(state.result, mut state.scopes, mut layout_env, mut builder, unit_type),
+      destination: choose_result_place(ResultSlot.NoResult, mut cleanups, mut layout_env, mut builder, unit_type),
       site: None,
     )
   }
   if saved is Some(saved_depth) {
     emit_pop_test_capabilities(mut builder, saved_depth)
   }
-  let prototype = finish_function(state, mut builder, first: own first_parameters, rest: own rest_parameters)
+  let prototype = finish_function(cleanups, ResultSlot.NoResult, mut builder, first: own first_parameters, rest: own rest_parameters)
   mut builder.build(mut layout_env, prototype)
 }
 
@@ -974,7 +996,7 @@ fn build_adapter(
     substitution,
     output: types.unit_type(),
   )
-  var state = enter_item_state(code)
+  var cleanups = create_cleanups()
   var builder = make_item_builder(item, code.definition, code.source_definition)
   let environment = mut builder.allocate_local(
     lowered.Type.Raw(
@@ -982,13 +1004,13 @@ fn build_adapter(
     ),
   )
   let res_class = convention.classify_result(mut layout_env, function_type.return_type)
-  set_result_slot(mut state.result, mut builder, res_class)
+  let result = make_result_slot(mut builder, res_class)
   var parameter_places: List[AllocatedParamEntry] = List.with_capacity(
     function_type.parameters.length(),
   )
   for param in function_type.parameters {
     let allocated = allocate_parameter(
-      mut state.scopes,
+      mut cleanups,
       mut layout_env,
       mut builder,
       mode: param.mode,
@@ -1000,25 +1022,28 @@ fn build_adapter(
   }
   let capabilities = mut builder.allocate_local(convention.capabilities())
   mut builder.start(mut builder.allocate_block())
-  look_up_capabilities(
-    mut state.evidence,
-    mut builder,
-    lowered.Operand.Copy(place: lowered.make_local_place(capabilities)),
-    function_type.used_capabilities,
+  let evidence = create_evidence(
+    look_up_capabilities(
+      mut builder,
+      lowered.Operand.Copy(place: lowered.make_local_place(capabilities)),
+      function_type.used_capabilities,
+    ),
   )
   let call_args = parameter_places.map(fn(entry) {
     CallArgument(mode: entry.mode, argument_type: entry.param_type.copy(), place: entry.allocated.place.copy())
   })
   let dest = choose_result_place(
-    state.result,
-    mut state.scopes,
+    result,
+    mut cleanups,
     mut layout_env,
     mut builder,
     function_type.return_type,
   )
   lower_item_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     lowered.make_code(function, instantiation),
@@ -1031,7 +1056,7 @@ fn build_adapter(
   var rest = parameter_places.filter_map(fn(entry) { entry.allocated.arrives })
   mut rest.push(capabilities)
   let returns = !(function_type.return_type is Never)
-  let prototype = finish_function(state, mut builder, returns, first: [environment], rest: own rest)
+  let prototype = finish_function(cleanups, result, mut builder, returns, first: [environment], rest: own rest)
   mut builder.build(mut layout_env, prototype)
 }
 

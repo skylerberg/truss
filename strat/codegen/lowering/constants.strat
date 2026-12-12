@@ -94,21 +94,22 @@ fn build_initializer(
   }
   let initializer_item = lowered.Item.Initializer(constant, arguments: arguments.copy())
   let constant_item = lowered.Item.Constant(constant, arguments: arguments.copy())
-  var state = enter_item_state(code)
   var builder = make_item_builder(initializer_item, code.definition, code.source_definition)
   mut builder.start(mut builder.allocate_block())
-  let scope = open_scope(mut state.scopes, kind: ScopeKind.Bindings)
-  lower_mir_into(
-    context,
-    mut state,
-    mut layout_env,
-    mut builder,
-    expression_mir: graph,
-    destination: lowered.Place(
-      root: lowered.Root.Static(item: own constant_item, type: own constant_type),
-      projections: [],
-    ),
+  let result = ResultSlot.Into(
+    place: lowered.Place(root: lowered.Root.Static(item: own constant_item, type: own constant_type), projections: []),
   )
-  close_scope(state.moved, mut state.scopes, mut builder, scope)
-  finish_item(state, mut layout_env, mut builder, rest: [])
+  let built = make_body_frame(
+    context,
+    code: own code,
+    layout_env: layout_env,
+    builder: mut builder,
+    result_slot: result,
+    drops_parameters: false,
+    lambdas: graph.lambdas,
+    body: graph.body,
+  )
+  var lowering = enter_body(own built.frame, create_evidence([]), create_cleanups())
+  lower_frame_body(context, mut lowering, mut layout_env, mut builder, parameters: [], owned_locals: [])
+  finish_item(lowering.cleanups, result, mut layout_env, mut builder, rest: [])
 }

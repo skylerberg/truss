@@ -1,0 +1,111 @@
+use codegen.ground
+use codegen.lowered
+use support.language
+use support.testing
+use type_checker.names
+
+fn make_cleanup_test_builder() -> lowered.Builder
+  uses Panic
+{
+  var builder = lowered.Builder.create(
+    lowered.make_code(names.DefinitionId(high: 1, low: 0), ground.Instantiation.default()),
+  )
+  mut builder.start(mut builder.allocate_block())
+  builder
+}
+
+fn allocate_test_bytes(builder: mut lowered.Builder) -> lowered.Place {
+  let bytes = ground.Type.Storage(element: ground.make_primitive(language.Primitive.UInt8))
+  lowered.make_local_place(mut builder.allocate_local(lowered.Type.Value(type: own bytes)))
+}
+
+fn show_cleanup(statement: lowered.Statement) -> String {
+  match statement {
+    Call(target: Intrinsic(_), ..) => "join"
+    Call(target: Direct(function_ref: Item(item: Drop(_)), ..), arguments, ..) => match arguments.first() {
+      Some(Address(place: dropped, ..)) => match dropped.root {
+        Local(local) => "drop ${local}"
+        Static(..) => "drop a static"
+      }
+      _ => "drop without a place"
+    }
+    _ => "other"
+  }
+}
+
+fn list_test_cleanups(builder: own lowered.Builder) -> List[String]
+  uses Panic, RunForever
+{
+  var finished = own builder
+  mut finished.finish(lowered.Terminator.Return(value: None))
+  var layouts = make_builtin_layouts()
+  let definition = mut finished.build(mut layouts, lowered.Prototype(parameters: [], result: None, returns: true))
+  let Code(enclosing, ..) = definition else {
+    Panic.crash("expected the definition of code")
+  }
+  match enclosing.blocks.first() {
+    Some(entry) => entry.statements.map(fn(located) { show_cleanup(located.statement) })
+    None => Panic.crash("a function with no block")
+  }
+}
+
+fn make_test_join() -> lowered.Statement {
+  lowered.Statement.Call(
+    target: lowered.Target.Intrinsic(intrinsic: lowered.Intrinsic.Free),
+    arguments: [],
+    result: lowered.Destination.Discarded,
+  )
+}
+
+test "a closed scope drops what it owns, the last owned first" uses Panic, RunForever {
+  var builder = make_cleanup_test_builder()
+  var cleanups = create_cleanups()
+  let scope = mut cleanups.open(ScopeKind.Bindings)
+  mut cleanups.own_in_scope(allocate_test_bytes(mut builder))
+  mut cleanups.own_in_scope(allocate_test_bytes(mut builder))
+  mut cleanups.close(mut builder, scope)
+  testing.expect_strings("cleanups", expected: ["drop 1", "drop 0"], actual: list_test_cleanups(own builder))
+}
+
+test "a value moved out of its scope is not dropped" uses Panic, RunForever {
+  var builder = make_cleanup_test_builder()
+  var cleanups = create_cleanups()
+  mut cleanups.own_in_scope(allocate_test_bytes(mut builder))
+  let moved = allocate_test_bytes(mut builder)
+  mut cleanups.own_in_scope(moved)
+  let _ = mut cleanups.move_place(moved)
+  cleanups.finish(mut builder)
+  testing.expect_strings("cleanups", expected: ["drop 0"], actual: list_test_cleanups(own builder))
+}
+
+test "a temporary of a type with nothing to drop is not dropped" uses Panic, RunForever {
+  var builder = make_cleanup_test_builder()
+  var cleanups = create_cleanups()
+  var layouts = make_builtin_layouts()
+  let _ = mut cleanups.allocate_temporary(mut layouts, mut builder, ground.make_primitive(language.Primitive.Int64))
+  cleanups.finish(mut builder)
+  testing.expect_strings("cleanups", expected: [], actual: list_test_cleanups(own builder))
+}
+
+test "a task group scope joins its tasks before it drops what it owns" uses Panic, RunForever {
+  var builder = make_cleanup_test_builder()
+  var cleanups = create_cleanups()
+  var layouts = make_builtin_layouts()
+  let group = mut cleanups.open(ScopeKind.TaskGroup(join: make_test_join()))
+  let bytes = ground.Type.Storage(element: ground.make_primitive(language.Primitive.UInt8))
+  let _ = mut cleanups.allocate_temporary(mut layouts, mut builder, bytes)
+  mut cleanups.close(mut builder, group)
+  testing.expect_strings("cleanups", expected: ["join", "drop 0"], actual: list_test_cleanups(own builder))
+}
+
+test "leaving to a depth drops the inner scopes first and keeps them open" uses Panic, RunForever {
+  var builder = make_cleanup_test_builder()
+  var cleanups = create_cleanups()
+  mut cleanups.own_in_scope(allocate_test_bytes(mut builder))
+  let inner = mut cleanups.open(ScopeKind.Bindings)
+  mut cleanups.own_in_scope(allocate_test_bytes(mut builder))
+  cleanups.leave_to(mut builder, depth: 0)
+  testing.expect_strings("depth", expected: ["2"], actual: ["${cleanups.depth()}"])
+  mut cleanups.close(mut builder, inner)
+  testing.expect_strings("cleanups", expected: ["drop 1", "drop 0", "drop 1"], actual: list_test_cleanups(own builder))
+}

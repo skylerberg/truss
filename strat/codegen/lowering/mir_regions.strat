@@ -1,21 +1,14 @@
 use codegen.lowered
 
-type RegionEntry(
-  evidence: List[EvidenceEntry],
-  provides: List[List[EvidenceEntry]],
-)
-
 type PendingBlock(
   mir_block: UInt64,
   lowered_block: UInt64,
-  entry: RegionEntry,
+  entry: Evidence,
 )
 
 type RegionEnding(fork_node: UInt64, end_block: UInt64)
 
 type Region(
-  region_frame: Frame,
-  mir_frame_id: UInt64,
   lowered_blocks: Map[UInt64, UInt64],
   pending: List[PendingBlock],
   depth: UInt64,
@@ -23,32 +16,17 @@ type Region(
   ending: Option[RegionEnding],
 )
 
-fn save_region_entry(state: LoweringState) -> RegionEntry
-  uses Panic
-{
-  let frame_id = require_mir_frame_id(state.frame, state.mir_frames)
-  RegionEntry(
-    evidence: state.evidence.copy(),
-    provides: state.mir_frames[frame_id].provides.copy(),
-  )
-}
-
 fn make_region(
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   ending: Option[RegionEnding] = None,
   enclosing: Option[UInt64] = None,
-) -> UInt64
-  uses Panic
-{
-  let frame_id = require_mir_frame_id(state.frame, state.mir_frames)
-  let region_id = state.regions.length()
-  mut state.regions.push(
+) -> UInt64 {
+  let region_id = lowering.regions.length()
+  mut lowering.regions.push(
     Region(
-      region_frame: state.frame.copy(),
-      mir_frame_id: frame_id,
       lowered_blocks: Map.with_capacity(16),
       pending: [],
-      depth: state.scopes.length(),
+      depth: lowering.cleanups.depth(),
       enclosing: enclosing,
       ending: ending,
     ),
@@ -56,67 +34,53 @@ fn make_region(
   region_id
 }
 
-fn restore_region_entry(state: mut LoweringState, entry: RegionEntry)
-  uses Panic
-{
-  state.evidence = entry.evidence.copy()
-  let frame_id = require_mir_frame_id(state.frame, state.mir_frames)
-  state.mir_frames[frame_id].provides = entry.provides.copy()
-}
-
-fn find_region_owner(
-  regions: List[Region],
-  region_id: UInt64,
-  body_id: UInt64,
-  block: UInt64,
-) -> Option[UInt64]
+fn find_region_owner(regions: List[Region], region_id: UInt64, block: UInt64) -> Option[UInt64]
   uses RunForever
 {
   if region_id >= regions.length() {
     return None
   }
   let region = regions[region_id]
-  if region.mir_frame_id == body_id && region.lowered_blocks.contains(block) {
+  if region.lowered_blocks.contains(block) {
     Some(region_id)
   } else {
     match region.enclosing {
-      Some(parent_id) => find_region_owner(regions, region_id: parent_id, body_id: body_id, block: block)
+      Some(parent_id) => find_region_owner(regions, region_id: parent_id, block: block)
       None => None
     }
   }
 }
 
 fn resolve_jump(
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   builder: mut lowered.Builder,
   region_id: UInt64,
   target: UInt64,
 ) -> UInt64
   uses Panic, RunForever
 {
-  if region_id >= state.regions.length() {
+  if region_id >= lowering.regions.length() {
     Panic.crash("Lower: region index out of bounds")
   }
-  let body_id = state.regions[region_id].mir_frame_id
-  match find_region_owner(state.regions, region_id, body_id, block: target) {
-    Some(owner_id) if owner_id == region_id => match state.regions[region_id].lowered_blocks.get(target) {
+  match find_region_owner(lowering.regions, region_id, block: target) {
+    Some(owner_id) if owner_id == region_id => match lowering.regions[region_id].lowered_blocks.get(target) {
       Some(lowered_block) => lowered_block
       None => Panic.crash("Lower: missing lowered block")
     }
     Some(owner_id) => {
-      if owner_id >= state.regions.length() {
+      if owner_id >= lowering.regions.length() {
         Panic.crash("Lower: owner region index out of bounds")
       }
       let pad = mut builder.allocate_block()
-      let owner_depth = state.regions[owner_id].depth
-      let lowered_block = match state.regions[owner_id].lowered_blocks.get(target) {
+      let owner_depth = lowering.regions[owner_id].depth
+      let lowered_block = match lowering.regions[owner_id].lowered_blocks.get(target) {
         Some(found) => found
         None => Panic.crash("Lower: missing owner lowered block")
       }
       mut builder.run_in_block(
         pad,
         fn(pad_builder) {
-          leave_to_depth(state.moved, state.scopes, mut pad_builder, owner_depth)
+          lowering.cleanups.leave_to(mut pad_builder, owner_depth)
           mut pad_builder.finish(lowered.Terminator.Goto(target: lowered_block))
         },
       )
@@ -124,10 +88,9 @@ fn resolve_jump(
     }
     None => {
       let lowered_block = mut builder.allocate_block()
-      let saved_entry = save_region_entry(state)
-      mut state.regions[region_id].lowered_blocks.insert(target, lowered_block)
-      mut state.regions[region_id].pending.push(
-        PendingBlock(mir_block: target, lowered_block: lowered_block, entry: own saved_entry),
+      mut lowering.regions[region_id].lowered_blocks.insert(target, lowered_block)
+      mut lowering.regions[region_id].pending.push(
+        PendingBlock(mir_block: target, lowered_block: lowered_block, entry: lowering.evidence.copy()),
       )
       lowered_block
     }
@@ -135,89 +98,54 @@ fn resolve_jump(
 }
 
 fn claim_block(
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   builder: mut lowered.Builder,
   region_id: UInt64,
   target: UInt64,
 )
   uses Panic, RunForever
 {
-  let _ = resolve_jump(mut state, mut builder, region_id, target)
+  let _ = resolve_jump(mut lowering, mut builder, region_id, target)
 }
 
 fn goto_mir_block(
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   builder: mut lowered.Builder,
   region_id: UInt64,
   target: UInt64,
 )
   uses Panic, RunForever
 {
-  mut builder.finish(lowered.Terminator.Goto(target: resolve_jump(mut state, mut builder, region_id, target)))
+  mut builder.finish(lowered.Terminator.Goto(target: resolve_jump(mut lowering, mut builder, region_id, target)))
   mut builder.start(mut builder.allocate_block())
 }
 
-fn continue_loop(state: LoweringState, builder: mut lowered.Builder)
+fn continue_loop(loops: List[LoopTarget], cleanups: Cleanups, builder: mut lowered.Builder)
   uses Panic
 {
-  let loop_target = match state.loops.last() {
-    Some(innermost) => innermost
-    None => Panic.crash("Lower: the end of an iteration outside a loop")
+  let Some(innermost) = loops.last() else {
+    Panic.crash("Lower: the end of an iteration outside a loop")
   }
-  leave_to_depth(state.moved, state.scopes, mut builder, loop_target.continue_depth)
-  mut builder.finish(lowered.Terminator.Goto(target: loop_target.continue_block))
+  cleanups.leave_to(mut builder, innermost.continue_depth)
+  mut builder.finish(lowered.Terminator.Goto(target: innermost.continue_block))
   mut builder.start(mut builder.allocate_block())
 }
 
-fn break_loop(state: LoweringState, builder: mut lowered.Builder)
+fn break_loop(loops: List[LoopTarget], cleanups: Cleanups, builder: mut lowered.Builder)
   uses Panic
 {
-  let loop_target = match state.loops.last() {
-    Some(innermost) => innermost
-    None => Panic.crash("Lower: a break outside a loop")
+  let Some(innermost) = loops.last() else {
+    Panic.crash("Lower: a break outside a loop")
   }
-  leave_to_depth(state.moved, state.scopes, mut builder, loop_target.break_depth)
-  mut builder.finish(lowered.Terminator.Goto(target: loop_target.break_block))
+  cleanups.leave_to(mut builder, innermost.break_depth)
+  mut builder.finish(lowered.Terminator.Goto(target: innermost.break_block))
   mut builder.start(mut builder.allocate_block())
 }
 
-fn return_from_frame(state: LoweringState, builder: mut lowered.Builder)
+fn return_from_frame(cleanups: Cleanups, result_slot: ResultSlot, builder: mut lowered.Builder)
   uses Panic
 {
-  match state.frame.exit {
-    Some(exit_info) => {
-      leave_to_depth(state.moved, state.scopes, mut builder, exit_info.depth)
-      mut builder.finish(lowered.Terminator.Goto(target: exit_info.exit_block))
-    }
-    None => {
-      leave_to_depth(state.moved, state.scopes, mut builder, depth: 0)
-      mut builder.finish(make_return_terminator(state.result))
-    }
-  }
+  cleanups.leave_to(mut builder, depth: 0)
+  mut builder.finish(make_return_terminator(result_slot))
   mut builder.start(mut builder.allocate_block())
-}
-
-fn make_owned_locals(
-  context: LoweringContext,
-  state: mut LoweringState,
-  builder: mut lowered.Builder,
-  owned_locals: List[UInt64],
-)
-  uses Panic, RunForever
-{
-  let frame_id = require_mir_frame_id(state.frame, state.mir_frames)
-  var excluded: Set[UInt64] = Set.with_capacity(state.mir_frames[frame_id].body.parameters.length() + 4)
-  for parameter in state.mir_frames[frame_id].body.parameters {
-    mut excluded.insert(parameter)
-  }
-  for block in state.mir_frames[frame_id].body.blocks {
-    if block.terminator is For(head) {
-      mut excluded.insert(head.part)
-    }
-  }
-  for local in owned_locals {
-    if !excluded.contains(local) {
-      let _ = lookup_local_place(context, mut state, mut builder, local)
-    }
-  }
 }

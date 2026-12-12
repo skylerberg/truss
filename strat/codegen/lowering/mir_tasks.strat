@@ -27,7 +27,9 @@ type CancelValue(value: lowered.Place, value_type: ground.Type, slot: UInt64)
 
 fn make_tasks_call(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   method: well_known.Method,
@@ -39,7 +41,7 @@ fn make_tasks_call(
   let capability_definition = names.make_well_known_id(well_known.locate_method(method).owner)
   let method_slot = lookup_well_known_capability_method(context.interface_table, method)
   let entry = make_entry_signature(context, mut layout_env, method_slot.signature)
-  let evidence = lookup_evidence(context, state.evidence, state.code, state.frame, mut builder, capability_definition)
+  let capability_evidence = lookup_evidence(context, code, evidence, mut builder, capability_definition)
   let without_receiver = types.Signature(
     generics: method_slot.signature.generics.copy(),
     capability_parameters: method_slot.signature.capability_parameters.copy(),
@@ -61,7 +63,7 @@ fn make_tasks_call(
     let param = params[index]
     let grounded = ground_type_in(context, types.Substitution.default(), param.parameter_type)
     match pass_argument(
-      mut state.moved,
+      mut cleanups,
       mut layout_env,
       param.mode,
       type_value: grounded,
@@ -77,7 +79,7 @@ fn make_tasks_call(
   }
   lowered.Statement.Call(
     target: lowered.Target.EvidenceCall(
-      evidence: own evidence,
+      evidence: own capability_evidence,
       capability: capability_definition,
       slot: method_slot.slot,
       signature: own entry.signature,
@@ -89,7 +91,9 @@ fn make_tasks_call(
 
 fn call_tasks_bool(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   method: well_known.Method,
@@ -103,7 +107,9 @@ fn call_tasks_bool(
   )
   let statement = make_tasks_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     method,
@@ -114,29 +120,27 @@ fn call_tasks_bool(
   lowered.Operand.Copy(place: own result)
 }
 
-type OpenTaskGroup(
-  scope_index: UInt64,
-  group: lowered.Place,
-  join_statement: lowered.Statement,
-  cleanup_tag: UInt64,
-)
+type OpenTaskGroup(scope_index: UInt64, group: lowered.Place)
 
 fn open_task_group(
   context: LoweringContext,
-  state: mut LoweringState,
+  code: CodeInfo,
+  evidence: Evidence,
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
 ) -> OpenTaskGroup
   uses Panic, RunForever
 {
-  let scope_index = open_scope(mut state.scopes, kind: ScopeKind.Statement)
   let group = allocate_local_place(
     mut builder,
     lowered_type: lowered.Type.Value(type: ground.make_primitive(language.Primitive.UInt64)),
   )
   let open_call = make_tasks_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     method: well_known.Method.TasksOpen,
@@ -146,45 +150,16 @@ fn open_task_group(
   mut builder.emit(own open_call)
   let join_call = make_tasks_call(
     context,
-    mut state,
+    code,
+    evidence,
+    mut cleanups,
     mut layout_env,
     mut builder,
     method: well_known.Method.TasksJoin,
     places: [group.copy()],
   )
-  let tag = state.next_cleanup_tag
-  state.next_cleanup_tag += 1
-  if scope_index >= state.scopes.length() {
-    Panic.crash("Lower: a task group in scope ${scope_index}, past the ${state.scopes.length()} open scopes")
-  }
-  mut state.scopes[scope_index].owned.push(Cleanup.JoinGroup(statement: join_call.copy(), tag: tag))
-  OpenTaskGroup(
-    scope_index: scope_index,
-    group: own group,
-    join_statement: own join_call,
-    cleanup_tag: tag,
-  )
-}
-
-fn close_task_group(
-  moved: Set[lowered.Place],
-  scopes: mut List[Scope],
-  builder: mut lowered.Builder,
-  opened: OpenTaskGroup,
-)
-  uses Panic
-{
-  mut builder.emit(opened.join_statement.copy())
-  if opened.scope_index >= scopes.length() {
-    Panic.crash("Lower: task group scope index out of bounds")
-  }
-  mut scopes[opened.scope_index].owned.retain(fn(cleanup) {
-    match cleanup {
-      JoinGroup(tag, ..) => tag != opened.cleanup_tag
-      _ => true
-    }
-  })
-  close_scope(moved, mut scopes, mut builder, opened.scope_index)
+  let scope_index = mut cleanups.open(ScopeKind.TaskGroup(join: own join_call))
+  OpenTaskGroup(scope_index: scope_index, group: own group)
 }
 
 fn compute_task_function_type(context: LoweringContext) -> lowered.Type
@@ -259,7 +234,7 @@ fn lock_evidence(
 
 fn cancel_task(
   context: LoweringContext,
-  state: mut LoweringState,
+  lowering: mut BodyLowering,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   task: mir.Task,
@@ -269,7 +244,7 @@ fn cancel_task(
 )
   uses Panic, RunForever
 {
-  let current = match state.tasks.last() {
+  let current = match lowering.tasks.last() {
     Some(innermost) if innermost.id == task => innermost.copy()
     _ => Panic.crash("Lower: an early exit leaves a task that is not the innermost enclosing task")
   }
@@ -278,7 +253,9 @@ fn cancel_task(
   let after = mut builder.allocate_block()
   let cancelled = call_tasks_bool(
     context,
-    mut state,
+    lowering.frame.code,
+    lowering.evidence,
+    mut lowering.cleanups,
     mut layout_env,
     mut builder,
     method: well_known.Method.TasksCancel,
@@ -288,7 +265,7 @@ fn cancel_task(
   mut builder.start(won)
   mut builder.emit(
     lowered.Statement.Assign(
-      place: lookup_local_place(context, mut state, mut builder, winner),
+      place: lookup_local_place(context, mut lowering.frame, mut builder, winner),
       rvalue: lowered.Rvalue.Use(
         operand: make_int_constant(
           memory_layout.IntegerType.UInt32,
@@ -299,9 +276,8 @@ fn cancel_task(
   )
   match value {
     Some(cancel_val) => {
-      let slot_place = lookup_local_place(context, mut state, mut builder, cancel_val.slot)
-      let owned_op = make_owned_operand(
-        mut state.moved,
+      let slot_place = lookup_local_place(context, mut lowering.frame, mut builder, cancel_val.slot)
+      let owned_op = mut lowering.cleanups.make_owned_operand(
         mut layout_env,
         place: cancel_val.value,
         type_value: cancel_val.value_type,
@@ -327,18 +303,16 @@ fn cancel_task(
   }
   mut builder.finish(lowered.Terminator.Goto(target: after))
   mut builder.start(after)
-  leave_to_depth(state.moved, state.scopes, mut builder, current.scope_depth)
+  lowering.cleanups.leave_to(mut builder, current.scope_depth)
   mut builder.finish(lowered.Terminator.Goto(target: current.end_block))
   mut builder.start(mut builder.allocate_block())
 }
 
 fn unbox_spawn_item(
-  moved: mut Set[lowered.Place],
-  scopes: mut List[Scope],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   spawn_loop: SpawnLoop,
-  is_owned: Bool,
   dropped_here: Bool,
 ) -> lowered.Place
   uses Panic, RunForever
@@ -346,8 +320,8 @@ fn unbox_spawn_item(
   let element_type = spawn_loop.element
   let item = lowered.make_local_place(spawn_loop.item)
   if !mut layout_env.has_zero_size(element_type) {
-    let unboxed = if is_owned && dropped_here {
-      allocate_binding(mut scopes, mut layout_env, mut builder, element_type)
+    let unboxed = if dropped_here {
+      mut cleanups.allocate_binding(mut layout_env, mut builder, element_type)
     } else {
       allocate_local_place(mut builder, lowered.Type.Value(type: element_type.copy()))
     }
@@ -377,12 +351,11 @@ fn unbox_spawn_item(
         ),
       ),
     )
-    let inside = lowered.make_deref_place(typed)
-    let operand = if is_owned {
-      make_owned_operand(mut moved, mut layout_env, place: inside, type_value: element_type)
-    } else {
-      lowered.Operand.Copy(place: own inside)
-    }
+    let operand = mut cleanups.make_owned_operand(
+      mut layout_env,
+      place: lowered.make_deref_place(typed),
+      type_value: element_type,
+    )
     mut builder.emit(
       lowered.Statement.Assign(place: unboxed.copy(), rvalue: lowered.Rvalue.Use(operand: own operand)),
     )
@@ -400,12 +373,11 @@ fn unbox_spawn_item(
 }
 
 fn box_spawn_item(
-  moved: mut Set[lowered.Place],
+  cleanups: mut Cleanups,
   layout_env: mut memory_layout.LayoutEnvironment,
   builder: mut lowered.Builder,
   spawn_loop: SpawnLoop,
   value: lowered.Place,
-  is_owned: Bool,
 )
   uses Panic, RunForever
 {
@@ -462,11 +434,7 @@ fn box_spawn_item(
         ),
       ),
     )
-    let operand = if is_owned {
-      make_owned_operand(mut moved, mut layout_env, place: value, type_value: element_type)
-    } else {
-      lowered.Operand.Copy(place: value.copy())
-    }
+    let operand = mut cleanups.make_owned_operand(mut layout_env, place: value, type_value: element_type)
     mut builder.emit(
       lowered.Statement.Assign(
         place: lowered.make_deref_place(typed),
