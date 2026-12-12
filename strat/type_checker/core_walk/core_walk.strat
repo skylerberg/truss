@@ -19,11 +19,15 @@ public trait Visitor {
     uses Self.Uses
   {}
 
-  fn visit_callee(mut self, callee: core.Callee)
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin)
     uses Self.Uses
   {}
 
   fn visit_place(mut self, place: core.Place)
+    uses Self.Uses
+  {}
+
+  fn visit_loop_clause(mut self, clause: core.Conditional[core.LoopClause])
     uses Self.Uses
   {}
 }
@@ -37,6 +41,13 @@ public fn compute_place_type(place: core.Place) -> types.Type {
     | Range(value_type, ..)
     | Deref(value_type, ..) => value_type.copy()
     Temporary(expression) => expression.expression_type.copy()
+  }
+}
+
+public fn compute_operand_type(operand: core.Operand) -> types.Type {
+  match operand {
+    Value(expression) => expression.expression_type.copy()
+    Place(place) => compute_place_type(place)
   }
 }
 
@@ -162,6 +173,19 @@ fn walk_cost_mode[Target: Visitor](
   }
 }
 
+fn dispatch_loop_clause[Target: Visitor](
+  visitor: mut Target,
+  is_deep: Bool,
+  written: core.Conditional[core.LoopClause],
+)
+  uses Target.Uses
+{
+  mut visitor.visit_loop_clause(written)
+  if is_deep {
+    walk_loop_clause_children_mode(mut visitor, is_deep: true, written: written)
+  }
+}
+
 fn walk_loop_clause_children_mode[Target: Visitor](
   visitor: mut Target,
   is_deep: Bool,
@@ -259,7 +283,7 @@ fn walk_expression_children_mode[Target: Visitor](
       for argument_index in call.evaluation_order {
         walk_operand_children_mode(mut visitor, is_deep, call.arguments[argument_index].value)
       }
-      mut visitor.visit_callee(call.callee)
+      mut visitor.visit_callee(call.callee, expression.origin)
     }
     Operator(arguments, ..) | SpecificationFunction(arguments, ..) => {
       for argument in arguments {
@@ -341,9 +365,9 @@ fn walk_iteration_children_mode[Target: Visitor](
       dispatch_pattern(mut visitor, is_deep, elements.position)
       walk_place_mode(mut visitor, is_deep, elements.element)
     }
-    Cursor(cursor, next, ..) => {
+    Cursor(cursor, next, next_origin) => {
       walk_place_mode(mut visitor, is_deep, cursor)
-      mut visitor.visit_callee(next)
+      mut visitor.visit_callee(next, next_origin)
     }
   }
 }
@@ -377,14 +401,14 @@ fn walk_statement_children_mode[Target: Visitor](
       walk_iteration_children_mode(mut visitor, is_deep, iteration)
       dispatch_pattern(mut visitor, is_deep, pattern)
       for clause in clauses {
-        walk_loop_clause_children_mode(mut visitor, is_deep, clause)
+        dispatch_loop_clause(mut visitor, is_deep, clause)
       }
       walk_block_children_mode(mut visitor, is_deep, body)
     }
     While(condition, clauses, body) => {
       dispatch_expression(mut visitor, is_deep, condition)
       for clause in clauses {
-        walk_loop_clause_children_mode(mut visitor, is_deep, clause)
+        dispatch_loop_clause(mut visitor, is_deep, clause)
       }
       walk_block_children_mode(mut visitor, is_deep, body)
     }
@@ -412,7 +436,7 @@ fn walk_pattern_children_mode[Target: Visitor](
         dispatch_pattern(mut visitor, is_deep, field.pattern)
       }
     }
-    EqualTo(equal, ..) => mut visitor.visit_callee(equal)
+    EqualTo(equal, ..) => mut visitor.visit_callee(equal, pattern.origin)
     Tuple(elements) | Alternatives(patterns: elements) => {
       for element in elements {
         dispatch_pattern(mut visitor, is_deep, element)
@@ -513,10 +537,55 @@ public fn walk_expression[Target: Visitor](visitor: mut Target, expression: core
   dispatch_expression(mut visitor, is_deep: true, expression: expression)
 }
 
+public fn walk_expression_shallow[Target: Visitor](visitor: mut Target, expression: core.Expression)
+  uses Target.Uses
+{
+  dispatch_expression(mut visitor, is_deep: false, expression: expression)
+}
+
+public fn walk_expression_children[Target: Visitor](visitor: mut Target, expression: core.Expression)
+  uses Target.Uses
+{
+  walk_expression_children_mode(mut visitor, is_deep: false, expression: expression)
+}
+
+public fn walk_statement_children[Target: Visitor](visitor: mut Target, statement: core.Statement)
+  uses Target.Uses
+{
+  walk_statement_children_mode(mut visitor, is_deep: false, statement: statement)
+}
+
+public fn walk_pattern_children[Target: Visitor](visitor: mut Target, pattern: core.Pattern)
+  uses Target.Uses
+{
+  walk_pattern_children_mode(mut visitor, is_deep: false, pattern: pattern)
+}
+
+public fn walk_loop_clause_children[Target: Visitor](
+  visitor: mut Target,
+  written: core.Conditional[core.LoopClause],
+)
+  uses Target.Uses
+{
+  walk_loop_clause_children_mode(mut visitor, is_deep: false, written: written)
+}
+
+public fn walk_operand_shallow[Target: Visitor](visitor: mut Target, operand: core.Operand)
+  uses Target.Uses
+{
+  walk_operand_children_mode(mut visitor, is_deep: false, operand: operand)
+}
+
 public fn walk_block[Target: Visitor](visitor: mut Target, body: core.Block)
   uses Target.Uses
 {
   walk_block_children_mode(mut visitor, is_deep: true, body: body)
+}
+
+public fn walk_block_shallow[Target: Visitor](visitor: mut Target, body: core.Block)
+  uses Target.Uses
+{
+  walk_block_children_mode(mut visitor, is_deep: false, body: body)
 }
 
 public fn walk_definition[Target: Visitor](visitor: mut Target, definition: core.Definition)
@@ -628,7 +697,7 @@ fn record_capability_use(
 }
 
 impl Visitor for TasksUseCollector {
-  fn visit_callee(mut self, callee: core.Callee) {
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin) {
     for item in types.list_uses(callee.uses) {
       record_capability_use(mut self, target_capability: item.base)
     }
@@ -649,20 +718,21 @@ impl Visitor for TasksUseCollector {
   }
 }
 
-fn compute_tasks_use(body: core.Block) -> TasksUse {
+internal type TasksUseSummary(usage: TasksUse, capability_variables: List[UInt64])
+
+internal fn collect_tasks_use(body: core.Block) -> TasksUseSummary {
   var collector = TasksUseCollector(usage: TasksUse.NoTasks, capability_variables: [])
   walk_block(mut collector, body)
-  collector.usage
+  TasksUseSummary(usage: collector.usage, capability_variables: own collector.capability_variables)
 }
 
-internal fn compute_tasks_use_with_solved(
-  body: core.Block,
+internal fn resolve_tasks_use(
+  summary: TasksUseSummary,
   read_solved: (fn(UInt64) -> types.CapabilitySet uses generic Granted),
 ) -> TasksUse
   uses RunForever, generic Granted
 {
-  var collector = TasksUseCollector(usage: TasksUse.NoTasks, capability_variables: [])
-  walk_block(mut collector, body)
+  var collector = TasksUseCollector(usage: summary.usage, capability_variables: summary.capability_variables.copy())
   var seen: Set[UInt64] = Set.with_capacity(0)
   var cursor: UInt64 = 0
   while cursor < collector.capability_variables.length() {
@@ -680,5 +750,5 @@ internal fn compute_tasks_use_with_solved(
 }
 
 public fn can_use_tasks(body: core.Block) -> Bool {
-  !(compute_tasks_use(body) is NoTasks)
+  !(collect_tasks_use(body).usage is NoTasks)
 }

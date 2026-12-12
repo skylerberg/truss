@@ -893,7 +893,7 @@ impl core_walk.Visitor for CalleeCollector {
     }
   }
 
-  fn visit_callee(mut self, callee: core.Callee) {
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin) {
     mut self.invoked.push(callee.copy())
   }
 }

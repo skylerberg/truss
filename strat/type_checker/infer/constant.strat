@@ -10,20 +10,13 @@ use type_checker.types
 fn read_final_expression_type(
   expression_types: List[Option[types.Type]],
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
   value: syntax.Node[syntax.Expression],
 ) -> Option[types.Type]
   uses Panic, RunForever
 {
-  let existing = read_entry(expression_types, value.id.number()).copy()
-  match existing {
-    Some(value_type) => Some(finalize_type(
-      unifier,
-      capability_solution,
-      interface_table,
-      value_type,
-    ))
+  match read_entry(expression_types, value.id.number()) {
+    Some(value_type) => Some(finalize_type(unifier, interface_table, value_type))
     None => None
   }
 }
@@ -31,13 +24,7 @@ fn read_final_expression_type(
 fn list_bound_locals(pattern: syntax.Node[syntax.Pattern]) -> List[source.NodeId] {
   match pattern.syntax {
     Binding(name) => [name.id]
-    Variant(fields: Some(field_list), ..) => field_list.flat_map(fn(field) {
-      match field.syntax {
-        NamedField(pattern: inner, ..) | Field(pattern: inner) => list_bound_locals(inner)
-        Rest => []
-      }
-    })
-    Record(field_list) => field_list.flat_map(fn(field) {
+    Variant(fields: Some(field_list), ..) | Record(field_list) => field_list.flat_map(fn(field) {
       match field.syntax {
         NamedField(pattern: inner, ..) | Field(pattern: inner) => list_bound_locals(inner)
         Rest => []
@@ -74,47 +61,60 @@ fn find_offending_expression(
 {
   match value.syntax {
     Integer(_) | Float(_) | True | False | Todo => None
-    String(literal) => {
-      let parts = literal.syntax.rest.map(fn(item) { item.value.copy() })
-      find_first_offending(resolved, tables, bound, expressions: parts)
-    }
+    String(literal) => find_first_offending(
+      resolved,
+      tables,
+      bound,
+      expressions: literal.syntax.rest.map(fn(item) { item.value.copy() }),
+    )
     Parenthesized(inner) | Prefix(operand: inner, ..) =>
       find_offending_expression(resolved, tables, bound, inner)
-    Binary(left, right, ..) =>
-      find_first_offending(resolved, tables, bound, [left.copy(), right.copy()])
+    Binary(left, right, ..) => match find_offending_expression(resolved, tables, bound, left) {
+      Some(offending) => Some(own offending)
+      None => find_offending_expression(resolved, tables, bound, right)
+    }
     Bracket(base, items) => {
       if !(resolved.find_bracket(value) is Some(TypeArguments)) {
-        var parts: List[syntax.Node[syntax.Expression]] = [base.copy()]
+        if find_offending_expression(resolved, tables, bound, base) is Some(offending) {
+          return Some(own offending)
+        }
         for item in items {
-          match item {
-            Item(expr) => match expr.syntax {
+          if item is Item(expr) {
+            match expr.syntax {
               Range(start, stop, ..) => {
                 if start is Some(start_expr) {
-                  mut parts.push(start_expr.copy())
+                  if find_offending_expression(resolved, tables, bound, start_expr) is Some(offending) {
+                    return Some(own offending)
+                  }
                 }
                 if stop is Some(stop_expr) {
-                  mut parts.push(stop_expr.copy())
+                  if find_offending_expression(resolved, tables, bound, stop_expr) is Some(offending) {
+                    return Some(own offending)
+                  }
                 }
               }
-              _ => mut parts.push(expr.copy())
+              _ => if find_offending_expression(resolved, tables, bound, expr) is Some(offending) {
+                return Some(own offending)
+              }
             }
-            ItemConstraint(..) | ItemType(_) => {}
           }
         }
-        find_first_offending(resolved, tables, bound, expressions: parts)
+        None
       } else {
         find_offending_in_resolved(resolved, tables, bound, value)
       }
     }
     Range(start, stop, ..) => {
-      var parts: List[syntax.Node[syntax.Expression]] = []
       if start is Some(start_expr) {
-        mut parts.push(start_expr.copy())
+        if find_offending_expression(resolved, tables, bound, start_expr) is Some(offending) {
+          return Some(own offending)
+        }
       }
       if stop is Some(stop_expr) {
-        mut parts.push(stop_expr.copy())
+        find_offending_expression(resolved, tables, bound, stop_expr)
+      } else {
+        None
       }
-      find_first_offending(resolved, tables, bound, expressions: parts)
     }
     Quantified(binder: BinderIn(pattern, collection), body, ..) => {
       match find_offending_expression(resolved, tables, bound, collection) {
@@ -130,27 +130,44 @@ fn find_offending_expression(
     ValueName(_) | TypeName(_) | ItemReference(..) | TypeItemReference(..) | Member(..) | TypeMember(..) =>
       find_offending_in_resolved(resolved, tables, bound, value)
     Call(arguments: written_arguments, ..) => match find_call(tables.elaborations, value.id.number()) {
-      Some(found_call) => match found_call.callee {
+      Some(call) => match call.callee {
         Constructor(..) => {
-          let parts = written_arguments.map(fn(argument) { argument.value.copy() })
-          find_first_offending(resolved, tables, bound, expressions: parts)
+          for argument in written_arguments {
+            if find_offending_expression(resolved, tables, bound, argument.value) is Some(offending) {
+              return Some(own offending)
+            }
+          }
+          None
         }
         Function(..) | TraitMethod(_) | CapabilityMethod(..) | Intrinsic(..) => {
           let argument_expressions = list_argument_expressions(value)
-          let parts = found_call.arguments.map(fn(argument) {
-            find_argument_expression(argument_expressions, argument).copy()
-          })
-          find_first_offending(resolved, tables, bound, expressions: parts)
+          for argument in call.arguments {
+            if find_offending_expression(
+              resolved,
+              tables,
+              bound,
+              find_argument_expression(argument_expressions, argument),
+            ) is Some(offending) {
+              return Some(own offending)
+            }
+          }
+          None
         }
         Indirect => Some(value.copy())
       }
       None => Some(value.copy())
     }
-    Tuple(elements) => find_first_offending(resolved, tables, bound, expressions: elements)
-    List(items) => find_first_offending(resolved, tables, bound, expressions: items)
+    Tuple(elements) | List(elements) => find_first_offending(resolved, tables, bound, expressions: elements)
     Map(entries) => {
-      let parts = entries.flat_map(fn(entry) { [entry.key.copy(), entry.value.copy()] })
-      find_first_offending(resolved, tables, bound, expressions: parts)
+      for entry in entries {
+        if find_offending_expression(resolved, tables, bound, entry.key) is Some(offending) {
+          return Some(own offending)
+        }
+        if find_offending_expression(resolved, tables, bound, entry.value) is Some(offending) {
+          return Some(own offending)
+        }
+      }
+      None
     }
     _ => Some(value.copy())
   }
@@ -164,15 +181,14 @@ fn find_offending_in_resolved(
 ) -> Option[syntax.Node[syntax.Expression]]
   uses Panic, RunForever
 {
-  let resolution = read_entry(tables.resolutions, value.id.number()).copy()
-  match resolution {
-    Some(Global(..)) | Some(MemberConstant(_)) | Some(TraitMethodValue(_)) | Some(VariantValue(..)) | Some(UnitValue) | Some(TypeName(_)) =>
-      None
-    Some(LocalValue(local)) => if bound.contains(local) {
-      None
-    } else {
-      Some(value.copy())
-    }
+  match read_entry(tables.resolutions, value.id.number()) {
+    Some(Global(..))
+    | Some(MemberConstant(_))
+    | Some(TraitMethodValue(_))
+    | Some(VariantValue(..))
+    | Some(UnitValue)
+    | Some(TypeName(_)) => None
+    Some(LocalValue(local)) => if bound.contains(local) { None } else { Some(value.copy()) }
     Some(FieldAccess(..)) => match value.syntax {
       Member(base, ..) => find_offending_expression(resolved, tables, bound, base)
       _ => Some(value.copy())
@@ -181,29 +197,15 @@ fn find_offending_in_resolved(
   }
 }
 
-fn mentions_type_parameter(
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  interface_table: interface.InterfaceTable,
-  value_type: types.Type,
-) -> Bool
-  uses Panic, RunForever
-{
-  let final_type = finalize_type(unifier, capability_solution, interface_table, value_type)
+fn has_type_parameter(value_type: types.Type) -> Bool {
   types.type_exists(
-    fn(candidate) {
-      match candidate {
-        GenericParameter(_) | Projection(..) => true
-        _ => false
-      }
-    },
-    final_type,
+    fn(candidate) { candidate is GenericParameter(_) | Projection(..) },
+    value_type,
   )
 }
 
 fn instantiates_with_type_parameter(
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
   instantiation: types.Instantiation,
 ) -> Bool
@@ -211,12 +213,7 @@ fn instantiates_with_type_parameter(
 {
   for argument in instantiation.type_arguments {
     match argument {
-      Type(arg_type) => if mentions_type_parameter(
-        unifier,
-        capability_solution,
-        interface_table,
-        arg_type,
-      ) {
+      Type(arg_type) => if has_type_parameter(finalize_type(unifier, interface_table, arg_type)) {
         return true
       }
       Value(ValueParameter(_)) => return true
@@ -226,142 +223,103 @@ fn instantiates_with_type_parameter(
   false
 }
 
-type ChildExpressionCollector(children: List[syntax.Node[syntax.Expression]])
+type TypeParameterUseFinder(
+  expression_types: view List[Option[types.Type]],
+  elaborations: view List[Option[Elaboration]],
+  unifier: view Unifier,
+  interface_table: view interface.InterfaceTable,
+  offending: Option[source.NodeId],
+)
 
-impl walk.Visitor for ChildExpressionCollector {
-  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression]) {
-    mut self.children.push(expression.copy())
-  }
-}
+impl walk.Visitor for TypeParameterUseFinder {
+  capability Uses = Panic, RunForever
 
-fn collect_direct_child_expressions(value: syntax.Node[syntax.Expression]) -> List[syntax.Node[syntax.Expression]] {
-  var collector = ChildExpressionCollector(children: [])
-  walk.walk_expression_children(mut collector, value)
-  collector.children
-}
-
-fn find_use_of_type_parameter(
-  expression_types: List[Option[types.Type]],
-  elaborations: List[Option[Elaboration]],
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  interface_table: interface.InterfaceTable,
-  value: syntax.Node[syntax.Expression],
-) -> Option[syntax.Node[syntax.Expression]]
-  uses Panic, RunForever
-{
-  var uses_one = match read_final_expression_type(
-    expression_types,
-    unifier,
-    capability_solution,
-    interface_table,
-    value,
-  ) {
-    Some(value_type) => mentions_type_parameter(
-      unifier,
-      capability_solution,
-      interface_table,
-      value_type,
-    )
-    None => false
-  }
-  if !uses_one {
-    if find_call(elaborations, value.id.number()) is Some(call) {
-      match call.callee {
-        Function(instantiation, ..) =>
-          uses_one = instantiates_with_type_parameter(
-            unifier,
-            capability_solution,
-            interface_table,
-            instantiation,
-          )
-        TraitMethod(method_info) =>
-          uses_one = instantiates_with_type_parameter(
-            unifier,
-            capability_solution,
-            interface_table,
-            method_info.instantiation,
-          )
-            || mentions_type_parameter(
-              unifier,
-              capability_solution,
-              interface_table,
-              method_info.self_type,
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression])
+    uses Panic, RunForever
+  {
+    if self.offending is Some(_) {
+      return
+    }
+    walk.walk_expression_children(mut self, expression)
+    if self.offending is Some(_) {
+      return
+    }
+    var uses_parameter = match read_final_expression_type(
+      self.expression_types,
+      self.unifier,
+      self.interface_table,
+      expression,
+    ) {
+      Some(value_type) => has_type_parameter(value_type)
+      None => false
+    }
+    if !uses_parameter {
+      if find_call(self.elaborations, expression.id.number()) is Some(call) {
+        match call.callee {
+          Function(instantiation, ..) =>
+            uses_parameter = instantiates_with_type_parameter(self.unifier, self.interface_table, instantiation)
+          TraitMethod(method_info) =>
+            uses_parameter = instantiates_with_type_parameter(
+              self.unifier,
+              self.interface_table,
+              method_info.instantiation,
             )
-        _ => {}
+              || has_type_parameter(finalize_type(self.unifier, self.interface_table, method_info.self_type))
+          _ => {}
+        }
       }
     }
-  }
-  for child in collect_direct_child_expressions(value) {
-    if find_use_of_type_parameter(
-      expression_types,
-      elaborations,
-      unifier,
-      capability_solution,
-      interface_table,
-      value: child,
-    ) is Some(found_use) {
-      return Some(own found_use)
+    if uses_parameter {
+      self.offending = Some(expression.id)
     }
-  }
-  if uses_one {
-    Some(value.copy())
-  } else {
-    None
   }
 }
 
-fn check_constant_arithmetic(
-  resolved: resolve.Resolved,
-  expression_types: List[Option[types.Type]],
-  diagnostics: mut List[RecordedDiagnostic],
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  file_table: names.FileTable,
-  member_table: names.MemberTable,
-  default_table: names.DefaultTable,
-  resolutions: resolve.ResolutionTable,
-  interface_table: interface.InterfaceTable,
-  value: syntax.Node[syntax.Expression],
+type ConstantArithmeticChecker(
+  resolved: view resolve.Resolved,
+  expression_types: view List[Option[types.Type]],
+  diagnostics: List[RecordedDiagnostic],
+  unifier: view Unifier,
+  file_table: view names.FileTable,
+  member_table: view names.MemberTable,
+  default_table: view names.DefaultTable,
+  resolutions: view resolve.ResolutionTable,
+  interface_table: view interface.InterfaceTable,
 )
-  uses Panic, RunForever
-{
-  let is_negated_integer = match value.syntax {
-    Prefix(operator: Negate, operand) => operand.syntax is Integer(_)
-    _ => false
-  }
-  if !is_negated_integer {
-    let is_operator = match value.syntax {
-      Prefix(..) | Binary(..) => true
+
+impl walk.Visitor for ConstantArithmeticChecker {
+  capability Uses = Panic, RunForever
+
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression])
+    uses Panic, RunForever
+  {
+    let is_negated_integer = match expression.syntax {
+      Prefix(operator: Negate, operand) => operand.syntax is Integer(_)
       _ => false
     }
-    if is_operator {
-      if read_final_expression_type(
-        expression_types,
-        unifier,
-        capability_solution,
-        interface_table,
-        value,
-      ) is Some(value_type) {
+    if !is_negated_integer && expression.syntax is Prefix(..) | Binary(..) {
+      if read_final_expression_type(self.expression_types, self.unifier, self.interface_table, expression)
+        is Some(value_type)
+      {
         let int_spec = types.find_integer_bits(value_type)
         if types.find_integer_range(value_type) is Some(range) {
           let outcome = interface.evaluate_expression(
-            file_table,
-            member_table,
-            default_table,
-            resolutions,
-            stored_constants: interface_table.constant_values,
-            resolved: resolved,
+            self.file_table,
+            self.member_table,
+            self.default_table,
+            self.resolutions,
+            stored_constants: self.interface_table.constant_values,
+            resolved: self.resolved,
             integer: int_spec,
-            expression: value,
+            expression: expression,
           )
           match outcome {
             Known(Integer(constant)) => {
               if constant < range.low || constant > range.high {
                 report(
-                  mut diagnostics,
+                  mut self.diagnostics,
                   inference_diagnostics.InferenceDiagnostic.ConstantOutOfRange(
-                    origin: value.id,
+                    origin: expression.id,
                     constant: constant.copy(),
                     type_value: value_type.copy(),
                     low: range.low.copy(),
@@ -371,25 +329,24 @@ fn check_constant_arithmetic(
               }
             }
             Unevaluated => {
-              let divisor_expression = match value.syntax {
-                Binary(operator: Operation(Arithmetic(Divide)), right, ..) => Some(right.copy())
-                Binary(operator: Operation(Arithmetic(Remainder)), right, ..) => Some(right.copy())
+              let divisor_expression = match expression.syntax {
+                Binary(operator: Operation(Arithmetic(Divide | Remainder)), right, ..) => Some(right.copy())
                 _ => None
               }
               if divisor_expression is Some(right) {
                 let right_outcome = interface.evaluate_expression(
-                  file_table,
-                  member_table,
-                  default_table,
-                  resolutions,
-                  stored_constants: interface_table.constant_values,
-                  resolved: resolved,
+                  self.file_table,
+                  self.member_table,
+                  self.default_table,
+                  self.resolutions,
+                  stored_constants: self.interface_table.constant_values,
+                  resolved: self.resolved,
                   integer: int_spec,
                   expression: right,
                 )
                 if right_outcome is Known(Integer(divisor)) && divisor.is_zero() {
                   report(
-                    mut diagnostics,
+                    mut self.diagnostics,
                     inference_diagnostics.InferenceDiagnostic.DivisionByZero(origin: right.id),
                   )
                 }
@@ -401,27 +358,12 @@ fn check_constant_arithmetic(
       }
     }
   }
-  for child in collect_direct_child_expressions(value) {
-    check_constant_arithmetic(
-      resolved,
-      expression_types,
-      mut diagnostics,
-      unifier,
-      capability_solution,
-      file_table,
-      member_table,
-      default_table,
-      resolutions,
-      interface_table,
-      value: child,
-    )
-  }
 }
 
 fn find_part_that_is_not_data(
   unifier: Unifier,
   interface_table: interface.InterfaceTable,
-  visited: List[types.Type],
+  visited: mut List[types.Type],
   allows_parameters: Bool,
   value_type: types.Type,
 ) -> Option[inference_diagnostics.NotData]
@@ -433,148 +375,132 @@ fn find_part_that_is_not_data(
     Primitive(Handle) => Some(inference_diagnostics.NotData.Handle)
     Shared(_) => Some(inference_diagnostics.NotData.SharedState)
     Primitive(_) => None
-    Array(element, ..) | Storage(element) | View(inner: element) | Mut(inner: element) => find_part_that_is_not_data(
-      unifier,
-      interface_table,
-      visited,
-      allows_parameters,
-      value_type: element,
-    )
+    Array(element, ..) | Storage(element) | View(inner: element) | Mut(inner: element) =>
+      find_part_that_is_not_data(unifier, interface_table, mut visited, allows_parameters, value_type: element)
     Declared(definition, arguments) => {
       if visited.contains(normalized) {
         return None
       }
-      var next_visited = visited.copy()
-      mut next_visited.push(normalized.copy())
+      mut visited.push(normalized.copy())
       let type_interface = interface.read_type_interface(interface_table, definition)
+      var non_data: Option[inference_diagnostics.NotData] = None
       for field_type in types.list_instance_field_types(
         type_interface.shape,
         type_interface.type_generics,
         arguments,
       ) {
-        if find_part_that_is_not_data(
-          unifier,
-          interface_table,
-          next_visited,
-          allows_parameters,
-          value_type: field_type,
-        ) is Some(part) {
-          return Some(part)
+        if find_part_that_is_not_data(unifier, interface_table, mut visited, allows_parameters, value_type: field_type)
+          is Some(part)
+        {
+          non_data = Some(part)
+          break
         }
       }
-      None
+      let _ = mut visited.pop()
+      non_data
     }
     AnonymousTuple(elements) => {
       for element in elements {
-        if find_part_that_is_not_data(
-          unifier,
-          interface_table,
-          visited,
-          allows_parameters,
-          value_type: element,
-        ) is Some(part) {
+        if find_part_that_is_not_data(unifier, interface_table, mut visited, allows_parameters, value_type: element)
+          is Some(part)
+        {
           return Some(part)
         }
       }
       None
     }
-    GenericParameter(_) | Projection(..) => if allows_parameters {
-      None
-    } else {
-      Some(inference_diagnostics.NotData.TypeParameter)
-    }
+    GenericParameter(_) | Projection(..) =>
+      if allows_parameters { None } else { Some(inference_diagnostics.NotData.TypeParameter) }
     Never | Integer | Variable(_) | Hole => None
   }
 }
 
-type NonDataPart(expression: syntax.Node[syntax.Expression], part: inference_diagnostics.NotData)
+type NonDataPart(origin: source.NodeId, part: inference_diagnostics.NotData)
 
 fn is_constant_read_expression(
   resolved: resolve.Resolved,
   expression_types: List[Option[types.Type]],
   resolutions: List[Option[Resolution]],
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
   read: syntax.Node[syntax.Expression],
 ) -> Bool
   uses Panic, RunForever
 {
   match read.syntax {
-    Parenthesized(inner) => is_constant_read_expression(
-      resolved,
-      expression_types,
-      resolutions,
-      unifier,
-      capability_solution,
-      interface_table,
-      inner,
-    )
-    Bracket(base, ..) => {
-      if resolved.find_bracket(read) is Some(TypeArguments) {
-        is_constant_read_expression(resolved, expression_types, resolutions,unifier, capability_solution, interface_table, base)
-      } else {
-        false
-      }
-    }
-    ValueName(_) | TypeName(_) | ItemReference(..) | TypeItemReference(..) | Member(..) | TypeMember(..) => {
-      let resolution = read_entry(resolutions, read.id.number()).copy()
-      match resolution {
+    Parenthesized(inner) =>
+      is_constant_read_expression(resolved, expression_types, resolutions, unifier, interface_table, inner)
+    Bracket(base, ..) => resolved.find_bracket(read) is Some(TypeArguments)
+      && is_constant_read_expression(resolved, expression_types, resolutions, unifier, interface_table, base)
+    ValueName(_) | TypeName(_) | ItemReference(..) | TypeItemReference(..) | Member(..) | TypeMember(..) =>
+      match read_entry(resolutions, read.id.number()) {
         Some(VariantValue(..)) | Some(UnitValue) => true
-        Some(Global(..)) | Some(MemberConstant(_)) => match read_final_expression_type(
-          expression_types,
-          unifier,
-          capability_solution,
-          interface_table,
-          read,
-        ) {
-          Some(final_type) => !(state_normalize(
-            unifier,
-            interface_table,
-            final_type,
-          ) is Function(_))
-          None => true
-        }
+        Some(Global(..)) | Some(MemberConstant(_)) =>
+          match read_final_expression_type(expression_types, unifier, interface_table, read) {
+            Some(final_type) => !(final_type is Function(_))
+            None => true
+          }
         Some(FieldAccess(..)) => match read.syntax {
-          Member(base, ..) => is_constant_read_expression(
-            resolved,
-            expression_types,
-            resolutions,
-            unifier,
-            capability_solution,
-            interface_table,
-            base,
-          )
+          Member(base, ..) =>
+            is_constant_read_expression(resolved, expression_types, resolutions, unifier, interface_table, base)
           _ => false
         }
         _ => false
       }
-    }
     _ => false
   }
+}
+
+fn find_stored_in_type(
+  expression_types: List[Option[types.Type]],
+  unifier: Unifier,
+  interface_table: interface.InterfaceTable,
+  value: syntax.Node[syntax.Expression],
+) -> Option[NonDataPart]
+  uses Panic, RunForever
+{
+  let Some(value_type) = read_final_expression_type(expression_types, unifier, interface_table, value) else {
+    return None
+  }
+  var visited: List[types.Type] = []
+  match find_part_that_is_not_data(unifier, interface_table, mut visited, allows_parameters: false, value_type: value_type) {
+    Some(part) => Some(NonDataPart(origin: value.id, part))
+    None => None
+  }
+}
+
+fn find_stored_in_collection_type(
+  expression_types: List[Option[types.Type]],
+  unifier: Unifier,
+  interface_table: interface.InterfaceTable,
+  value: syntax.Node[syntax.Expression],
+) -> Option[NonDataPart]
+  uses Panic, RunForever
+{
+  if read_final_expression_type(expression_types, unifier, interface_table, value) is Some(Declared(definition, ..)) {
+    var visited: List[types.Type] = []
+    for field_type in types.list_field_types(interface.read_type_interface(interface_table, definition).shape) {
+      if find_part_that_is_not_data(unifier, interface_table, mut visited, allows_parameters: true, value_type: field_type)
+        is Some(part)
+      {
+        return Some(NonDataPart(origin: value.id, part))
+      }
+    }
+  }
+  None
 }
 
 fn find_stored_part_that_is_not_data(
   resolved: resolve.Resolved,
   tables: Tables,
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  declaration_table: names.DeclarationTable,
   interface_table: interface.InterfaceTable,
   value: syntax.Node[syntax.Expression],
 ) -> Option[NonDataPart]
   uses Panic, RunForever
 {
   match value.syntax {
-    Parenthesized(inner) => find_stored_part_that_is_not_data(
-      resolved,
-      tables,
-      unifier,
-      capability_solution,
-      declaration_table,
-      interface_table,
-      value: inner,
-    )
+    Parenthesized(inner) => find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, inner)
     Integer(_) | Float(_) | True | False => None
     String(literal) => {
       let is_template = match tables.elaborations.get(value.id.number()) {
@@ -584,173 +510,93 @@ fn find_stored_part_that_is_not_data(
       if literal.syntax.rest.is_empty() && !is_template {
         None
       } else {
-        find_stored_in_type(
-          tables.types,
-          unifier,
-          capability_solution,
-          interface_table,
-          value,
-        )
+        find_stored_in_type(tables.types, unifier, interface_table, value)
       }
     }
     Call(arguments: written_arguments, ..) => {
       let is_constructor = match find_call(tables.elaborations, value.id.number()) {
-        Some(found_call) => found_call.callee is Constructor(..)
+        Some(call) => call.callee is Constructor(..)
         None => false
       }
       if is_constructor {
         for argument in written_arguments {
-          if find_stored_part_that_is_not_data(
-            resolved,
-            tables,
-            unifier,
-            capability_solution,
-            declaration_table,
-            interface_table,
-            argument.value,
-          ) is Some(found_part) {
-            return Some(own found_part)
+          if find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, argument.value)
+            is Some(non_data_part)
+          {
+            return Some(non_data_part)
           }
         }
         None
       } else {
-        find_stored_in_type(
-          tables.types,
-          unifier,
-          capability_solution,
-          interface_table,
-          value,
-        )
+        find_stored_in_type(tables.types, unifier, interface_table, value)
       }
     }
-    List(items) => find_stored_in_collection(
-      resolved,
-      tables,
-      unifier,
-      capability_solution,
-      declaration_table,
-      interface_table,
-      value,
-      items,
-    )
-    Map(entries) => {
-      let parts = entries.flat_map(fn(entry) { [entry.key.copy(), entry.value.copy()] })
-      find_stored_in_collection(
-        resolved,
-        tables,
-        unifier,
-        capability_solution,
-        declaration_table,
-        interface_table,
-        value,
-        items: parts,
-      )
-    }
-    _ => if is_constant_read_expression(
-      resolved,
-      tables.types,
-      tables.resolutions,
-      unifier,
-      capability_solution,
-      interface_table,
-      value,
-    ) {
-      None
-    } else {
-      find_stored_in_type(
-        tables.types,
-        unifier,
-        capability_solution,
-        interface_table,
-        value,
-      )
-    }
-  }
-}
-
-fn find_stored_in_type(
-  expression_types: List[Option[types.Type]],
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  interface_table: interface.InterfaceTable,
-  value: syntax.Node[syntax.Expression],
-) -> Option[NonDataPart]
-  uses Panic, RunForever
-{
-  match read_final_expression_type(
-    expression_types,
-    unifier,
-    capability_solution,
-    interface_table,
-    value,
-  ) {
-    Some(value_type) => match find_part_that_is_not_data(
-      unifier,
-      interface_table,
-      visited: [],
-      allows_parameters: false,
-      value_type: value_type,
-    ) {
-      Some(part) => Some(NonDataPart(expression: value.copy(), part: part))
-      None => None
-    }
-    None => None
-  }
-}
-
-fn find_stored_in_collection(
-  resolved: resolve.Resolved,
-  tables: Tables,
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  declaration_table: names.DeclarationTable,
-  interface_table: interface.InterfaceTable,
-  value: syntax.Node[syntax.Expression],
-  items: List[syntax.Node[syntax.Expression]],
-) -> Option[NonDataPart]
-  uses Panic, RunForever
-{
-  if read_final_expression_type(
-    tables.types,
-    unifier,
-    capability_solution,
-    interface_table,
-    value,
-  ) is Some(final_type) {
-    if state_normalize(
-      unifier,
-      interface_table,
-      final_type,
-    ) is Declared(definition, ..) {
-      for field_type in types.list_field_types(
-        interface.read_type_interface(interface_table, definition).shape,
-      ) {
-        if find_part_that_is_not_data(
-          unifier,
-          interface_table,
-          visited: [],
-          allows_parameters: true,
-          value_type: field_type,
-        ) is Some(part) {
-          return Some(NonDataPart(expression: value.copy(), part: part))
+    List(items) => {
+      if find_stored_in_collection_type(tables.types, unifier, interface_table, value) is Some(non_data_part) {
+        return Some(non_data_part)
+      }
+      for item in items {
+        if find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, item) is Some(non_data_part) {
+          return Some(non_data_part)
         }
       }
+      None
+    }
+    Map(entries) => {
+      if find_stored_in_collection_type(tables.types, unifier, interface_table, value) is Some(non_data_part) {
+        return Some(non_data_part)
+      }
+      for entry in entries {
+        if find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, entry.key)
+          is Some(non_data_part)
+        {
+          return Some(non_data_part)
+        }
+        if find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, entry.value)
+          is Some(non_data_part)
+        {
+          return Some(non_data_part)
+        }
+      }
+      None
+    }
+    _ => if is_constant_read_expression(resolved, tables.types, tables.resolutions, unifier, interface_table, value) {
+      None
+    } else {
+      find_stored_in_type(tables.types, unifier, interface_table, value)
     }
   }
-  for item in items {
-    if find_stored_part_that_is_not_data(
-      resolved,
-      tables,
-      unifier,
-      capability_solution,
-      declaration_table,
-      interface_table,
-      value: item,
-    ) is Some(found_part) {
-      return Some(own found_part)
-    }
-  }
-  None
+}
+
+fn check_constant_arithmetic(
+  resolved: resolve.Resolved,
+  expression_types: List[Option[types.Type]],
+  diagnostics: mut List[RecordedDiagnostic],
+  unifier: Unifier,
+  file_table: names.FileTable,
+  member_table: names.MemberTable,
+  default_table: names.DefaultTable,
+  resolutions: resolve.ResolutionTable,
+  interface_table: interface.InterfaceTable,
+  value: syntax.Node[syntax.Expression],
+)
+  uses Panic, RunForever
+{
+  let existing = own diagnostics
+  diagnostics = []
+  var checker = ConstantArithmeticChecker(
+    resolved,
+    expression_types,
+    diagnostics: own existing,
+    unifier,
+    file_table,
+    member_table,
+    default_table,
+    resolutions,
+    interface_table,
+  )
+  walk.walk_expression(mut checker, value)
+  diagnostics = own checker.diagnostics
 }
 
 fn run_constant_value_check(
@@ -758,9 +604,7 @@ fn run_constant_value_check(
   tables: Tables,
   diagnostics: mut List[RecordedDiagnostic],
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   file_table: names.FileTable,
-  declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
   default_table: names.DefaultTable,
   resolutions: resolve.ResolutionTable,
@@ -774,24 +618,16 @@ fn run_constant_value_check(
       mut diagnostics,
       inference_diagnostics.InferenceDiagnostic.NotConstant(origin: part.id),
     )
-    None => {
-      if find_stored_part_that_is_not_data(
-        resolved,
-        tables,
-        unifier,
-        capability_solution,
-        declaration_table,
-        interface_table,
-        value,
-      ) is Some(non_data) {
-        report(
-          mut diagnostics,
-          inference_diagnostics.InferenceDiagnostic.ConstantNotData(
-            origin: non_data.expression.id,
-            part: non_data.part,
-          ),
-        )
-      }
+    None => if find_stored_part_that_is_not_data(resolved, tables, unifier, interface_table, value)
+      is Some(non_data)
+    {
+      report(
+        mut diagnostics,
+        inference_diagnostics.InferenceDiagnostic.ConstantNotData(
+          origin: non_data.origin,
+          part: non_data.part,
+        ),
+      )
     }
   }
   check_constant_arithmetic(
@@ -799,7 +635,6 @@ fn run_constant_value_check(
     tables.types,
     mut diagnostics,
     unifier,
-    capability_solution,
     file_table,
     member_table,
     default_table,
@@ -814,7 +649,6 @@ fn run_constant_condition_check(
   tables: Tables,
   diagnostics: mut List[RecordedDiagnostic],
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   file_table: names.FileTable,
   member_table: names.MemberTable,
   default_table: names.DefaultTable,
@@ -830,17 +664,18 @@ fn run_constant_condition_check(
       inference_diagnostics.InferenceDiagnostic.NotConstant(origin: part.id),
     )
     None => {
-      if find_use_of_type_parameter(
-        tables.types,
-        tables.elaborations,
+      var finder = TypeParameterUseFinder(
+        expression_types: tables.types,
+        elaborations: tables.elaborations,
         unifier,
-        capability_solution,
         interface_table,
-        value,
-      ) is Some(part) {
+        offending: None,
+      )
+      mut finder.visit_expression(value)
+      if finder.offending is Some(origin) {
         report(
           mut diagnostics,
-          inference_diagnostics.InferenceDiagnostic.ConditionNamesParameter(origin: part.id),
+          inference_diagnostics.InferenceDiagnostic.ConditionNamesParameter(origin),
         )
       }
     }
@@ -850,7 +685,6 @@ fn run_constant_condition_check(
     tables.types,
     mut diagnostics,
     unifier,
-    capability_solution,
     file_table,
     member_table,
     default_table,

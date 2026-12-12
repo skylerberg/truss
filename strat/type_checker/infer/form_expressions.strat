@@ -4,6 +4,7 @@ use support.source
 use syntax
 use type_checker.core
 use type_checker.interface
+use type_checker.names
 use type_checker.resolve
 use type_checker.types
 
@@ -737,6 +738,42 @@ fn build_index_kind(
   }
 }
 
+fn list_provided_capabilities(
+  interface_table: interface.InterfaceTable,
+  bounds: interface.Bounds,
+  value_type: types.Type,
+) -> List[core.Provided]
+  uses Panic, RunForever
+{
+  let Some(head) = interface.find_head(value_type) else {
+    return []
+  }
+  var seen_traits: Set[names.DefinitionId] = Set.with_capacity(4)
+  var collected: List[core.Provided] = []
+  for entry in interface_table.list_impls_of_head(head) {
+    let trait_definition = entry.trait_definition
+    if seen_traits.contains(trait_definition) {
+      continue
+    }
+    if interface.read_trait_interface(interface_table, trait_definition).is_capability {
+      mut seen_traits.insert(trait_definition)
+      let reference = types.TraitReference(trait_definition, trait_arguments: [], associated: [])
+      if interface.find_evidence(interface_table, bounds, value_type, wanted: reference)
+        is Some(Evidence(Impl(impl: impl_definition, substitution)))
+      {
+        mut collected.push(
+          core.Provided(
+            capability: trait_definition,
+            impl: impl_definition,
+            arguments: own substitution,
+          ),
+        )
+      }
+    }
+  }
+  collected
+}
+
 fn build_provide_kind(
   interface_table: interface.InterfaceTable,
   sources: FormSources,
@@ -755,11 +792,7 @@ fn build_provide_kind(
       language.Mode.Read
     }
     let node = build_expression(interface_table, sources, mut counters, env, implementation)
-    let capability_impls = list_capability_impls(interface_table, env.bounds, node.expression_type)
-    var provides: List[core.Provided] = List.with_capacity(capability_impls.length())
-    for entry in own capability_impls {
-      mut provides.push(own entry.provided)
-    }
+    let provides = list_provided_capabilities(interface_table, env.bounds, node.expression_type)
     mut built_implementations.push(
       core.Implementation(
         origin: core.Origin.Written(node_id: implementation.id),

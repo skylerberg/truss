@@ -1336,7 +1336,6 @@ fn run_final_type_check(
   goals: mut Goals,
   places_without_keyword: mut List[PlaceWithoutKeyword],
   capability_constraints: mut List[SubsetConstraint],
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   file_table: names.FileTable,
   declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
@@ -1355,9 +1354,7 @@ fn run_final_type_check(
       tables,
       mut diagnostics,
       unifier,
-      capability_solution,
       file_table,
-      declaration_table,
       member_table,
       default_table,
       resolutions,
@@ -1369,7 +1366,6 @@ fn run_final_type_check(
       tables,
       mut diagnostics,
       unifier,
-      capability_solution,
       file_table,
       member_table,
       default_table,
@@ -1378,7 +1374,7 @@ fn run_final_type_check(
       expression,
     )
     FloatLiteral(expression_id, value_type, rounded_float32, rounded_float64) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       let selected = if types.is_builtin(language.BuiltinType.Float32, type_value: finalized) {
         rounded_float32
       } else {
@@ -1403,7 +1399,7 @@ fn run_final_type_check(
       place: expression,
     )
     CheckRedundantOwn(expression_id, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if interface.decide_property(
         types.Property.Plain,
         interface_table,
@@ -1420,7 +1416,7 @@ fn run_final_type_check(
       }
     }
     CheckModifiedViewCapture(origin, name, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if !(interface.decide_property(
         types.Property.View,
         interface_table,
@@ -1438,7 +1434,7 @@ fn run_final_type_check(
       }
     }
     CheckModifyingTypeArgument(origin, parameter, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if types.holds_modifying_function(finalized) {
         report(
           mut diagnostics,
@@ -1452,7 +1448,7 @@ fn run_final_type_check(
       }
     }
     CheckModifyingBinding(origin, name, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if types.may_modify_captures(finalized) {
         report(
           mut diagnostics,
@@ -1464,7 +1460,7 @@ fn run_final_type_check(
       }
     }
     CheckMutVar(origin, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if interface.holds_mut(interface_table, unifier.mode.bounds, finalized) {
         report(
           mut diagnostics,
@@ -1473,7 +1469,7 @@ fn run_final_type_check(
       }
     }
     CheckMutParameterType(origin, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if interface.holds_mut(interface_table, unifier.mode.bounds, finalized) {
         record_interface_diagnostic(
           mut diagnostics,
@@ -1485,7 +1481,7 @@ fn run_final_type_check(
       }
     }
     CheckMutContainer(origin, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       if interface.find_invalid_mut_container(interface_table, unifier.mode.bounds, finalized) is Some(container) {
         record_interface_diagnostic(
           mut diagnostics,
@@ -1497,7 +1493,7 @@ fn run_final_type_check(
       }
     }
     CheckDiscardedExpression(expression_id, value_type) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, value_type)
+      let finalized = finalize_type(unifier, interface_table, value_type)
       let should_ignore = finalized == types.unit_type()
         || match finalized {
           Never | Hole => true
@@ -1514,7 +1510,7 @@ fn run_final_type_check(
       }
     }
     IntegerRangeLoop(loop_id, owner, admits_integer, range_id, element, is_inclusive) => {
-      let finalized = finalize_type(unifier, capability_solution, interface_table, element)
+      let finalized = finalize_type(unifier, interface_table, element)
       var allowed = types.integer_types()
       mut allowed.push(language.BuiltinType.Character)
       let is_valid = state_is_within(
@@ -1569,12 +1565,7 @@ fn run_final_type_check(
       var displays: List[Call] = []
       var all_displayable = true
       for interp in interpolations {
-        let interp_type = finalize_type(
-          unifier,
-          capability_solution,
-          interface_table,
-          interp.value_type,
-        )
+        let interp_type = finalize_type(unifier, interface_table, interp.value_type)
         match state_find_evidence(
           unifier,
           interface_table,
@@ -1614,12 +1605,7 @@ fn run_final_type_check(
     }
     TaggedString(expression_id, literal_id, tag_type, interpolations, env) => {
       let template_trait = make_known_trait(well_known.Item.FromTemplate)
-      let finalized_tag = finalize_type(
-        unifier,
-        capability_solution,
-        interface_table,
-        tag_type,
-      )
+      let finalized_tag = finalize_type(unifier, interface_table, tag_type)
       match state_find_evidence(
         unifier,
         interface_table,
@@ -1653,12 +1639,7 @@ fn run_final_type_check(
           var conversions: List[Option[Call]] = []
           var all_converted = true
           for interp in interpolations {
-            let interpolated_type = finalize_type(
-              unifier,
-              capability_solution,
-              interface_table,
-              interp.value_type,
-            )
+            let interpolated_type = finalize_type(unifier, interface_table, interp.value_type)
             let view_type = state_make_view(
               unifier,
               interface_table,
@@ -1785,7 +1766,7 @@ fn run_final_type_check(
 type UsedDefinitionCollector(definitions: List[names.DefinitionId])
 
 impl core_walk.Visitor for UsedDefinitionCollector {
-  fn visit_callee(mut self, callee: core.Callee) {
+  fn visit_callee(mut self, callee: core.Callee, origin: core.Origin) {
     if callee.target is TraitMethod(trait: trait_reference, evidence, ..) {
       mut self.definitions.push(trait_reference.trait_definition)
       if evidence is Impl(impl: impl_definition, ..) {
@@ -1798,7 +1779,6 @@ impl core_walk.Visitor for UsedDefinitionCollector {
 fn list_used_packages(
   declaration_table: names.DeclarationTable,
   resolved: resolve.Resolved,
-  evidence_packages: List[path.Package],
   form: core.Definition,
 ) -> List[path.Package]
   uses Panic
@@ -1812,7 +1792,6 @@ fn list_used_packages(
       _ => {}
     }
   }
-  mut collected.append_items(evidence_packages)
   var collector = UsedDefinitionCollector(definitions: [])
   core_walk.walk_definition(mut collector, form)
   for definition in collector.definitions {
@@ -1859,7 +1838,6 @@ fn list_law_parameters(
 
 type Finalizer(
   unifier: view Unifier,
-  capability_solution: view Option[Map[UInt64, types.CapabilitySet]],
   interface_table: view interface.InterfaceTable,
   is_inside_normalized: Bool,
 )
@@ -1871,11 +1849,7 @@ impl types.TypeFolder for Finalizer {
     uses Panic, RunForever
   {
     if !self.is_inside_normalized {
-      let normalized = state_normalize(
-        self.unifier,
-        self.interface_table,
-        type_value,
-      )
+      let normalized = state_normalize(self.unifier, self.interface_table, type_value)
       self.is_inside_normalized = true
       let finalized = types.fold_type(mut self, normalized)
       self.is_inside_normalized = false
@@ -1903,63 +1877,40 @@ impl types.TypeFolder for Finalizer {
     self.is_inside_normalized = false
     let mapped = types.fold_capability_types(mut self, capabilities)
     self.is_inside_normalized = was_inside_normalized
-    let normalized = interface.normalize_capabilities(
-      self.interface_table,
-      self.unifier.mode.bounds,
-      mapped,
-    )
-    state_resolve_capabilities(self.capability_solution, normalized)
+    interface.normalize_capabilities(self.interface_table, self.unifier.mode.bounds, mapped)
   }
 }
 
 fn finalize_type(
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
   value_type: types.Type,
 ) -> types.Type
   uses Panic, RunForever
 {
-  var finalizer = Finalizer(
-    unifier: unifier,
-    capability_solution: capability_solution,
-    interface_table: interface_table,
-    is_inside_normalized: false,
-  )
+  var finalizer = Finalizer(unifier, interface_table, is_inside_normalized: false)
   types.fold_type(mut finalizer, value_type)
 }
 
 fn finalize_capabilities(
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
   capabilities: types.CapabilitySet,
 ) -> types.CapabilitySet
   uses Panic, RunForever
 {
-  var finalizer = Finalizer(
-    unifier: unifier,
-    capability_solution: capability_solution,
-    interface_table: interface_table,
-    is_inside_normalized: false,
-  )
+  var finalizer = Finalizer(unifier, interface_table, is_inside_normalized: false)
   types.fold_capability_set(mut finalizer, capabilities)
 }
 
 fn finalize_state_tables(
   tables: Tables,
   unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
   interface_table: interface.InterfaceTable,
 ) -> Tables
   uses Panic, RunForever
 {
-  var finalizer = Finalizer(
-    unifier: unifier,
-    capability_solution: capability_solution,
-    interface_table: interface_table,
-    is_inside_normalized: false,
-  )
+  var finalizer = Finalizer(unifier, interface_table, is_inside_normalized: false)
   fold_tables(mut finalizer, tables)
 }
 
@@ -2000,11 +1951,13 @@ fn check_definition_body(
   uses Panic, RunForever
 {
   let resolved = resolutions.read_resolved(definition_id).copy()
-  let definition_node = file_table.read_definition(definition_id).id
+  let definition_syntax = file_table.read_definition(definition_id)
+  let definition_interface = interface_table.read_interface(definition_id)
+  let definition_node = definition_syntax.id
   let scope = interface.read_scope(interface_table, definition_id)
   let order = declaration_table.read_order(definition_id).copy()
   let unifier = create_unifier(interface.Bounds.of_known(scope.bounds))
-  let law_parameters = list_law_parameters(interface_table, interface_table.read_interface(definition_id))
+  let law_parameters = list_law_parameters(interface_table, definition_interface)
   let declaration = declaration_table.read_declaration(definition_id)
   var state = InferenceState(
     declaration: declaration.copy(),
@@ -2012,7 +1965,7 @@ fn check_definition_body(
     package: declaration.module_path.package.copy(),
     definition_node: definition_node,
     node_ids: file_table.read_positions(definition_id).list_ids(),
-    is_theorem: file_table.read_definition(definition_id).syntax is Theorem(..),
+    is_theorem: definition_syntax.syntax is Theorem(..),
     resolved: own resolved,
     self_type: scope.self_type.copy(),
     owning_type: match declaration.container {
@@ -2043,8 +1996,6 @@ fn check_definition_body(
     mode_keywords: [],
     lambdas: [],
     capability_constraints: [],
-    capability_solution: None,
-    evidence_packages: [],
     final_type_checks: [],
     annotatable: Set.with_capacity(8),
   )
@@ -2063,8 +2014,8 @@ fn check_definition_body(
     member_table,
     default_table,
     interface_table,
-    file_table.read_definition(definition_id),
-    interface_table.read_interface(definition_id),
+    definition_syntax,
+    definition_interface,
     checks_body,
   ) is Err(_) {
     return finish_failed_body(state)
@@ -2081,7 +2032,6 @@ fn check_definition_body(
       mut state.goals,
       mut state.places_without_keyword,
       mut state.capability_constraints,
-      state.capability_solution,
       file_table,
       declaration_table,
       member_table,
@@ -2095,24 +2045,22 @@ fn check_definition_body(
   if !state.diagnostics.is_empty() {
     return finish_failed_body(state)
   }
-  var tables = finalize_state_tables(state.tables, state.unifier, state.capability_solution, interface_table)
+  var tables = finalize_state_tables(state.tables, state.unifier, interface_table)
   check_exported_parts(
     state.declaration.visibility,
     state.node_ids,
     state.order,
-    state.tables.elaborations,
-    state.tables.resolutions,
+    tables.elaborations,
+    tables.resolutions,
     mut state.diagnostics,
     declaration_table,
     member_table,
     default_table,
-    file_table.read_definition(definition_id),
+    definition_syntax,
   )
   if !state.diagnostics.is_empty() {
     return finish_failed_body(state)
   }
-  let definition_syntax = file_table.read_definition(definition_id)
-  let definition_interface = interface_table.read_interface(definition_id)
   let written_capabilities = interface_table.read_elaborated(definition_id).written_capabilities
   let assert_messages = collect_assert_messages(file_table, declaration_table, definition_id, definition_syntax)
   let equal_method = classify_equal_method(declaration_table, member_table, interface_table, definition_id)
@@ -2131,28 +2079,24 @@ fn check_definition_body(
     checks_body,
   )
   check_bit_vector_names(mut state.diagnostics, form)
-  let capability_uses = check_definition_capabilities(
+  let capability_outcome = check_definition_capabilities(
     state.identity,
-    state.package,
     state.is_theorem,
     mut state.diagnostics,
-    mut state.unifier,
+    state.unifier,
     mut state.capability_constraints,
-    mut state.capability_solution,
     declaration_table,
     member_table,
     interface_table,
     definition_interface,
     form,
   )
-  let has_capability_variables = state.unifier.capability_variable_count > 0
-  if has_capability_variables {
-    tables = finalize_state_tables(state.tables, state.unifier, state.capability_solution, interface_table)
-  }
   if !state.diagnostics.is_empty() {
     return finish_failed_body(state)
   }
+  let has_capability_variables = state.unifier.capability_variable_count > 0
   let final_form = if has_capability_variables {
+    tables = substitute_capabilities_in_tables(capability_outcome.solution, tables)
     build_form(
       interface_table,
       assert_messages,
@@ -2170,7 +2114,7 @@ fn check_definition_body(
   } else {
     own form
   }
-  let used_packages = list_used_packages(declaration_table, state.resolved, state.evidence_packages, final_form)
+  let used_packages = list_used_packages(declaration_table, state.resolved, final_form)
   BodyOutcome(
     result: Ok(
       Checked(
@@ -2179,7 +2123,7 @@ fn check_definition_body(
         used_packages: own used_packages,
         places_without_keyword: own state.places_without_keyword,
         mode_keywords: own state.mode_keywords,
-        capability_uses: own capability_uses,
+        capability_uses: own capability_outcome.uses,
       ),
     ),
     used_imports: own state.used_imports,

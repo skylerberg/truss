@@ -4,13 +4,6 @@ use type_checker.interface
 use type_checker.intrinsic_signatures
 use type_checker.types
 
-fn compute_operand_type(operand: core.Operand) -> types.Type {
-  match operand {
-    Value(expression) => expression.expression_type.copy()
-    Place(place) => core_walk.compute_place_type(place)
-  }
-}
-
 type CalleeFacts(
   uses: types.CapabilitySet,
   result_type: types.Type,
@@ -44,7 +37,7 @@ fn instantiate_callee_uses(
       instantiate_declared_uses(target, resolved)
     }
     Intrinsic(operation, ..) => intrinsic_signatures.make_signature(operation).uses
-    Indirect(function_value) => match compute_operand_type(function_value) {
+    Indirect(function_value) => match core_walk.compute_operand_type(function_value) {
       Function(function_type) => own function_type.uses
       other => Panic.crash("Infer: a call through a value of type `${types.show_unnamed(other)}`")
     }
@@ -77,7 +70,7 @@ fn read_callee_facts(
         views: own signature.views,
       )
     }
-    Indirect(function_value) => match compute_operand_type(function_value) {
+    Indirect(function_value) => match core_walk.compute_operand_type(function_value) {
       Function(function_type) => CalleeFacts(
         uses: own function_type.uses,
         result_type: own function_type.return_type,
@@ -114,21 +107,32 @@ fn compute_viewed_arguments(
   }
   var viewed: List[core.ViewedArgument] = []
   for position, argument in arguments.enumerate() {
-    let argument_type = compute_operand_type(argument.value)
-    let arg_may_view = interface.may_be_view(interface_table, bounds, argument_type)
-    let has_no_viewed_storage = interface.is_plain_without_array(interface_table, bounds, argument_type)
     let borrows_value = match declared_views {
       None => true
       Some(allowed) => {
-        if !allowed.any(fn(part) { part.position == position }) {
+        var matches_position = false
+        var allows_value_borrow = false
+        for part in allowed {
+          if part.position == position {
+            matches_position = true
+            if !part.carried_only {
+              allows_value_borrow = true
+            }
+          }
+        }
+        if !matches_position {
           continue
         }
-        allowed.any(fn(part) { part.position == position && !part.carried_only })
+        allows_value_borrow
       }
     }
-    if borrows_value && argument.mode is Read && !has_no_viewed_storage {
+    let argument_type = core_walk.compute_operand_type(argument.value)
+    if borrows_value
+      && argument.mode is Read
+      && !interface.is_plain_without_array(interface_table, bounds, argument_type)
+    {
       mut viewed.push(core.ViewedArgument(position, extends_value: true))
-    } else if arg_may_view {
+    } else if interface.may_be_view(interface_table, bounds, argument_type) {
       mut viewed.push(core.ViewedArgument(position, extends_value: false))
     }
   }

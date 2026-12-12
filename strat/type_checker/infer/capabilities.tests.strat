@@ -18,38 +18,11 @@ fn show_tasks() -> String {
   types.show_capability_unnamed(types.make_capability(names.make_well_known_id(well_known.Item.Tasks)))
 }
 
-fn make_function_body_scope(implementation: own Option[interface.Implementation]) -> CapabilityScope {
+fn make_function_body_scope(implemented_capability: own Option[types.Capability]) -> CapabilityScope {
   CapabilityScope(
     allowed: types.no_capabilities(),
     provided: types.no_capabilities(),
-    kind: ScopeKind.FunctionBody(
-      body_scope: FunctionBodyScope(implementation: own implementation),
-    ),
-  )
-}
-
-fn make_capability_implementation(capability_definition: names.DefinitionId) -> interface.Implementation {
-  interface.Implementation(
-    impl_interface: types.ImplInterface(
-      impl_generics: [],
-      trait: types.TraitReference(trait_definition: capability_definition, trait_arguments: [], associated: []),
-      for_type: types.unit_type(),
-      uses: types.no_capabilities(),
-      capability_sets: [],
-      impl_methods: [],
-    ),
-    trait_interface: types.TraitInterface(
-      trait_generics: [],
-      requires: [],
-      supertraits: [],
-      associated_types: [],
-      associated_capabilities: [],
-      methods: [],
-      restated: [],
-      laws: [],
-      is_capability: true,
-    ),
-    substitution: types.Substitution.default(),
+    kind: ScopeKind.FunctionBody(implemented_capability: own implemented_capability),
   )
 }
 
@@ -79,24 +52,25 @@ test "an intrinsic called in an implementation of a capability does not need `Ta
     target: core.Target.Intrinsic(operation: shared_update_operation, type_arguments: []),
     uses: intrinsic_signatures.make_signature(shared_update_operation).uses,
   )
-  let mode = UnifyMode(bounds: interface.Bounds.none(), checks_specification: false)
+  let bounds = interface.Bounds.none()
   let interface_table = interface.InterfaceTable.empty()
-  let in_function = compute_callee_uses_in_scope(mode, interface_table, make_function_body_scope(None), callee)
+  let in_function = compute_callee_uses_in_scope(bounds, interface_table, make_function_body_scope(None), callee)
   testing.expect_strings("capabilities needed in a function", expected: [show_tasks()], actual: list_capability_names(in_function))
-  let implementation = make_capability_implementation(names.make_well_known_id(well_known.Item.FileRead))
-  let in_implementation = compute_callee_uses_in_scope(mode, interface_table, make_function_body_scope(Some(own implementation)), callee)
+  let implemented = types.make_capability(names.make_well_known_id(well_known.Item.FileRead))
+  let in_implementation = compute_callee_uses_in_scope(bounds, interface_table, make_function_body_scope(Some(own implemented)), callee)
   testing.expect_strings("capabilities needed in an implementation of a capability", expected: [], actual: list_capability_names(in_implementation))
 }
 
 test "a capability implemented by a monitor may take a callback that uses only `System`, since no `provide` implements it" uses Panic, RunForever {
   let member_table = names.MemberTable.default()
   let interface_table = interface.InterfaceTable.empty()
+  var seen: Set[names.DefinitionId] = Set.with_capacity(0)
   let system_callback = make_callback_type(types.Capability.BuiltIn(builtin: language.BuiltinCapability.System))
-  if can_call_capability_code(member_table, interface_table, interface.Bounds.none(), seen: [], value_type: system_callback) {
+  if can_call_capability_code(member_table, interface_table, interface.Bounds.none(), mut seen, value_type: system_callback) {
     Panic.crash("a callback that uses `System` can call capability code")
   }
   let tasks_callback = make_callback_type(types.make_capability(names.make_well_known_id(well_known.Item.Tasks)))
-  if !can_call_capability_code(member_table, interface_table, interface.Bounds.none(), seen: [], value_type: tasks_callback) {
+  if !can_call_capability_code(member_table, interface_table, interface.Bounds.none(), mut seen, value_type: tasks_callback) {
     Panic.crash("a callback that uses `Tasks` cannot call capability code")
   }
 }

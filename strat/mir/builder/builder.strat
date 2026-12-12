@@ -130,13 +130,6 @@ fn project_place(place: own mir.Place, projection: own mir.Projection) -> mir.Pl
   projected
 }
 
-fn compute_core_operand_type(operand: core.Operand) -> types.Type {
-  match operand {
-    Place(place) => core_walk.compute_place_type(place)
-    Value(expression) => expression.expression_type.copy()
-  }
-}
-
 fn compute_operand_origin(operand: core.Operand) -> core.Origin {
   match operand {
     Place(place) => core_walk.compute_place_origin(place)
@@ -357,7 +350,7 @@ fn lower_call(
       Panic.crash("compiler bug in MIR: call argument position out of range")
     }
     let argument = called.arguments[position]
-    let arg_type = compute_core_operand_type(argument.value)
+    let arg_type = core_walk.compute_operand_type(argument.value)
     let arg_origin = compute_operand_origin(argument.value)
     mut order_state.record_origin(arg_origin)
     let evaluated = match lower_operand(mut emitter, argument.mode, argument.value) {
@@ -437,7 +430,7 @@ fn lower_call_value(
           Panic.crash("compiler bug in MIR: intrinsic operand position out of range")
         }
         let argument = called.arguments[position]
-        let arg_type = compute_core_operand_type(argument.value)
+        let arg_type = core_walk.compute_operand_type(argument.value)
         let arg_origin = compute_operand_origin(argument.value)
         mut order_state.record_origin(arg_origin)
         match lower_operand(mut emitter, argument.mode, argument.value) {
@@ -1607,7 +1600,7 @@ fn lower_scrutinee(emitter: mut GraphEmitter, matched: core.Operand) -> Option[m
     Value(value) => match lower_expression(mut emitter, value) {
       Some(operand) => {
         let local = mut emitter.allocate_temporary(
-          compute_core_operand_type(matched),
+          core_walk.compute_operand_type(matched),
           compute_operand_origin(matched),
         )
         mut emitter.assign(
@@ -1668,7 +1661,7 @@ fn lower_match(
   var scrutinee_places: List[Scrutinee] = []
   var evaluation_succeeded = true
   for scrutinee in scrutinees {
-    let scrutinee_type = compute_core_operand_type(scrutinee)
+    let scrutinee_type = core_walk.compute_operand_type(scrutinee)
     let scrutinee_origin = compute_operand_origin(scrutinee)
     mut order_state.record_origin(scrutinee_origin)
     match lower_operand(mut emitter, mode: language.Mode.Read, passed: scrutinee) {
@@ -1691,7 +1684,7 @@ fn lower_match(
       let place = lower_scrutinee_place(
         mut emitter,
         evaluated_element,
-        compute_core_operand_type(scrutinee),
+        core_walk.compute_operand_type(scrutinee),
         compute_operand_origin(scrutinee),
       )
       mut scrutinee_places.push(scrutinee_of_operand(place, scrutinee))
@@ -2616,7 +2609,7 @@ fn lower_statement(emitter: mut GraphEmitter, node: core.Statement)
       match lower_operand(mut emitter, mode, right) {
         None => {}
         Some(right_value) => {
-          let right_type = compute_core_operand_type(right)
+          let right_type = core_walk.compute_operand_type(right)
           let local = mut emitter.allocate_local(
             mir.LocalKind.Source(
               local: bound.copy(),
