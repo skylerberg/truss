@@ -248,6 +248,7 @@ fn CapabilityChecker.record_capability_use_at(
   used: types.CapabilitySet,
 )
   requires start_depth <= self.enclosing_scopes.length()
+  modifies self.recorded_uses
 {
   if used == types.no_capabilities() {
     return
@@ -287,6 +288,7 @@ fn CapabilityChecker.require_available(
   alternative: Option[inference_diagnostics.Alternative] = None,
   indirect_call: Bool = false,
 )
+  modifies self.constraints
   uses Panic, RunForever
 {
   if required == types.no_capabilities() {
@@ -384,6 +386,10 @@ fn CapabilityChecker.require_callee_uses(
 
 fn CapabilityChecker.find_panic_source(self, start_depth: UInt64) -> Option[(UInt64, types.CapabilityUse)]
   requires start_depth <= self.enclosing_scopes.length()
+  ensures match result {
+    Some((depth, _)) => depth <= self.enclosing_scopes.length()
+    None => true
+  }
 {
   var depth = start_depth
   while true
