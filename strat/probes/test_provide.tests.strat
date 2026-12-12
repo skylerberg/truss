@@ -210,36 +210,6 @@ test "test provide is scoped to its own module"
   )
 }
 
-test "test provide reports unused capabilities in its uses clause"
-  uses Panic, ProbeStore
-{
-  expect_one_diagnostic(
-    """
-    capability Alpha {
-      fn value() -> Int64
-    }
-
-    type AlphaImpl()
-
-    impl capability Alpha for AlphaImpl {
-      fn value(self) -> Int64 {
-        1
-      }
-    }
-
-    test provide Alpha(run) uses Clock {
-      let provider = AlphaImpl()
-      provide provider {
-        run()
-      }
-    }
-    """,
-    code: diagnostic.Code.Usage(code: diagnostic.UsageCode.UnusedCapability),
-    passes: package_passes,
-    at: Some("Clock"),
-  )
-}
-
 test "test provide runs single, chained, independent, multi-capability, and concurrent groups"
   uses Panic, ProbeStore
 {

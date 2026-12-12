@@ -1,13 +1,11 @@
 use pipeline
 use support.diagnostic
-use support.testing
 
 let ownership_passes: List[pipeline.Pass] = [
   pipeline.Pass.Resolution,
   pipeline.Pass.Imports,
   pipeline.Pass.Interfaces,
   pipeline.Pass.Inference,
-  pipeline.Pass.Usage,
   pipeline.Pass.Ownership,
 ]
 
@@ -119,28 +117,6 @@ test "elements of two ranges of ranges of one list passed `mut` to one call prod
 
     """
   expect_one_disjoint_obligation(two_mut_elements_of_two_ranges_of_ranges_of_one_list)
-}
-
-test "a modifies entry that the body never changes is a warning" uses Panic, ProbeStore {
-  let scanner = "public type Scanner(position: UInt64, count: UInt64)\n"
-  for case in [
-    ["scanner.position, scanner.count", "  scanner.position = 0", "`f` does not modify `scanner.count`; remove it from `modifies`"],
-    ["scanner.count", "  let _ = scanner.position", "`f` does not modify `scanner`; remove `mut` and its `modifies` entries"],
-  ] {
-    expect_one_diagnostic(
-      "${scanner}public fn f(scanner: mut Scanner)\n  modifies ${testing.element(case, index: 0)}\n{\n${testing.element(case, index: 1)}\n}\n",
-      code: diagnostic.Code.Usage(diagnostic.UsageCode.UnmodifiedPart),
-      passes: ownership_passes,
-      says: Some(testing.element(case, index: 2).copy()),
-    )
-  }
-  expect_fine("${scanner}public fn f(scanner: mut Scanner)\n  modifies scanner.count\n{\n  todo\n}\n", passes: ownership_passes)
-  expect_one_diagnostic(
-    "${scanner}public fn Scanner.step(mut self)\n  modifies self.position, self.count\n{\n  self.position = 0\n}\n",
-    code: diagnostic.Code.Usage(diagnostic.UsageCode.UnmodifiedPart),
-    passes: ownership_passes,
-    says: Some("does not modify `self.count`"),
-  )
 }
 
 test "a value of a type that contains itself in place is passed to a call" uses Panic, ProbeStore {

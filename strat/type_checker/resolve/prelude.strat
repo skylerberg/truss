@@ -55,7 +55,7 @@ fn make_prelude_trait_definitions() -> List[names.DefinitionId] {
 
 let prelude_trait_definitions: List[names.DefinitionId] = make_prelude_trait_definitions()
 
-internal fn prelude_traits() -> view List[names.DefinitionId] {
+public fn prelude_traits() -> view List[names.DefinitionId] {
   prelude_trait_definitions
 }
 

@@ -14,7 +14,6 @@ use type_checker.interface_diagnostics
 use type_checker.names
 use type_checker.package_checks
 use type_checker.resolve
-use type_checker.usage
 
 public type FrontendOutput(
   symbol_table: names.SymbolTable,
@@ -29,7 +28,6 @@ public type FrontendOutput(
   inferences: infer.InferenceTable,
   checked_ids: List[names.DefinitionId],
   diagnostics: List[Reported],
-  problems: List[project.Problem],
 )
 
 fn make_package_graph(all_packages: List[project.Package]) -> names.PackageGraph {
@@ -52,62 +50,9 @@ fn collect_visible_packages(package_graph: names.PackageGraph, checked_packages:
   visible_packages
 }
 
-fn collect_used_imports(
-  resolve_used_imports: Map[names.DefinitionId, List[String]],
-  infer_used_imports: Map[names.DefinitionId, List[String]],
-  program_file: names.ProgramFile,
-) -> Option[Set[String]] {
-  var used_names: Set[String] = Set.with_capacity(16)
-  for definition_id in program_file.definitions {
-    match resolve_used_imports.get(definition_id) {
-      Some(definition_imports) => {
-        for used_name in definition_imports {
-          mut used_names.insert(used_name.copy())
-        }
-      }
-      None => return None
-    }
-    if infer_used_imports.get(definition_id) is Some(definition_imports) {
-      for used_name in definition_imports {
-        mut used_names.insert(used_name.copy())
-      }
-    }
-  }
-  Some(own used_names)
-}
-
-fn report_unused_imports(
-  symbol_table: names.SymbolTable,
-  package_graph: names.PackageGraph,
-  file_table: names.FileTable,
-  checked_packages: Set[path.Package],
-  resolve_used_imports: Map[names.DefinitionId, List[String]],
-  infer_used_imports: Map[names.DefinitionId, List[String]],
-  reported: mut List[Reported],
-)
-  uses Panic
-{
-  for file_id in file_table.file_order {
-    let program_file = file_table.read_file(file_id)
-    if checked_packages.contains(program_file.file_path.module_path.package) {
-      match collect_used_imports(resolve_used_imports, infer_used_imports, program_file) {
-        Some(used_names) => report_import_diagnostics(
-          symbol_table,
-          package_graph,
-          Some(own used_names),
-          program_file,
-          mut reported,
-        )
-        None => {}
-      }
-    }
-  }
-}
-
 fn report_import_diagnostics(
   symbol_table: names.SymbolTable,
   package_graph: names.PackageGraph,
-  used_option: Option[Set[String]],
   program_file: names.ProgramFile,
   reported: mut List[Reported],
 )
@@ -118,7 +63,6 @@ fn report_import_diagnostics(
     symbol_table,
     module_path,
     package_graph.list_dependency_names(module_path.package),
-    used_option,
     program_file.imports,
   )
   for item in import_diagnostics {
@@ -314,66 +258,9 @@ public fn declare_program(
   )
 }
 
-fn find_used_packages(
-  declaration_table: names.DeclarationTable,
-  stored_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  fresh_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  package: path.Package,
-) -> Set[path.Package] {
-  var used_packages: Set[path.Package] = Set.with_capacity(8)
-  for definition_id in declaration_table.list_package_definitions(package) {
-    let entry = match fresh_body_facts.get(definition_id) {
-      Some(facts) => Some(facts)
-      None => stored_body_facts.get(definition_id)
-    }
-    if entry is Some(facts) {
-      for used_package in facts.used_packages {
-        mut used_packages.insert(used_package.copy())
-      }
-    }
-  }
-  used_packages
-}
-
-fn collect_infer_used_imports(
-  checked_ids: List[names.DefinitionId],
-  stored_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  fresh_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-) -> Map[names.DefinitionId, List[String]] {
-  var merged: Map[names.DefinitionId, List[String]] = Map.with_capacity(checked_ids.length())
-  for definition_id in checked_ids {
-    let entry = match fresh_body_facts.get(definition_id) {
-      Some(facts) => Some(facts)
-      None => stored_body_facts.get(definition_id)
-    }
-    if entry is Some(facts) {
-      mut merged.insert(definition_id, value: facts.used_imports.copy())
-    }
-  }
-  merged
-}
-
-fn merge_error_used_imports(
-  checked_ids: List[names.DefinitionId],
-  stored_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  error_used_imports: Map[names.DefinitionId, List[String]],
-) -> Map[names.DefinitionId, List[String]] {
-  var merged: Map[names.DefinitionId, List[String]] = Map.with_capacity(checked_ids.length())
-  for definition_id in checked_ids {
-    match error_used_imports.get(definition_id) {
-      Some(imports) => mut merged.insert(definition_id, value: imports.copy())
-      None => if stored_body_facts.get(definition_id) is Some(stored) {
-        mut merged.insert(definition_id, value: stored.used_imports.copy())
-      }
-    }
-  }
-  merged
-}
-
 type FinishedFrontend(
   output: FrontendOutput,
-  fresh_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  frontend_diagnostic_ids: Set[names.DefinitionId],
+  fresh_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]],
   bodies_loaded: UInt64,
   bodies_computed: UInt64,
 )
@@ -424,14 +311,13 @@ public fn check_frontend(
   }
   let stage_stats = stages.stats
   let session = own prepared.session
-  report_progress(Progress.Activity(text: "loading body facts"))
-  let stored_body_facts = match load_stored_body_facts(mut store, session, keeps_trees) {
+  report_progress(Progress.Activity(text: "loading instantiations"))
+  let stored_instantiations = match load_stored_instantiations(mut store, session, keeps_trees) {
     Ok(loaded) => own loaded
     Err(error) => return DatabaseFrontendOutcome.StoreError(own error)
   }
   match finish_frontend(
     prepared.active_packages,
-    target_packages,
     prepared.checked_packages,
     own prepared.symbol_table,
     own prepared.package_graph,
@@ -443,9 +329,8 @@ public fn check_frontend(
     own prepared.checked_ids,
     own reported,
     own stages.resolutions,
-    stages.used_imports,
     own stages.interface_table,
-    stored_body_facts,
+    stored_instantiations,
     report_progress: report_progress,
   ) {
     Ok(finished) => {
@@ -458,9 +343,8 @@ public fn check_frontend(
         bodies_computed: finished.bodies_computed,
       )
       let preloaded_mir = PreloadedMir(
-        own stored_body_facts,
-        fresh_body_facts: own finished.fresh_body_facts,
-        frontend_diagnostic_ids: own finished.frontend_diagnostic_ids,
+        own stored_instantiations,
+        fresh_instantiations: own finished.fresh_instantiations,
         keeps_trees,
       )
       DatabaseFrontendOutcome.Checked(output: own finished.output, stats, own session, own preloaded_mir)
@@ -486,7 +370,6 @@ fn report_inference_diagnostics(
 
 fn resolve_definitions_into(
   resolutions: mut resolve.ResolutionTable,
-  used_imports: mut Map[names.DefinitionId, List[String]],
   symbol_table: names.SymbolTable,
   package_graph: names.PackageGraph,
   file_table: names.FileTable,
@@ -500,7 +383,6 @@ fn resolve_definitions_into(
 {
   let resolved_ok = match resolve.resolve_into(
     mut resolutions,
-    mut used_imports,
     symbol_table,
     package_graph,
     file_table,
@@ -530,7 +412,7 @@ fn resolve_definitions_into(
 
   if checks_imports {
     for file_id in file_table.file_order {
-      report_import_diagnostics(symbol_table, package_graph, None, file_table.read_file(file_id), mut reported)
+      report_import_diagnostics(symbol_table, package_graph, file_table.read_file(file_id), mut reported)
     }
   }
 
@@ -599,11 +481,6 @@ fn elaborate_interfaces_into(
   }
 }
 
-type InferenceOutcome(
-  inferences: infer.InferenceTable,
-  used_imports: Map[names.DefinitionId, List[String]],
-)
-
 fn infer_definitions(
   package_graph: names.PackageGraph,
   file_table: names.FileTable,
@@ -613,17 +490,15 @@ fn infer_definitions(
   resolutions: resolve.ResolutionTable,
   interface_table: interface.InterfaceTable,
   definition_ids: List[names.DefinitionId],
-  reported: mut List[Reported],
-  diagnostic_ids: mut Set[names.DefinitionId],
   stored_count: UInt64,
   report_progress: (fn(Progress) uses generic Granted),
-) -> Result[InferenceOutcome, infer.InferenceErrors]
+) -> Result[infer.InferenceTable, List[infer.InferenceDiagnostics]]
   uses Panic, RunForever, generic Granted
 {
   if definition_ids.is_empty() {
-    return Ok(InferenceOutcome(inferences: infer.InferenceTable.empty(), used_imports: Map.with_capacity(0)))
+    return Ok(infer.InferenceTable.empty())
   }
-  let inferred_program = infer.infer_all(
+  infer.infer_all(
     package_graph,
     file_table,
     declaration_table,
@@ -642,14 +517,7 @@ fn infer_definitions(
         ),
       )
     },
-  )?
-  for entry in inferred_program.warnings {
-    if !entry.diagnostics.is_empty() {
-      mut diagnostic_ids.insert(entry.definition_id)
-    }
-  }
-  report_inference_diagnostics(mut reported, file_table, declaration_table, inferred_program.warnings)
-  Ok(InferenceOutcome(inferences: own inferred_program.inferences, used_imports: own inferred_program.used_imports))
+  )
 }
 
 fn fail_inference(
@@ -688,7 +556,6 @@ fn finish_counted_stage(
 
 fn finish_frontend(
   active_packages: List[project.Package],
-  target_packages: List[path.Package],
   checked_packages: Set[path.Package],
   symbol_table: own names.SymbolTable,
   package_graph: own names.PackageGraph,
@@ -700,9 +567,8 @@ fn finish_frontend(
   checked_ids: own List[names.DefinitionId],
   reported_initial: own List[Reported],
   resolutions: own resolve.ResolutionTable,
-  used_imports: Map[names.DefinitionId, List[String]],
   interface_table: own interface.InterfaceTable,
-  stored_body_facts: Map[names.DefinitionId, StoredBodyFacts],
+  stored_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]],
   report_progress: (fn(Progress) uses generic Granted),
 ) -> Result[FinishedFrontend, FrontendErrors]
   uses Panic, RunForever, generic Granted
@@ -712,7 +578,7 @@ fn finish_frontend(
   var dirty_body_ids: List[names.DefinitionId] = []
   var infer_ids: List[names.DefinitionId] = []
   for definition_id in checked_ids {
-    if !stored_body_facts.contains(definition_id) {
+    if !stored_instantiations.contains(definition_id) {
       mut dirty_body_ids.push(definition_id)
       mut infer_ids.push(definition_id)
     } else if resolutions.has_holes(definition_id) {
@@ -722,8 +588,7 @@ fn finish_frontend(
   let bodies_computed = infer_ids.length()
   let bodies_loaded = checked_ids.length() - bodies_computed
 
-  var frontend_diagnostic_ids: Set[names.DefinitionId] = Set.with_capacity(4)
-  let inferred = match infer_definitions(
+  let inferences = match infer_definitions(
     package_graph,
     file_table,
     declaration_table,
@@ -732,59 +597,26 @@ fn finish_frontend(
     resolutions,
     interface_table,
     infer_ids,
-    mut reported,
-    mut frontend_diagnostic_ids,
     stored_count: bodies_loaded,
     report_progress: report_progress,
   ) {
-    Ok(outcome) => own outcome
-    Err(inference_errors) => {
-      let merged_infer_used_imports = merge_error_used_imports(
-        checked_ids,
-        stored_body_facts,
-        error_used_imports: inference_errors.used_imports,
-      )
-      report_unused_imports(
-        symbol_table,
-        package_graph,
-        file_table,
-        checked_packages,
-        used_imports,
-        merged_infer_used_imports,
-        mut reported,
-      )
+    Ok(table) => own table
+    Err(inference_diagnostics) =>
       return Err(
-        fail_inference(mut reported, file_table, declaration_table, inference_errors.diagnostics, report_progress),
+        fail_inference(mut reported, file_table, declaration_table, inference_diagnostics, report_progress),
       )
-    }
   }
-  let inferences = own inferred.inferences
-  let inferred_used_imports = own inferred.used_imports
 
-  var body_facts_table = package_checks.BodyFactsTable.with_capacity(checked_ids.length())
-  var fresh_body_facts: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(dirty_body_ids.length())
+  var instantiations_table = package_checks.InstantiationsTable.with_capacity(checked_ids.length())
+  var fresh_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]] = Map.with_capacity(dirty_body_ids.length())
   for definition_id in checked_ids {
-    match stored_body_facts.get(definition_id) {
-      Some(stored) => mut body_facts_table.insert(definition_id, facts: stored.body_facts.copy())
+    match stored_instantiations.get(definition_id) {
+      Some(stored) => mut instantiations_table.insert(definition_id, instantiations: stored.copy())
       None => {
         let checked = inferences.read_checked(definition_id)
-        let facts = package_checks.extract_body_facts(declaration_table, definition_id, checked.form)
-        mut body_facts_table.insert(definition_id, facts: facts.copy())
-        var definition_used_imports = match inferred_used_imports.get(definition_id) {
-          Some(imports) => imports.copy()
-          None => []
-        }
-        mut definition_used_imports.sort_unique()
-        var definition_used_packages = checked.used_packages.copy()
-        mut definition_used_packages.sort_unique()
-        mut fresh_body_facts.insert(
-          definition_id,
-          value: StoredBodyFacts(
-            used_imports: own definition_used_imports,
-            used_packages: own definition_used_packages,
-            body_facts: own facts,
-          ),
-        )
+        let instantiations = package_checks.extract_instantiations(declaration_table, definition_id, checked.form)
+        mut instantiations_table.insert(definition_id, instantiations: instantiations.copy())
+        mut fresh_instantiations.insert(definition_id, value: own instantiations)
       }
     }
   }
@@ -796,116 +628,32 @@ fn finish_frontend(
     report_progress: report_progress,
   )
 
-  let merged_infer_used_imports = collect_infer_used_imports(
-    checked_ids,
-    stored_body_facts,
-    fresh_body_facts,
-  )
-  report_unused_imports(
-    symbol_table,
-    package_graph,
-    file_table,
-    checked_packages,
-    used_imports,
-    merged_infer_used_imports,
-    mut reported,
-  )
-
-  var problems: List[project.Problem] = []
-  for package in active_packages {
-    if target_packages.contains(package.name) {
-      let used_packages = find_used_packages(
-        declaration_table,
-        stored_body_facts,
-        fresh_body_facts,
-        package.name,
-      )
-      mut problems.append(project.list_unused_dependencies(package, used_packages))
-    }
-  }
-
-  let function_values = package_checks.list_function_values_from_facts(body_facts_table)
   for package_index, package in active_packages.enumerate() {
     report_progress(Progress.Step(activity: "checking packages", completed: package_index, total: active_packages.length()))
     if checked_packages.contains(package.name) {
-      let package_diagnostics = package_checks.check_package_with_facts(
+      let package_diagnostics = package_checks.check_package(
         interface_table,
         file_table,
         declaration_table,
         member_table,
-        resolutions,
-        body_facts_table,
-        function_values,
+        instantiations_table,
         package.name,
       )
       for placed in package_diagnostics {
-        match placed.diagnostic {
-          Package(item) =>
-            report_description(
-              mut reported,
-              file_table,
-              declaration_table,
-              placed.definition_id,
-              interface_diagnostics.describe_package(declaration_table, item),
-              pass: Pass.PackageChecks,
-            )
-          PackageUsage(item) =>
-            report_description(
-              mut reported,
-              file_table,
-              declaration_table,
-              placed.definition_id,
-              front_diagnostics.describe_package_usage(item),
-              pass: Pass.PackageUsage,
-            )
-        }
+        report_description(
+          mut reported,
+          file_table,
+          declaration_table,
+          placed.definition_id,
+          interface_diagnostics.describe_package(declaration_table, placed.diagnostic),
+          pass: Pass.PackageChecks,
+        )
       }
     }
   }
   if !active_packages.is_empty() {
     report_progress(
       Progress.Step(activity: "checking packages", completed: active_packages.length(), total: active_packages.length()),
-    )
-  }
-
-  let usage_stored = checked_ids.length() - dirty_body_ids.length()
-  let usage_diagnostics = if dirty_body_ids.is_empty() {
-    []
-  } else {
-    usage.check_all(
-      file_table,
-      declaration_table,
-      resolutions,
-      interface_table,
-      inferences,
-      dirty_body_ids,
-      report_progress: fn(activity, completed, total) {
-        report_progress(
-          Progress.Step(
-            activity: activity.copy(),
-            completed: completed,
-            total: total,
-            stored: Some(usage_stored),
-          ),
-        )
-      },
-    )
-  }
-  finish_counted_stage(
-    activity: "checking usage",
-    computed: dirty_body_ids.length(),
-    stored: usage_stored,
-    report_progress: report_progress,
-  )
-  for placed in usage_diagnostics {
-    mut frontend_diagnostic_ids.insert(placed.definition_id)
-    report_description(
-      mut reported,
-      file_table,
-      declaration_table,
-      placed.definition_id,
-      front_diagnostics.describe_usage(placed.diagnostic),
-      pass: Pass.Usage,
     )
   }
 
@@ -924,10 +672,8 @@ fn finish_frontend(
         own inferences,
         own checked_ids,
         diagnostics: own reported,
-        own problems,
       ),
-      own fresh_body_facts,
-      own frontend_diagnostic_ids,
+      own fresh_instantiations,
       bodies_loaded,
       bodies_computed,
     ),

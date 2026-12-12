@@ -1,0 +1,118 @@
+use packages.project
+use support.path
+use support.source
+use type_checker.core
+use type_checker.core_walk
+use type_checker.infer
+use type_checker.names
+use type_checker.resolve
+
+type TraitDependencyCollector(definitions: List[names.DefinitionId])
+
+impl core_walk.Visitor for TraitDependencyCollector {
+  fn visit_callee(mut self, callee: core.Callee) {
+    if callee.target is TraitMethod(trait: trait_reference, evidence, ..) {
+      mut self.definitions.push(trait_reference.trait_definition)
+      if evidence is Impl(impl: impl_definition, ..) {
+        mut self.definitions.push(impl_definition)
+      }
+    }
+  }
+}
+
+fn collect_definition_used_packages(
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  form: core.Definition,
+  used_packages: mut Set[path.Package],
+)
+  uses Panic
+{
+  for entry in resolved.names {
+    match entry {
+      Some(Definition(definition, ..)) | Some(Variant(type_definition: definition, ..)) =>
+        mut used_packages.insert(declaration_table.locate_package(definition).copy())
+      Some(Module(module_path)) => mut used_packages.insert(module_path.package.copy())
+      _ => {}
+    }
+  }
+  var collector = TraitDependencyCollector(definitions: [])
+  core_walk.walk_definition(mut collector, form)
+  for definition in collector.definitions {
+    mut used_packages.insert(declaration_table.locate_package(definition).copy())
+  }
+}
+
+fn collect_package_used_packages(
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  inferences: infer.InferenceTable,
+  package: path.Package,
+) -> Set[path.Package]
+  uses Panic
+{
+  var used_packages: Set[path.Package] = Set.with_capacity(16)
+  for definition_id in declaration_table.list_package_definitions(package) {
+    if inferences.find_checked(definition_id) is Some(checked) && resolutions.contains(definition_id) {
+      collect_definition_used_packages(
+        declaration_table,
+        resolutions.read_resolved(definition_id),
+        checked.form,
+        mut used_packages,
+      )
+    }
+  }
+  used_packages
+}
+
+fn find_dependency_line_span(manifest: source.Source, dependency: String) -> source.Span
+  uses Panic
+{
+  var is_in_dependencies = false
+  for line_start in manifest.line_starts {
+    let line_end = manifest.compute_line_end(line_start)
+    let Some(line) = manifest.text.get_substring(from: line_start, to: line_end) else {
+      continue
+    }
+    let trimmed = line.trim()
+    if trimmed.starts_with("[") {
+      is_in_dependencies = trimmed == "[dependencies]"
+    } else if is_in_dependencies && is_dependency_key(trimmed, dependency) {
+      return source.make_span(line_start, stop: line_end)
+    }
+  }
+  source.make_zero_width(0)
+}
+
+public fn check_unused_dependencies(
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  inferences: infer.InferenceTable,
+  packages: List[project.Package],
+  manifests: List[ManifestSource],
+) -> List[Finding]
+  uses Panic
+{
+  var findings: List[Finding] = []
+  for package in packages {
+    let Some(manifest) = find_manifest(manifests, package.name) else {
+      continue
+    }
+    let used_packages = collect_package_used_packages(declaration_table, resolutions, inferences, package.name)
+    for dependency in package.dependencies {
+      if !used_packages.contains(dependency.package) {
+        let shown_dependency = path.show_package(dependency.package)
+        mut findings.push(
+          Finding(
+            lint: Lint.UnusedDependency,
+            source_path: manifest.path.copy(),
+            message: "unused dependency `${shown_dependency}` in `${path.show_package(package.name)}`",
+            primary: Label(span: find_dependency_line_span(manifest, dependency: shown_dependency), text: ""),
+            secondary: [],
+          ),
+        )
+      }
+    }
+  }
+  findings
+}

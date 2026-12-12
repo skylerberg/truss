@@ -74,12 +74,6 @@ fn tasks_capability() -> types.Capability {
   types.Capability.Capability(definition: names.make_well_known_id(well_known.Item.Tasks))
 }
 
-type RecordedUse(
-  used: types.CapabilitySet,
-  restrictions: List[types.CapabilitySet],
-  provided: types.CapabilitySet,
-)
-
 type ProvideCheck(
   available: types.CapabilitySet,
   implementations: List[core.Implementation],
@@ -88,7 +82,6 @@ type ProvideCheck(
 
 type CapabilityChecking(
   provides: List[ProvideCheck],
-  recorded_uses: List[RecordedUse],
 )
 
 type FunctionBodyScope(implementation: Option[interface.Implementation])
@@ -156,32 +149,6 @@ fn make_quantifier_scope(enclosing: CapabilityScope) -> CapabilityScope {
     restriction: inference_diagnostics.Restriction.QuantifierBody,
     enclosing: Some(enclosing.copy()),
   )
-}
-
-fn record_capability_use(
-  checking: mut CapabilityChecking,
-  scope: CapabilityScope,
-  used: types.CapabilitySet,
-  restrictions: List[types.CapabilitySet] = [],
-) {
-  if used == types.no_capabilities() {
-    return
-  }
-  match scope.kind {
-    FunctionBody(_) => mut checking.recorded_uses.push(
-      RecordedUse(
-        used: used.copy(),
-        restrictions: restrictions.copy(),
-        provided: scope.provided.copy(),
-      ),
-    )
-    Restricted(enclosing: Some(enclosing), ..) => {
-      var next_restrictions = restrictions.copy()
-      mut next_restrictions.push(scope.allowed.copy())
-      record_capability_use(mut checking, enclosing, used, next_restrictions)
-    }
-    LambdaBody(..) | Restricted(enclosing: None, ..) => {}
-  }
 }
 
 fn require_available_capabilities(
@@ -280,7 +247,6 @@ fn use_capabilities(
   mode: UnifyMode,
   capability_constraints: mut List[SubsetConstraint],
   interface_table: interface.InterfaceTable,
-  checking: mut CapabilityChecking,
   scope: CapabilityScope,
   origin: core.Origin,
   subject: inference_diagnostics.Subject,
@@ -290,7 +256,6 @@ fn use_capabilities(
 )
   uses Panic, RunForever
 {
-  record_capability_use(mut checking, scope, used)
   let stripped = types.remove_value_conditioned(used)
   require_available_capabilities(
     mode,
@@ -332,7 +297,6 @@ fn require_callee_uses(
   mode: UnifyMode,
   capability_constraints: mut List[SubsetConstraint],
   interface_table: interface.InterfaceTable,
-  checking: mut CapabilityChecking,
   scope: CapabilityScope,
   origin: core.Origin,
   callee: core.Callee,
@@ -349,7 +313,6 @@ fn require_callee_uses(
     mode,
     mut capability_constraints,
     interface_table,
-    mut checking,
     scope,
     origin,
     inference_diagnostics.Subject.Call(origin: origin.node()),
@@ -364,14 +327,12 @@ fn find_available_panic(scope: CapabilityScope) -> Option[types.CapabilityUse] {
   }).copy()
 }
 
-type PanicSource(scope: CapabilityScope, panic_use: types.CapabilityUse)
-
-fn find_panic_source(scope: CapabilityScope) -> Option[PanicSource] {
+fn find_panic_use(scope: CapabilityScope) -> Option[types.CapabilityUse] {
   if find_available_panic(scope) is Some(panic_use) {
-    return Some(PanicSource(scope: scope.copy(), panic_use: own panic_use))
+    return Some(own panic_use)
   }
   if scope.kind is LambdaBody(enclosing, ..) && types.contains_capability_variable(scope.allowed) {
-    return find_panic_source(enclosing)
+    return find_panic_use(enclosing)
   }
   None
 }
@@ -390,7 +351,6 @@ fn require_panic_of_failing_operation(
   mode: UnifyMode,
   capability_constraints: mut List[SubsetConstraint],
   interface_table: interface.InterfaceTable,
-  checking: mut CapabilityChecking,
   scope: CapabilityScope,
   origin: core.Origin,
 )
@@ -400,7 +360,7 @@ fn require_panic_of_failing_operation(
     && find_available_panic(scope) is None
     && types.contains_capability_variable(scope.allowed)
   {
-    if find_panic_source(enclosing) is Some(source) {
+    if find_panic_use(enclosing) is Some(panic_use) {
       require_available_capabilities(
         mode,
         mut capability_constraints,
@@ -408,30 +368,9 @@ fn require_panic_of_failing_operation(
         scope,
         origin,
         subject: inference_diagnostics.Subject.FailingOperation,
-        required: types.make_capability_set_from_uses([source.panic_use.copy()]),
+        required: types.make_capability_set_from_uses([own panic_use]),
       )
     }
-  }
-  if find_panic_source(scope) is Some(source) {
-    record_capability_use(
-      mut checking,
-      source.scope,
-      used: types.make_capability_set_from_uses(
-        [
-          types.CapabilityUse(
-            base: types.Capability.BuiltIn(builtin: language.BuiltinCapability.Panic),
-            condition: types.UseCondition.UnlessValues,
-          ),
-        ],
-      ),
-    )
-  }
-}
-
-fn record_todo_uses(checking: mut CapabilityChecking, scope: CapabilityScope) {
-  record_capability_use(mut checking, scope, scope.allowed)
-  if scope.kind is LambdaBody(enclosing, ..) && types.contains_capability_variable(scope.allowed) {
-    record_todo_uses(mut checking, scope: enclosing)
   }
 }
 
@@ -616,7 +555,6 @@ fn check_core_pattern_capabilities(
   mode: UnifyMode,
   capability_constraints: mut List[SubsetConstraint],
   interface_table: interface.InterfaceTable,
-  checking: mut CapabilityChecking,
   scope: CapabilityScope,
   pattern: core.Pattern,
 )
@@ -630,7 +568,6 @@ fn check_core_pattern_capabilities(
           mode,
           mut capability_constraints,
           interface_table,
-          mut checking,
           scope,
           field.pattern,
         )
@@ -640,7 +577,6 @@ fn check_core_pattern_capabilities(
       mode,
       mut capability_constraints,
       interface_table,
-      mut checking,
       scope,
       pattern.origin,
       equal,
@@ -651,7 +587,6 @@ fn check_core_pattern_capabilities(
           mode,
           mut capability_constraints,
           interface_table,
-          mut checking,
           scope,
           alternative,
         )
@@ -705,7 +640,6 @@ fn check_core_expression_capabilities(
           unifier.mode,
           mut capability_constraints,
           interface_table,
-          mut checking,
           scope,
           node.origin,
         )
@@ -733,7 +667,6 @@ fn check_core_expression_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             node.origin,
           )
@@ -773,7 +706,6 @@ fn check_core_expression_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         node.origin,
         call.callee,
@@ -794,7 +726,7 @@ fn check_core_expression_capabilities(
         implementations,
         body,
       )
-    Todo => record_todo_uses(mut checking, scope)
+    Todo => {}
     Quantified(binder, body, ..) => {
       let quantifier_scope = make_quantifier_scope(scope)
       match binder {
@@ -830,7 +762,6 @@ fn check_core_expression_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             quantifier_scope,
             pattern,
           )
@@ -853,7 +784,6 @@ fn check_core_expression_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             quantifier_scope,
             elements.position,
           )
@@ -874,7 +804,6 @@ fn check_core_expression_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             quantifier_scope,
             pattern,
           )
@@ -1092,7 +1021,6 @@ fn check_core_expression_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         pattern,
       )
@@ -1162,7 +1090,6 @@ fn check_core_expression_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             pattern,
           )
@@ -1423,7 +1350,6 @@ fn check_core_statement_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         statement.origin,
         subject: inference_diagnostics.Subject.ConcurrentBlock,
@@ -1493,7 +1419,6 @@ fn check_core_statement_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             elements.position,
           )
@@ -1529,7 +1454,6 @@ fn check_core_statement_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             next_origin,
             next,
@@ -1553,7 +1477,6 @@ fn check_core_statement_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             statement.origin,
             subject: inference_diagnostics.Subject.UnmeasuredLoop,
@@ -1572,7 +1495,6 @@ fn check_core_statement_capabilities(
               unifier.mode,
               mut capability_constraints,
               interface_table,
-              mut checking,
               scope,
               statement.origin,
               inference_diagnostics.Subject.ConditionallyMeasuredLoop(condition: condition.copy()),
@@ -1585,7 +1507,6 @@ fn check_core_statement_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         pattern,
       )
@@ -1608,7 +1529,6 @@ fn check_core_statement_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             statement.origin,
             subject: inference_diagnostics.Subject.ConcurrentForLoop,
@@ -1632,48 +1552,30 @@ fn check_core_statement_capabilities(
       )
     }
     While(condition, clauses, body) => {
-      match find_loop_measure_condition(clauses) {
-        Some(measured_when) => if !measured_when.is_empty() {
-          if core_walk.has_implicit_measure(condition) {
-            record_capability_use(
-              mut checking,
-              scope,
-              used: types.make_capability_set(
-                [types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever)],
-              ),
-            )
-          } else if types.make_unless(
-            types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever),
-            condition: measured_when,
-          ) is Some(unless_cap) {
-            use_capabilities(
-              unifier.mode,
-              mut capability_constraints,
-              interface_table,
-              mut checking,
-              scope,
-              statement.origin,
-              inference_diagnostics.Subject.ConditionallyMeasuredLoop(
-                condition: measured_when.copy(),
-              ),
-              types.make_capability_set_from_uses([own unless_cap]),
-            )
+      if !core_walk.has_implicit_measure(condition) {
+        match find_loop_measure_condition(clauses) {
+          Some(measured_when) => if !measured_when.is_empty() {
+            if types.make_unless(
+              types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever),
+              condition: measured_when,
+            ) is Some(unless_cap) {
+              use_capabilities(
+                unifier.mode,
+                mut capability_constraints,
+                interface_table,
+                scope,
+                statement.origin,
+                inference_diagnostics.Subject.ConditionallyMeasuredLoop(
+                  condition: measured_when.copy(),
+                ),
+                types.make_capability_set_from_uses([own unless_cap]),
+              )
+            }
           }
-        }
-        None => if core_walk.has_implicit_measure(condition) {
-          record_capability_use(
-            mut checking,
-            scope,
-            used: types.make_capability_set(
-              [types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever)],
-            ),
-          )
-        } else {
-          use_capabilities(
+          None => use_capabilities(
             unifier.mode,
             mut capability_constraints,
             interface_table,
-            mut checking,
             scope,
             statement.origin,
             subject: inference_diagnostics.Subject.UnmeasuredLoop,
@@ -1780,7 +1682,6 @@ fn check_core_statement_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         pattern,
       )
@@ -2009,7 +1910,6 @@ fn check_core_provide_capabilities(
         unifier.mode,
         mut capability_constraints,
         interface_table,
-        mut checking,
         scope,
         implementation.origin,
         subject: inference_diagnostics.Subject.Implementation,
@@ -2495,49 +2395,6 @@ fn check_monitor_callbacks(
   }
 }
 
-fn collect_checked_uses(
-  unifier: Unifier,
-  capability_solution: Option[Map[UInt64, types.CapabilitySet]],
-  interface_table: interface.InterfaceTable,
-  checking: CapabilityChecking,
-) -> types.CapabilitySet
-  uses Panic, RunForever
-{
-  var total = types.no_capabilities()
-  for recorded in checking.recorded_uses {
-    let finalized = finalize_capabilities(
-      unifier,
-      capability_solution,
-      interface_table,
-      recorded.used,
-    )
-    var kept: List[types.CapabilityUse] = []
-    for cap in types.list_uses(finalized) {
-      let allowed = recorded.restrictions.all(fn(restriction) {
-        types.is_capability_subset(
-          implies: fn(left, right) {
-            interface.implies_condition(interface_table, unifier.mode.bounds, premise: left, conclusion: right)
-          },
-          smaller: types.make_capability_set_from_uses([cap.copy()]),
-          larger: restriction,
-        )
-      })
-      if allowed {
-        mut kept.push(cap.copy())
-      }
-    }
-    let remaining = types.subtract_capabilities(
-      left: types.make_capability_set_from_uses(kept),
-      right: recorded.provided,
-      implies: fn(left, right) {
-        interface.implies_condition(interface_table, unifier.mode.bounds, premise: left, conclusion: right)
-      },
-    )
-    total = types.union_capabilities(own total, right: remaining)
-  }
-  total
-}
-
 fn check_definition_capabilities(
   identity: names.DefinitionId,
   package: path.Package,
@@ -2551,10 +2408,10 @@ fn check_definition_capabilities(
   interface_table: interface.InterfaceTable,
   definition_interface: interface.Interface,
   form: core.Definition,
-) -> types.CapabilitySet
+)
   uses Panic, RunForever
 {
-  var checking = CapabilityChecking(provides: [], recorded_uses: [])
+  var checking = CapabilityChecking(provides: [])
   let spec_scope = make_no_capabilities_scope(inference_diagnostics.Restriction.Specification)
   let const_scope = make_constant_expression_scope()
   match form.kind {
@@ -2908,5 +2765,4 @@ fn check_definition_capabilities(
       }
     }
   }
-  collect_checked_uses(unifier, capability_solution, interface_table, checking)
 }

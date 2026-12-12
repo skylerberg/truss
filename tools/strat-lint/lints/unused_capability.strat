@@ -1,0 +1,485 @@
+use standard_library.intrinsic
+use standard_library.well_known
+use support.diagnostic
+use support.language
+use support.path
+use support.source
+use syntax
+use type_checker.core
+use type_checker.infer
+use type_checker.interface
+use type_checker.names
+use type_checker.types
+
+type WrittenCapabilityEntry(
+  reference_id: source.NodeId,
+  entry: diagnostic.NodeRange[source.NodeId],
+)
+
+fn cover_capability_use(capability_use: syntax.CapabilityUse) -> diagnostic.NodeRange[source.NodeId] {
+  var rest: List[source.NodeId] = capability_use.unless_bounds.map(fn(bound) { bound.id })
+  for value in capability_use.unless_values {
+    mut rest.push(value.id)
+  }
+  diagnostic.make_node_range(capability_use.capability.id, own rest)
+}
+
+fn list_written_capability_entries(definition: syntax.Node[syntax.Definition]) -> List[WrittenCapabilityEntry] {
+  match definition.syntax {
+    Function(definition: function_definition, ..) => {
+      var entries: List[WrittenCapabilityEntry] = []
+      for clause in function_definition.signature.clauses {
+        if clause.syntax is Uses(capabilities) {
+          for capability_use in capabilities {
+            mut entries.push(
+              WrittenCapabilityEntry(
+                reference_id: capability_use.capability.id,
+                entry: cover_capability_use(capability_use),
+              ),
+            )
+          }
+        }
+      }
+      entries
+    }
+    Test(uses, ..) | TestProvide(uses, ..) => uses.map(fn(reference) {
+      WrittenCapabilityEntry(
+        reference_id: reference.id,
+        entry: diagnostic.make_node_range(reference.id),
+      )
+    })
+    _ => []
+  }
+}
+
+fn scalar_operation_can_fail(operation: intrinsic.Scalar, value_type: types.Type) -> Bool {
+  if !types.is_integer_type(value_type) {
+    return false
+  }
+  match operation {
+    Add | Subtract | Multiply | Divide | Remainder | Negate | ShiftLeft | ShiftRight => true
+    _ => false
+  }
+}
+
+fn tasks_capability_base() -> types.Capability {
+  types.Capability.Capability(definition: names.make_well_known_id(well_known.Item.Tasks))
+}
+
+fn record_used_base(
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  base: types.Capability,
+) {
+  if provided_bases.contains(base) {
+    return
+  }
+  if in_quantifier && !(base is BuiltIn(builtin: RunForever)) {
+    return
+  }
+  mut used_bases.insert(base.copy())
+}
+
+fn record_used_set(
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  used: types.CapabilitySet,
+) {
+  for item in types.list_uses(used) {
+    record_used_base(mut used_bases, provided_bases, in_quantifier, item.base)
+  }
+}
+
+fn collect_pattern_capability_uses(
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  pattern: core.Pattern,
+) {
+  match pattern.kind {
+    Wildcard | Bind(..) | Literal(_) | Range(..) => {}
+    Variant(fields, ..) | Record(fields) => {
+      for field in fields {
+        collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, field.pattern)
+      }
+    }
+    EqualTo(equal, ..) => record_used_set(mut used_bases, provided_bases, in_quantifier, equal.uses)
+    Alternatives(patterns) | Tuple(patterns) => {
+      for alternative in patterns {
+        collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, alternative)
+      }
+    }
+  }
+}
+
+fn collect_place_capability_uses(
+  interface_table: interface.InterfaceTable,
+  declared_bases: Set[types.Capability],
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  place: core.Place,
+)
+  uses Panic
+{
+  match place {
+    Local(..) | Constant(..) => {}
+    Field(base, ..) | Deref(base, ..) =>
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, base)
+    Element(base, index, ..) => {
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, base)
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, index)
+    }
+    Range(base, start, stop, ..) => {
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, base)
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, start)
+      if stop is Some(stop_expr) {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, stop_expr)
+      }
+    }
+    Temporary(expression) =>
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, expression)
+  }
+}
+
+fn collect_operand_capability_uses(
+  interface_table: interface.InterfaceTable,
+  declared_bases: Set[types.Capability],
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  operand: core.Operand,
+)
+  uses Panic
+{
+  match operand {
+    Place(place) =>
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, place)
+    Value(expression) =>
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, expression)
+  }
+}
+
+fn collect_expression_capability_uses(
+  interface_table: interface.InterfaceTable,
+  declared_bases: Set[types.Capability],
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  expression: core.Expression,
+)
+  uses Panic
+{
+  match expression.kind {
+    Integer(_) | Float(_) | Boolean(_) | Literal(_) | FunctionValue(..) | ValueParameter(_) | Break | Continue | Unreachable | Result | CurrentTarget | Visited | MethodCost(..) | Lambda(..) => {}
+    Todo => {
+      for base in declared_bases {
+        record_used_base(mut used_bases, provided_bases, in_quantifier, base)
+      }
+    }
+    Use(place) | BorrowMut(place) =>
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, place)
+    Copy(operand) =>
+      collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, operand)
+    Construct(fields, ..) => {
+      for field in fields {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, field.value)
+      }
+    }
+    Tuple(elements) | CollectionLiteral(elements, ..) | SpecificationFunction(arguments: elements, ..) => {
+      for element in elements {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, element)
+      }
+    }
+    MapLiteral(entries) => {
+      for entry in entries {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, entry.key)
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, entry.value)
+      }
+    }
+    RecordUpdate(base, updates) => {
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, base)
+      for update in updates {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, update.value)
+      }
+    }
+    Operator(operation, arguments) => {
+      if scalar_operation_can_fail(operation, expression.expression_type) {
+        record_used_base(mut used_bases, provided_bases, in_quantifier, types.Capability.BuiltIn(builtin: language.BuiltinCapability.Panic))
+      }
+      for argument in arguments {
+        collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, argument)
+      }
+    }
+    Call(call) => {
+      if call.callee.target is Intrinsic(operation: Scalar(operation), ..)
+        && scalar_operation_can_fail(operation, expression.expression_type)
+      {
+        record_used_base(mut used_bases, provided_bases, in_quantifier, types.Capability.BuiltIn(builtin: language.BuiltinCapability.Panic))
+      }
+      if call.callee.target is Indirect(function_value) {
+        collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, function_value)
+      }
+      for argument in call.arguments {
+        collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, argument.value)
+      }
+      record_used_set(mut used_bases, provided_bases, in_quantifier, call.callee.uses)
+    }
+    Compare(left, right, ..) | Connective(left, right, ..) | Identical(left, right) => {
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, left)
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, right)
+    }
+    Not(value) | Convert(value, ..) | Echo(value) | Old(value) | Final(value) =>
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+    Matches(value, pattern) => {
+      collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+      collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, pattern)
+    }
+    If(condition, then_branch, else_branch) => {
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, condition)
+      collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, then_branch)
+      if else_branch is Some(else_body) {
+        collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, else_body)
+      }
+    }
+    Match(scrutinees, arms) => {
+      for scrutinee in scrutinees {
+        collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, scrutinee)
+      }
+      for arm in arms {
+        for pattern in arm.patterns {
+          collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, pattern)
+        }
+        if arm.guard is Some(guard) {
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, guard)
+        }
+        collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, arm.body)
+      }
+    }
+    Block(block) =>
+      collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, block)
+    Provide(implementations, body) => {
+      var body_provided = provided_bases.copy()
+      for implementation in implementations {
+        collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, implementation.value)
+        for provided in implementation.provides {
+          let impl_interface = interface.read_impl_interface(interface_table, provided.impl)
+          let impl_uses = types.substitute_capabilities(provided.arguments, impl_interface.uses)
+          record_used_set(mut used_bases, provided_bases, in_quantifier, impl_uses)
+          mut body_provided.insert(types.Capability.Capability(definition: provided.capability))
+        }
+      }
+      collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases: body_provided, in_quantifier: in_quantifier, block: body)
+    }
+    Return(Some(value)) =>
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+    Return(None) => {}
+    Quantified(binder, body, ..) => {
+      match binder {
+        OverType(..) => {}
+        OverRange(pattern, start, stop, ..) => {
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier: true, expression: start)
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier: true, expression: stop)
+          collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier: true, pattern: pattern)
+        }
+        OverElements(pattern, elements) => {
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier: true, expression: elements.count)
+          collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier: true, pattern: elements.position)
+          collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier: true, place: elements.element)
+          collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier: true, pattern: pattern)
+        }
+      }
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier: true, expression: body)
+    }
+  }
+}
+
+fn has_unconditional_decreases(clauses: List[core.Conditional[core.LoopClause]]) -> Bool {
+  clauses.any(fn(entry) { entry.clause is Decreases(_) && entry.when.is_empty() })
+}
+
+fn collect_statement_capability_uses(
+  interface_table: interface.InterfaceTable,
+  declared_bases: Set[types.Capability],
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  statement: core.Statement,
+)
+  uses Panic
+{
+  match statement.kind {
+    Let(pattern, value, else_branch) => {
+      collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+      collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, pattern)
+      if else_branch is Some(else_body) {
+        collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, else_body)
+      }
+    }
+    Evaluate(expression) =>
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, expression)
+    Assign(target, value) => {
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, target)
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+    }
+    CompoundAssign(target, operand, value, ..) => {
+      collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, target)
+      collect_operand_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, operand)
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+    }
+    For(pattern, iteration, clauses, body, mode) => {
+      match iteration {
+        IntegerRange(start, stop, ..) => {
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, start)
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, stop)
+        }
+        Elements(elements) => {
+          collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, elements.count)
+          collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, elements.position)
+          collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, elements.element)
+        }
+        Cursor(cursor, next, ..) => {
+          collect_place_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, cursor)
+          record_used_set(mut used_bases, provided_bases, in_quantifier, next.uses)
+          if !has_unconditional_decreases(clauses) {
+            record_used_base(mut used_bases, provided_bases, in_quantifier, types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever))
+          }
+        }
+      }
+      collect_pattern_capability_uses(mut used_bases, provided_bases, in_quantifier, pattern)
+      if mode is Concurrent {
+        record_used_base(mut used_bases, provided_bases, in_quantifier, tasks_capability_base())
+      }
+      collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, body)
+    }
+    While(condition, clauses, body) => {
+      if !has_unconditional_decreases(clauses) {
+        record_used_base(mut used_bases, provided_bases, in_quantifier, types.Capability.BuiltIn(builtin: language.BuiltinCapability.RunForever))
+      }
+      collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, condition)
+      collect_block_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, body)
+    }
+    Concurrent(branches) => {
+      record_used_base(mut used_bases, provided_bases, in_quantifier, tasks_capability_base())
+      for branch in branches {
+        collect_statement_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, branch)
+      }
+    }
+    Proof(_) | Assert(..) => {}
+  }
+}
+
+fn collect_block_capability_uses(
+  interface_table: interface.InterfaceTable,
+  declared_bases: Set[types.Capability],
+  used_bases: mut Set[types.Capability],
+  provided_bases: Set[types.Capability],
+  in_quantifier: Bool,
+  block: core.Block,
+)
+  uses Panic
+{
+  for statement in block.statements {
+    collect_statement_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, statement)
+  }
+  if block.value is Some(value) {
+    collect_expression_capability_uses(interface_table, declared_bases, mut used_bases, provided_bases, in_quantifier, value)
+  }
+}
+
+fn locate_node_range(file_table: names.FileTable, definition_id: names.DefinitionId, range: diagnostic.NodeRange[source.NodeId]) -> source.Span
+  uses Panic
+{
+  let first = file_table.locate(definition_id, node: range.first)
+  var start = first.start
+  var stop = first.stop
+  for node in range.rest {
+    let other = file_table.locate(definition_id, node)
+    start = start.min(other.start)
+    stop = stop.max(other.stop)
+  }
+  source.make_span(start, stop)
+}
+
+public fn check_unused_capabilities(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  interface_table: interface.InterfaceTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic, RunForever
+{
+  var findings: List[Finding] = []
+  for definition_id in list_written_definitions(declaration_table, packages) {
+    let declaration = declaration_table.read_declaration(definition_id)
+    if declaration.container is Some(_) {
+      continue
+    }
+    let definition = file_table.read_definition(definition_id)
+    let entries = list_written_capability_entries(definition)
+    if entries.is_empty() {
+      continue
+    }
+    let Some(checked) = inferences.find_checked(definition_id) else {
+      continue
+    }
+    let Function(body: Some(body), ..) = checked.form.kind else {
+      continue
+    }
+    let elaborated = interface_table.read_elaborated(definition_id)
+    let known_bounds = interface.Bounds.of_known(elaborated.scope.bounds)
+    var declared_bases: Set[types.Capability] = Set.with_capacity(entries.length())
+    for item in entries {
+      if elaborated.written_capabilities.get(item.reference_id.number()) is Some(uses_list) {
+        let normalized = interface.normalize_capabilities(
+          interface_table,
+          known_bounds,
+          types.make_capability_set_from_uses(uses_list),
+        )
+        for declared_use in types.list_uses(normalized) {
+          mut declared_bases.insert(declared_use.base.copy())
+        }
+      }
+    }
+    var used_bases: Set[types.Capability] = Set.with_capacity(entries.length())
+    collect_block_capability_uses(
+      interface_table,
+      declared_bases,
+      mut used_bases,
+      provided_bases: Set.with_capacity(0),
+      in_quantifier: false,
+      block: body,
+    )
+    let file_source = file_table.read_file_of(declaration_table, definition_id).file_source
+    for item in entries {
+      let Some(uses_list) = elaborated.written_capabilities.get(item.reference_id.number()) else {
+        continue
+      }
+      let normalized = interface.normalize_capabilities(
+        interface_table,
+        known_bounds,
+        types.make_capability_set_from_uses(uses_list),
+      )
+      let is_used = types.list_uses(normalized).any(fn(declared_use) {
+        used_bases.contains(declared_use.base)
+      })
+      if !is_used {
+        let span = locate_node_range(file_table, definition_id, item.entry)
+        let written = file_source.slice(span).unwrap_or("capability")
+        mut findings.push(
+          Finding(
+            lint: Lint.UnusedCapability,
+            source_path: file_source.path.copy(),
+            message: "unused capability `${written}`",
+            primary: Label(span: span, text: ""),
+            secondary: [],
+          ),
+        )
+      }
+    }
+  }
+  findings
+}

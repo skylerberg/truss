@@ -354,7 +354,6 @@ test "interface ir records round trip directly"
         ),
       ],
       scope: scope.copy(),
-      modifies: [],
       own written_types,
       own written_conditions,
       written_capabilities: Map.with_capacity(0),

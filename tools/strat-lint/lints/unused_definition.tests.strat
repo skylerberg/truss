@@ -1,0 +1,84 @@
+use support.testing
+
+test "an unused private function is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    fn double(value: Int64) -> Int64 {
+      value
+    }
+
+    """
+  expect_finding(text, Lint.UnusedDefinition, at: "double", says: ["unused function `app.double`"])
+}
+
+test "an unused internal constant is reported"
+  uses Panic, RunForever
+{
+  expect_finding("internal let limit: Int64 = 10\n", Lint.UnusedDefinition, at: "limit", says: ["unused constant `app.limit`"])
+}
+
+test "an unused private type is reported"
+  uses Panic, RunForever
+{
+  expect_finding("type Ghost(value: Int64)\n", Lint.UnusedDefinition, at: "Ghost", says: ["unused type `app.Ghost`"])
+}
+
+test "functions used only by unused definitions note that in their message"
+  uses Panic, RunForever
+{
+  let text = """
+    internal fn twice(value: Int64) -> Int64 {
+      value
+    }
+
+    internal fn quadruple(value: Int64) -> Int64 {
+      twice(twice(value))
+    }
+
+    """
+  var messages: List[String] = list_app_findings(text, Lint.UnusedDefinition).map(fn(finding) { finding.message.copy() })
+  mut messages.sort()
+  testing.expect_strings(
+    "messages",
+    expected: [
+      "unused function `app.quadruple`",
+      "unused function `app.twice`; only referenced by unused definitions",
+    ],
+    actual: messages,
+  )
+}
+
+test "a private helper called by a public function is not reported"
+  uses Panic, RunForever
+{
+  let text = """
+    fn helper(value: Int64) -> Int64 {
+      value
+    }
+
+    public fn run(value: Int64) -> Int64 {
+      helper(value)
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedDefinition)
+}
+
+test "a helper in a production file used only by a test file is reported as test-only"
+  uses Panic, RunForever
+{
+  let packages = make_packages(
+    [
+      make_app_file("fn helper() -> Bool { true }\n"),
+      TestedFile(package: "app", modules: [], text: "test \"calls helper\" {\n  assert helper()\n}\n", name: Some("app.tests")),
+    ],
+  )
+  let frontend = check_packages(packages)
+  let findings = list_tested_findings(frontend, packages, manifests: []).filter(fn(finding) { finding.lint is UnusedDefinition })
+  testing.expect_strings(
+    "messages",
+    expected: ["function `app.helper` is used only by tests; move it into a test file"],
+    actual: findings.map(fn(finding) { finding.message.copy() }),
+  )
+}

@@ -112,7 +112,6 @@ public type MirRecord(
   mir: Option[List[UInt8]],
   tree_body: Option[List[UInt8]],
   contract: Option[List[UInt8]],
-  body_facts: Option[List[UInt8]],
 )
   derives Equal
 
@@ -151,7 +150,7 @@ public type MirWrite(
   mir: Option[List[UInt8]] = None,
   tree_body: Option[List[UInt8]] = None,
   contract: Option[List[UInt8]] = None,
-  body_facts: Option[List[UInt8]] = None,
+  instantiations: Option[List[UInt8]] = None,
 )
   derives Equal
 
@@ -1283,11 +1282,10 @@ fn read_mir_record(row: sqlite.Row) -> Result[MirRecord, sqlite.Error] {
   let mir = row_optional_blob(row, column: 1)?
   let tree_body = row_optional_blob(row, column: 2)?
   let contract = row_optional_blob(row, column: 3)?
-  let body_facts = row_optional_blob(row, column: 4)?
-  Ok(MirRecord(definition_id, own mir, own tree_body, own contract, own body_facts))
+  Ok(MirRecord(definition_id, own mir, own tree_body, own contract))
 }
 
-public fn Store.list_clean_body_facts(
+public fn Store.list_clean_instantiations(
   mut self,
   package_id: UInt64,
   requires_trees: Bool,
@@ -1299,7 +1297,7 @@ public fn Store.list_clean_body_facts(
     query_all_checked(
       mut transaction,
       sql: """
-        SELECT declaration.def_id, declaration_mir.body_facts
+        SELECT declaration.def_id, declaration_mir.instantiations
         FROM declaration
         JOIN declaration_mir
           ON declaration_mir.package_id = declaration.package_id
@@ -1308,7 +1306,7 @@ public fn Store.list_clean_body_facts(
           AND (declaration.dirty_from_pass IS NULL OR declaration.dirty_from_pass > ?2)
           AND declaration_mir.mir IS NOT NULL
           AND (?3 = 0 OR (declaration_mir.tree_body IS NOT NULL AND declaration_mir.contract IS NOT NULL))
-          AND declaration_mir.body_facts IS NOT NULL
+          AND declaration_mir.instantiations IS NOT NULL
         ORDER BY declaration.def_id ASC
         """,
       arguments: [
@@ -1334,7 +1332,7 @@ public fn Store.list_clean_package_mir(
 {
   let sql = if includes_trees {
     """
-    SELECT declaration.def_id, declaration_mir.mir, declaration_mir.tree_body, declaration_mir.contract, NULL
+    SELECT declaration.def_id, declaration_mir.mir, declaration_mir.tree_body, declaration_mir.contract
     FROM declaration
     JOIN declaration_mir
       ON declaration_mir.package_id = declaration.package_id
@@ -1345,7 +1343,7 @@ public fn Store.list_clean_package_mir(
     """
   } else {
     """
-    SELECT declaration.def_id, declaration_mir.mir, NULL, NULL, NULL
+    SELECT declaration.def_id, declaration_mir.mir, NULL, NULL
     FROM declaration
     JOIN declaration_mir
       ON declaration_mir.package_id = declaration.package_id
@@ -1399,7 +1397,7 @@ public fn Store.list_clean_mir_for_ids(
   }
   let sql = if includes_mir && includes_trees {
     """
-    SELECT seed.def_id, m.mir, m.tree_body, m.contract, NULL
+    SELECT seed.def_id, m.mir, m.tree_body, m.contract
     FROM temp.seed_declaration seed
     CROSS JOIN declaration d ON d.def_id = seed.def_id
     CROSS JOIN temp.active_package ap ON d.package_id = ap.id
@@ -1409,7 +1407,7 @@ public fn Store.list_clean_mir_for_ids(
     """
   } else if includes_mir {
     """
-    SELECT seed.def_id, m.mir, NULL, NULL, NULL
+    SELECT seed.def_id, m.mir, NULL, NULL
     FROM temp.seed_declaration seed
     CROSS JOIN declaration d ON d.def_id = seed.def_id
     CROSS JOIN temp.active_package ap ON d.package_id = ap.id
@@ -1420,7 +1418,7 @@ public fn Store.list_clean_mir_for_ids(
     """
   } else {
     """
-    SELECT seed.def_id, NULL, m.tree_body, m.contract, NULL
+    SELECT seed.def_id, NULL, m.tree_body, m.contract
     FROM temp.seed_declaration seed
     CROSS JOIN declaration d ON d.def_id = seed.def_id
     CROSS JOIN temp.active_package ap ON d.package_id = ap.id
@@ -1803,26 +1801,26 @@ public fn Store.write_interface(
 
 let replace_mir_parts_sql: String =
   """
-  INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, body_facts)
+  INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, instantiations)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
   ON CONFLICT (package_id, def_id) DO UPDATE SET
     mir_hash = excluded.mir_hash,
     mir = excluded.mir,
     tree_body = excluded.tree_body,
     contract = excluded.contract,
-    body_facts = excluded.body_facts
+    instantiations = excluded.instantiations
   """
 
 let merge_mir_parts_sql: String =
   """
-  INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, body_facts)
+  INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, instantiations)
   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
   ON CONFLICT (package_id, def_id) DO UPDATE SET
     mir_hash = excluded.mir_hash,
     mir = COALESCE(excluded.mir, declaration_mir.mir),
     tree_body = COALESCE(excluded.tree_body, declaration_mir.tree_body),
     contract = COALESCE(excluded.contract, declaration_mir.contract),
-    body_facts = COALESCE(excluded.body_facts, declaration_mir.body_facts)
+    instantiations = COALESCE(excluded.instantiations, declaration_mir.instantiations)
   """
 
 public fn Store.write_mir(
@@ -1893,7 +1891,7 @@ public fn Store.write_mir(
           optional_blob_value(entry.mir),
           optional_blob_value(entry.tree_body),
           optional_blob_value(entry.contract),
-          optional_blob_value(entry.body_facts),
+          optional_blob_value(entry.instantiations),
         ],
       )?
       if !hash_unchanged {

@@ -63,13 +63,13 @@ fn lower_contract_if_missing_in_pipeline(
     interface_table,
     definition_id,
   ) {
-    Ok(outcome) => {
+    Ok(checked) => {
       let is_constant = names.is_constant(declaration_table.read_declaration(definition_id).kind)
       reachable.insert_parts(
         interface_table,
         mut tree_table,
         definition_id,
-        outcome.checked.form,
+        checked.form,
         is_body_built: is_constant,
       )
     }
@@ -107,11 +107,11 @@ fn lower_body_in_pipeline(
     interface_table,
     definition_id,
   ) {
-    Ok(outcome) => reachable.insert_parts(
+    Ok(checked) => reachable.insert_parts(
       interface_table,
       mut tree_table,
       definition_id,
-      outcome.checked.form,
+      checked.form,
       is_body_built: true,
     )
     Err(diagnostics) => {

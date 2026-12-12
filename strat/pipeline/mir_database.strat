@@ -6,7 +6,6 @@ use prover.reachable
 use prover.tree
 use standard.serialization
 use standard.sqlite
-use support.path
 use type_checker.core
 use type_checker.infer
 use type_checker.interface
@@ -23,13 +22,6 @@ public type MirDatabaseStats(
 public type DatabaseMirOutcome =
   | LoweredInDatabase(lowered: Lowered, tree_table: tree.TreeTable, stats: MirDatabaseStats)
   | MirStoreError(error: sqlite.Error)
-
-type StoredBodyFacts(
-  used_imports: List[String],
-  used_packages: List[path.Package],
-  body_facts: package_checks.BodyFacts,
-)
-  derives Equal, serialization.Serialize, serialization.Deserialize
 
 type StoredGraphMir(
   body_part: Option[mir.BodyPart],
@@ -55,29 +47,28 @@ type MirFingerprintView(
   derives serialization.Serialize
 
 public opaque type PreloadedMir(
-  stored_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  fresh_body_facts: Map[names.DefinitionId, StoredBodyFacts],
-  frontend_diagnostic_ids: Set[names.DefinitionId],
+  stored_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]],
+  fresh_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]],
   keeps_trees: Bool,
 )
 
-fn load_stored_body_facts(
+fn load_stored_instantiations(
   store: mut database.Store,
   session: DatabaseSession,
   keeps_trees: Bool,
-) -> Result[Map[names.DefinitionId, StoredBodyFacts], sqlite.Error]
+) -> Result[Map[names.DefinitionId, List[package_checks.InstantiationEdge]], sqlite.Error]
   uses RunForever
 {
-  var stored_body_facts: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(64)
+  var stored_instantiations: Map[names.DefinitionId, List[package_checks.InstantiationEdge]] = Map.with_capacity(64)
   for package_id in session.checked_package_ids {
-    let fact_blobs = mut store.list_clean_body_facts(package_id, requires_trees: keeps_trees)?
-    for entry in fact_blobs {
-      if database.decode[StoredBodyFacts](entry.blob) is Ok(facts) {
-        mut stored_body_facts.insert(entry.definition_id, value: own facts)
+    let instantiation_blobs = mut store.list_clean_instantiations(package_id, requires_trees: keeps_trees)?
+    for entry in instantiation_blobs {
+      if database.decode[List[package_checks.InstantiationEdge]](entry.blob) is Ok(instantiations) {
+        mut stored_instantiations.insert(entry.definition_id, value: own instantiations)
       }
     }
   }
-  Ok(own stored_body_facts)
+  Ok(own stored_instantiations)
 }
 
 fn decode_mir_records_into(
@@ -366,7 +357,7 @@ fn persist_mir_entries(
   tree_table: Option[view tree.TreeTable],
   disjoint_pairs: Map[names.DefinitionId, List[core.DisjointPair]],
   definition_ids: List[names.DefinitionId],
-  checked_body_facts: Map[names.DefinitionId, StoredBodyFacts],
+  checked_instantiations: Option[view Map[names.DefinitionId, List[package_checks.InstantiationEdge]]] = None,
   report_progress: (fn(Progress) uses generic Granted),
 ) -> Result[Unit, sqlite.Error]
   uses Panic, RunForever, generic Granted
@@ -382,8 +373,11 @@ fn persist_mir_entries(
     let Some(package_id) = session.find_declaration_package_id(declaration_table, definition_id) else {
       Panic.crash("MIR database: ${definition_id} has no package in the code database")
     }
-    let body_facts = checked_body_facts.get(definition_id)
-    var pairs = if body_facts is Some(_) {
+    let instantiations = match checked_instantiations {
+      Some(map) => map.get(definition_id)
+      None => None
+    }
+    var pairs = if instantiations is Some(_) {
       match disjoint_pairs.get(definition_id) {
         Some(entries) => entries.copy()
         None => []
@@ -444,8 +438,8 @@ fn persist_mir_entries(
       }
       None => None
     }
-    let body_facts_bytes = match body_facts {
-      Some(facts) => Some(database.encode(facts).bytes)
+    let instantiations_bytes = match instantiations {
+      Some(edges) => Some(database.encode(edges).bytes)
       None => None
     }
     let fingerprint = MirFingerprintView(
@@ -487,7 +481,7 @@ fn persist_mir_entries(
         mir: own mir_bytes,
         tree_body: own tree_body_bytes,
         contract: own contract_bytes,
-        body_facts: own body_facts_bytes,
+        instantiations: own instantiations_bytes,
       ),
     )
     if !edges.is_empty() {
@@ -573,9 +567,8 @@ public fn lower_and_check_ownership(
 ) -> DatabaseMirOutcome
   uses Panic, RunForever, generic Granted
 {
-  let stored_body_facts = own preloaded_mir.stored_body_facts
-  var fresh_body_facts = own preloaded_mir.fresh_body_facts
-  let frontend_diagnostic_ids = own preloaded_mir.frontend_diagnostic_ids
+  let stored_instantiations = own preloaded_mir.stored_instantiations
+  var fresh_instantiations = own preloaded_mir.fresh_instantiations
   let keeps_trees = preloaded_mir.keeps_trees
 
   report_progress(Progress.Activity(text: "loading MIR"))
@@ -606,7 +599,7 @@ public fn lower_and_check_ownership(
       && (tree_table.find_body_part(definition_id) is None
         || tree_table.find_contract_part(definition_id) is None)
     let needs_lowering = needs_graph || needs_tree
-    let needs_ownership = !stored_body_facts.contains(definition_id)
+    let needs_ownership = !stored_instantiations.contains(definition_id)
     if needs_graph {
       mut unlowered_graph_ids.push(definition_id)
     }
@@ -690,13 +683,11 @@ public fn lower_and_check_ownership(
   }
 
   var clean_computed_ids: List[names.DefinitionId] = List.with_capacity(computed_ids.length())
-  var checked_body_facts_to_store: Map[names.DefinitionId, StoredBodyFacts] = Map.with_capacity(computed_ids.length())
+  var checked_instantiations_to_store: Map[names.DefinitionId, List[package_checks.InstantiationEdge]] = Map.with_capacity(computed_ids.length())
   for definition_id in computed_ids {
-    if !frontend_diagnostic_ids.contains(definition_id)
-      && !ownership_diagnostic_ids.contains(definition_id)
-    {
-      if mut fresh_body_facts.take(definition_id) is Some(facts) {
-        mut checked_body_facts_to_store.insert(definition_id, value: own facts)
+    if !ownership_diagnostic_ids.contains(definition_id) {
+      if mut fresh_instantiations.take(definition_id) is Some(instantiations) {
+        mut checked_instantiations_to_store.insert(definition_id, value: own instantiations)
       }
       mut clean_computed_ids.push(definition_id)
     }
@@ -709,7 +700,7 @@ public fn lower_and_check_ownership(
     tree_table: Some(tree_table),
     disjoint_pairs: disjoint_pairs,
     definition_ids: clean_computed_ids,
-    checked_body_facts: checked_body_facts_to_store,
+    checked_instantiations: Some(checked_instantiations_to_store),
     report_progress: report_progress,
   ) is Err(error) {
     return DatabaseMirOutcome.MirStoreError(own error)
@@ -901,11 +892,11 @@ fn preload_and_lower_mir_closure_into(
             interface_table,
             definition_id,
           ) {
-            Ok(outcome) => insert_graph_parts(
+            Ok(checked) => insert_graph_parts(
               interface_table,
               mut mir_table,
               definition_id,
-              outcome.checked.form,
+              checked.form,
             )
             Err(diagnostics) => {
               report_progress(Progress.StageAbandoned)

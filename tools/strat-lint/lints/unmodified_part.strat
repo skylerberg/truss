@@ -1,0 +1,224 @@
+use mir.callee
+use mir.mir
+use pipeline
+use support.path
+use support.source
+use syntax
+use type_checker.interface
+use type_checker.names
+use type_checker.types
+
+fn graph_body_has_todo(body: mir.GraphBody) -> Bool {
+  body.blocks.any(fn(basic) { basic.terminator is Todo })
+}
+
+fn graph_has_todo(graph: mir.Graph) -> Bool {
+  graph_body_has_todo(graph.body) || graph.lambdas.any(fn(lambda) { graph_body_has_todo(lambda) })
+}
+
+fn is_trait_method(
+  interface_table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  definition_id: names.DefinitionId,
+) -> Bool
+  uses Panic
+{
+  match declaration_table.read_declaration(definition_id).container {
+    Some(container) => interface.find_trait_interface(interface_table, container) is Some(_)
+    None => false
+  }
+}
+
+type WrittenModifiesPart(
+  origin: source.NodeId,
+  root: String,
+  fields: List[String],
+  is_elements: Bool,
+)
+
+fn collect_modifies_field_path(
+  value: syntax.Node[syntax.Expression],
+  reversed_fields: mut List[String],
+) -> Option[String] {
+  match value.syntax {
+    ValueName(name) | ItemReference(name, ..) => Some(name.syntax.text.copy())
+    SelfValue => Some("self")
+    Member(base: parent, name: field) => {
+      mut reversed_fields.push(field.syntax.text.copy())
+      collect_modifies_field_path(parent, mut reversed_fields)
+    }
+    _ => None
+  }
+}
+
+fn split_modifies_expression(value: syntax.Node[syntax.Expression]) -> Option[WrittenModifiesPart] {
+  var reversed_fields: List[String] = []
+  let root, is_elements = match value.syntax {
+    Bracket(base: inner, items) if items.length() == 1 && items[0] is Item(value: (syntax: Range(start: None, stop: None, ..), ..)) =>
+      (collect_modifies_field_path(inner, mut reversed_fields), true)
+    _ => (collect_modifies_field_path(value, mut reversed_fields), false)
+  }
+  let Some(root_name) = own root else {
+    return None
+  }
+  mut reversed_fields.reverse()
+  Some(WrittenModifiesPart(origin: value.id, root: own root_name, fields: own reversed_fields, is_elements))
+}
+
+fn list_written_modifies_parts(definition: syntax.Node[syntax.Definition]) -> List[WrittenModifiesPart] {
+  let Function(definition: function_definition, ..) = definition.syntax else {
+    return []
+  }
+  var parts: List[WrittenModifiesPart] = []
+  for clause in function_definition.signature.clauses {
+    if clause.syntax is Modifies(entries) {
+      for entry in entries {
+        if split_modifies_expression(entry) is Some(part) {
+          mut parts.push(own part)
+        }
+      }
+    }
+  }
+  parts
+}
+
+fn show_written_part(root: String, fields: List[String], is_elements: Bool) -> String {
+  var text = root.copy()
+  for field in fields {
+    mut text.push(".${field}")
+  }
+  if is_elements {
+    mut text.push("[..]")
+  }
+  text
+}
+
+fn find_matching_entry_origin(
+  written_parts: List[WrittenModifiesPart],
+  parameter_name: String,
+  field_names: List[String],
+  is_elements: Bool,
+) -> Option[source.NodeId] {
+  for part in written_parts {
+    if part.root == parameter_name && part.fields == field_names && part.is_elements == is_elements {
+      return Some(part.origin)
+    }
+  }
+  None
+}
+
+public fn check_unmodified_parts(
+  frontend: pipeline.FrontendOutput,
+  mir_table: mut mir.MirTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic, RunForever
+{
+  var candidates: List[names.DefinitionId] = []
+  for definition_id in list_written_definitions(frontend.declaration_table, packages) {
+    if is_trait_method(frontend.interface_table, frontend.declaration_table, definition_id) {
+      continue
+    }
+    if interface.find_signature(frontend.interface_table, definition_id) is Some(signature)
+      && !signature.modifies.is_empty()
+    {
+      mut candidates.push(definition_id)
+    }
+  }
+  lower_definitions(frontend, mut mir_table, candidates)
+  var findings: List[Finding] = []
+  for definition_id in candidates {
+    if interface.find_signature(frontend.interface_table, definition_id) is Some(signature)
+      && mir_table.find_body_part(definition_id) is Some(Body(code))
+      && code.graph is Some(graph)
+    {
+      if graph_has_todo(graph) {
+        continue
+      }
+      let changed_places = mir.list_graph_changed_places(
+        graph.body,
+        list_modified: fn(target_callee, position) {
+          callee.list_callee_modified_parts(
+            frontend.interface_table,
+            frontend.declaration_table,
+            frontend.member_table,
+            instance: types.Substitution.default(),
+            called: target_callee,
+            position: position,
+          )
+        },
+      )
+      var changed_parts: List[types.Modified] = []
+      for changed in changed_places {
+        if changed.place.root is Local(local) {
+          if graph.body.parameters.index_of(local) is Some(position) {
+            let part_info = mir.classify_changed_part(changed)
+            mut changed_parts.push(
+              types.Modified(
+                position: position,
+                field_path: own part_info.fields,
+                is_elements: part_info.is_elements,
+              ),
+            )
+          }
+        }
+      }
+      let parameter_count = signature.parameters.length()
+        + match signature.receiver {
+          Some(_) => 1
+          None => 0
+        }
+      var parameter_types: List[types.Type] = []
+      var parameter_names: List[String] = []
+      for position in 0..parameter_count {
+        let info = types.read_parameter_at(signature.receiver, signature.parameters, position)
+        mut parameter_types.push(info.type.copy())
+        mut parameter_names.push(info.name.copy())
+      }
+      let written_parts = list_written_modifies_parts(frontend.file_table.read_definition(definition_id))
+      let function_name = frontend.declaration_table.show(definition_id)
+      let source_path = read_source_path(frontend.file_table, frontend.declaration_table, definition_id)
+      for part in signature.modifies {
+        let is_parameter_changed = changed_parts.any(fn(change) { change.position == part.position })
+        let is_changed = changed_parts.any(fn(change) {
+          change.position == part.position
+            && (change.field_path.starts_with(part.field_path)
+              || part.field_path.starts_with(change.field_path))
+        })
+        if !is_changed {
+          let parameter_name = if part.position < parameter_names.length() {
+            parameter_names[part.position].copy()
+          } else {
+            "input${part.position}"
+          }
+          let field_names = if part.position < parameter_types.length() {
+            interface.list_field_path_names(frontend.interface_table, parameter_types[part.position], part.field_path)
+          } else {
+            []
+          }
+          let origin = find_matching_entry_origin(written_parts, parameter_name, field_names, part.is_elements)
+          let span = match origin {
+            Some(node_id) => frontend.file_table.locate(definition_id, node: node_id)
+            None => frontend.file_table.locate_first_node(definition_id)
+          }
+          let shown_part = show_written_part(root: parameter_name, fields: field_names, is_elements: part.is_elements)
+          let message = if is_parameter_changed {
+            "`${function_name}` does not modify `${shown_part}`; remove it from `modifies`"
+          } else {
+            "`${function_name}` does not modify `${parameter_name}`; remove `mut` and its `modifies` entries"
+          }
+          mut findings.push(
+            Finding(
+              lint: Lint.UnmodifiedPart,
+              source_path: source_path.copy(),
+              own message,
+              primary: Label(span: span, text: ""),
+              secondary: [],
+            ),
+          )
+        }
+      }
+    }
+  }
+  findings
+}

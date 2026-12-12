@@ -634,20 +634,6 @@ public fn ContractDiagnostic.describe(
         .text(own suffix)
         .error_at(diagnostic.OwnershipCode.UndeclaredView, origin)
     }
-    UnmodifiedPart(entry, callee, path, is_parameter_changed) => {
-      let function_name = front_diagnostics.show_callee(declaration_table.read_path(callee))
-      let text = if is_parameter_changed {
-        "`${function_name}` does not modify `${path.show()}`; remove it from `modifies`"
-      } else {
-        "`${function_name}` does not modify `${path.parameter}`; remove `mut` and its `modifies` entries"
-      }
-      diagnostic.make_description(
-        code: diagnostic.Code.Usage(diagnostic.UsageCode.UnmodifiedPart),
-        location: front_diagnostics.at(entry),
-        message: [diagnostic.Piece.Text(own text)],
-        severity: diagnostic.Severity.Warning,
-      )
-    }
   }
 }
 

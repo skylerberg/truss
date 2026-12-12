@@ -69,7 +69,6 @@ public type Problem =
   | SelfDependency(name: path.Package)
   | DependencyCycle(cycle: List[path.Package])
   | UngrantedCapability(dependency: path.Package, granted: grant.Capability)
-  | UnusedDependency(package: path.Package, dependency: path.Package)
   | UnfollowedLink(path: String)
   | OutsidePackage(path: String)
   | Unshippable(unshippable: Unshippable, location: Located, way: List[path.ItemPath])
@@ -173,7 +172,6 @@ public fn describe(problem: Problem) -> String {
       "cyclic dependency: ${cycle.map(fn(cycle_element) { "`${path.show_package(cycle_element)}`" }).join(" -> ")}"
     UngrantedCapability(dependency, granted) =>
       "unknown capability `${granted}` granted to `${dependency}`; use a prelude name like `Clock` or a full path"
-    UnusedDependency(package, dependency) => "unused dependency `${dependency}` in `${package}`"
     UnfollowedLink(path) => "`${path}` is a symbolic link, which Strat does not follow; nothing under it is read"
     OutsidePackage(path) => "`${path}` is in no package, so it is not compiled"
     Unshippable(unshippable, location, way) => {
@@ -188,7 +186,7 @@ public fn describe(problem: Problem) -> String {
 
 public fn is_error(problem: Problem) -> Bool {
   match problem {
-    UnusedDependency(..) | UnfollowedLink(_) | OutsidePackage(_) => false
+    UnfollowedLink(_) | OutsidePackage(_) => false
     _ => true
   }
 }

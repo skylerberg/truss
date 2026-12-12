@@ -147,12 +147,6 @@ public type ContractDiagnostic =
       viewed: Place,
       carried_only: Bool,
     )
-  | UnmodifiedPart(
-      entry: source.NodeId,
-      callee: names.DefinitionId,
-      path: ModifiedPath,
-      is_parameter_changed: Bool,
-    )
   derives Equal, Hash
 
 public type OwnershipDiagnostic =

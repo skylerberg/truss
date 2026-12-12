@@ -12,7 +12,6 @@ fn make_elaborated_definition(
   scope: own TypeScope,
   output: own ElaborationOutput,
   elaborated: own interface.Interface,
-  modifies_entries: own List[interface.ModifiesEntry] = [],
   derives_entries: own List[interface.DerivesEntry] = [],
   closes_scope: Bool = true,
 ) -> interface.ElaboratedDefinition
@@ -24,7 +23,6 @@ fn make_elaborated_definition(
     interface: own elaborated,
     applications: own output.applications,
     scope: own final_scope,
-    modifies: own modifies_entries,
     written_types: Map.with_capacity(0),
     written_conditions: Map.with_capacity(0),
     written_capabilities: own output.written_capabilities,
@@ -166,20 +164,17 @@ fn elaborate_member(
         self_type: header.container_scope.self_type,
         written: written_signature,
         is_in_capability: header.container is CapabilityParts,
-      ).map(fn(elaborated) {
-        (interface.Interface.FunctionInterface(own elaborated.signature), own elaborated.modifies_entries)
+      ).map(fn(signature) {
+        interface.Interface.FunctionInterface(own signature)
       })
     }
     LawProof(law, ..) => match header.container {
       ImplParts(impl_generics, trait: implements, for_type, ..) => Ok(
-        (
-          interface.Interface.LawProofInterface(
-            generics: impl_generics.copy(),
-            trait: implements.copy(),
-            law: law.syntax.text.copy(),
-            for_type: for_type.copy(),
-          ),
-          [],
+        interface.Interface.LawProofInterface(
+          generics: impl_generics.copy(),
+          trait: implements.copy(),
+          law: law.syntax.text.copy(),
+          for_type: for_type.copy(),
         ),
       )
       TraitParts(..) | CapabilityParts => Panic.crash("Elaborator: law proof ${definition_id} is not inside an impl")
@@ -190,8 +185,8 @@ fn elaborate_member(
     return Err(own output.diagnostics)
   }
   match own result {
-    Ok((elaborated, modifies_entries)) =>
-      Ok(make_elaborated_definition(table, own scope, own output, own elaborated, own modifies_entries))
+    Ok(elaborated) =>
+      Ok(make_elaborated_definition(table, own scope, own output, own elaborated))
     Err(_) => Panic.crash("elaborating ${definition_id} stopped without a diagnostic")
   }
 }
@@ -214,14 +209,13 @@ fn elaborate_top_definition(
   }
   let has_missing_type = output.has_missing_type
   match own result {
-    Ok((elaborated, modifies_entries, derives_entries)) => Ok(
+    Ok((elaborated, derives_entries)) => Ok(
       (
         make_elaborated_definition(
           table,
           own scope,
           own output,
           own elaborated,
-          own modifies_entries,
           own derives_entries,
           closes_scope,
         ),
@@ -240,7 +234,7 @@ fn elaborate_top_interface(
   output: mut ElaborationOutput,
   definition_id: names.DefinitionId,
   definition: syntax.Node[syntax.Definition],
-) -> Result[(interface.Interface, List[interface.ModifiesEntry], List[interface.DerivesEntry]), Stopped]
+) -> Result[(interface.Interface, List[interface.DerivesEntry]), Stopped]
   uses Panic, RunForever
 {
   match definition.syntax {
@@ -256,7 +250,7 @@ fn elaborate_top_interface(
         self_type = Some(own elaborated_head.for_type)
       }
       scope.self_type = self_type.copy()
-      let elaborated = elaborate_signature(
+      let elaborated_signature = elaborate_signature(
         table,
         declaration_table,
         resolved,
@@ -267,7 +261,7 @@ fn elaborate_top_interface(
         self_type,
         signature,
       )?
-      Ok((interface.Interface.FunctionInterface(own elaborated.signature), own elaborated.modifies_entries, []))
+      Ok((interface.Interface.FunctionInterface(own elaborated_signature), []))
     }
     TypeDefinition(is_tuple, generics, body, clauses, ..) => {
       let type_generics = elaborate_generics(table, declaration_table, resolved, mut scope, mut output, definition_id, generics)?
@@ -313,7 +307,6 @@ fn elaborate_top_interface(
               declares_potential,
             ),
           ),
-          [],
           own derives_entries,
         ),
       )
@@ -330,11 +323,11 @@ fn elaborate_top_interface(
         place: interface_diagnostics.ProofOnlyTypePlace.ConstantPlace,
         value_type: own raw_constant_type,
       )?
-      Ok((interface.Interface.ConstantInterface(types.ConstantInterface(type: own constant_type)), [], []))
+      Ok((interface.Interface.ConstantInterface(types.ConstantInterface(type: own constant_type)), []))
     }
     Test(uses, ..) => {
       let used_capabilities = elaborate_capabilities(table, resolved, scope, mut output, uses)?
-      Ok((interface.Interface.TestInterface(make_simple_signature([], own used_capabilities)), [], []))
+      Ok((interface.Interface.TestInterface(make_simple_signature([], own used_capabilities)), []))
     }
     TestProvide(provided, runner, uses, ..) => {
       let provided_capabilities = elaborate_capabilities(table, resolved, scope, mut output, provided)?
@@ -373,12 +366,11 @@ fn elaborate_top_interface(
             ),
           ),
           [],
-          [],
         ),
       )
     }
     Theorem(generics, parameters, clauses, ..) => {
-      let elaborated = elaborate_signature_parts(
+      let theorem_signature = elaborate_signature_parts(
         table,
         declaration_table,
         resolved,
@@ -394,7 +386,7 @@ fn elaborate_top_interface(
         written_output: None,
         written_clauses: clauses,
       )?
-      Ok((interface.Interface.TheoremInterface(own elaborated.signature), [], []))
+      Ok((interface.Interface.TheoremInterface(own theorem_signature), []))
     }
     Trait(..) | Capability(..) | Impl(..) | CapabilityImpl(..) =>
       Panic.crash("Elaborator: container definition ${definition_id} handled earlier")

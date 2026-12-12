@@ -178,41 +178,6 @@ test "a missing case is reported" uses Panic, ProbeStore {
   )
 }
 
-test "an arm earlier arms cover is reported" uses Panic, ProbeStore {
-  let wildcard_arm_after_every_case = """
-    fn f(present: Option[Int64]) -> Int64 {
-      match present {
-        Some(value) => value
-        None => 0
-        _ => 1
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    wildcard_arm_after_every_case,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-  )
-}
-
-test "an alternative the alternatives before it cover is an error" uses Panic, ProbeStore {
-  let repeated_none_alternative = """
-    fn f(present: Option[Int64]) -> Int64 {
-      match present {
-        None | None => 0
-        Some(value) => value
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    repeated_none_alternative,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableAlternative),
-    passes: pattern_passes,
-  )
-}
-
 test "an arm with a guard does not cover its pattern" uses Panic, ProbeStore {
   let match_with_only_a_guarded_arm = """
     fn f(count: Int64) -> Int64 {
@@ -342,67 +307,6 @@ test "a constant in a pattern is its value" uses Panic, ProbeStore {
   expect_fine(constant_arm, passes: pattern_passes)
 }
 
-test "an arm that a binding with a constant's name covers names the constant's path" uses Panic, ProbeStore {
-  let arm_after_a_variant_binding_named_like_a_constant = """
-    let lucky: Int64 = 7
-
-    fn f(drawn: Option[Int64]) -> Int64 {
-      match drawn {
-        Some(lucky) => 2
-        Some(_) => 1
-        None => 0
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    arm_after_a_variant_binding_named_like_a_constant,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-    says: Some("`lucky` in an earlier arm binds a variable, import `app.main` and write `main.lucky` to match the constant"),
-  )
-}
-
-test "an arm that the constant also covers is unreachable" uses Panic, ProbeStore {
-  let arm_that_the_constant_also_covers = """
-    let lucky: Int64 = 7
-
-    fn f(value: Int64) -> Int64 {
-      match value {
-        lucky => 1
-        7 => 2
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    arm_that_the_constant_also_covers,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-  )
-}
-
-test "a field bound by its own name is not read as a constant" uses Panic, ProbeStore {
-  let arm_after_a_field_bound_by_its_name = """
-    let first: Int64 = 7
-
-    type Pair(first: Int64, second: Int64)
-
-    fn f(pair: Pair) -> Int64 {
-      match pair {
-        (first, ..) => first
-        (..) => 2
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    arm_after_a_field_bound_by_its_name,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-  )
-}
-
 test "a qualified constant covers only its value" uses Panic, ProbeStore {
   let qualified_constant_arm = """
     type Code(number: Int64)
@@ -420,28 +324,6 @@ test "a qualified constant covers only its value" uses Panic, ProbeStore {
   expect_codes(
     qualified_constant_arm,
     [diagnostic.Code.Patterns(diagnostic.PatternsCode.NotCovered)],
-    passes: pattern_passes,
-  )
-}
-
-test "a range with a constant end covers only up to it" uses Panic, ProbeStore {
-  let range_from_a_constant_and_literals = """
-    use app.main
-
-    let limit: Int64 = 10
-
-    fn f(n: Int64) -> Int64 {
-      match n {
-        main.limit..=20 => 1
-        5 | 15 => 2
-        _ => 3
-      }
-    }
-
-    """
-  expect_codes(
-    range_from_a_constant_and_literals,
-    [diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableAlternative)],
     passes: pattern_passes,
   )
 }
@@ -551,51 +433,6 @@ test "a constant whose value calls a function covers only itself" uses Panic, Pr
   expect_codes(unevaluated_constant_arm, [], passes: pattern_passes)
 }
 
-test "a constant computed by a shift covers its value" uses Panic, ProbeStore {
-  let shifted_constant_arm = """
-    use app.main
-
-    let built: Int64 = 3 << 0
-
-    fn f(n: Int64) -> Int64 {
-      match n {
-        main.built => 1
-        3 => 2
-        _ => 3
-      }
-    }
-
-    """
-  expect_codes(
-    shifted_constant_arm,
-    [diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm)],
-    passes: pattern_passes,
-  )
-}
-
-test "a range with Character constant ends covers their values" uses Panic, ProbeStore {
-  let range_between_character_constants = """
-    use app.main
-
-    let lower_a: Character = Character"a"
-    let lower_z: Character = Character"z"
-
-    fn f(letter: Character) -> Int64 {
-      match letter {
-        main.lower_a..=main.lower_z => 1
-        Character"m" => 2
-        _ => 3
-      }
-    }
-
-    """
-  expect_codes(
-    range_between_character_constants,
-    [diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm)],
-    passes: pattern_passes,
-  )
-}
-
 test "ranges that share an end computed by a call are distinct" uses Panic, ProbeStore {
   let ranges_from_an_unevaluated_constant = """
     use app.main
@@ -616,91 +453,4 @@ test "ranges that share an end computed by a call are distinct" uses Panic, Prob
 
     """
   expect_codes(ranges_from_an_unevaluated_constant, [], passes: pattern_passes)
-}
-
-test "a record constant covers the record it is" uses Panic, ProbeStore {
-  let record_constant_and_record_arms = """
-    use app.main
-
-    type Point(x: Int64, y: Bool)
-      derives Equal
-
-    let origin: Point = Point(x: 0, y: false)
-
-    fn f(point: Point) -> Bool {
-      match point {
-        main.origin => true
-        (x: 0, y: false) => false
-        _ => false
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    record_constant_and_record_arms,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-  )
-}
-
-test "an alternative that an earlier arm covers is unreachable, even the first" uses Panic, ProbeStore {
-  let alternative_an_earlier_arm_covers = """
-    type Color =
-      | Red
-      | Green
-      | Blue
-
-    fn f(color: Color) -> Int64 {
-      match color {
-        Red => 1
-        Red | Green => 2
-        Blue => 3
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    alternative_an_earlier_arm_covers,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableAlternative),
-    passes: pattern_passes,
-  )
-}
-
-test "a nested alternative that the one before covers is unreachable" uses Panic, ProbeStore {
-  let repeated_nested_alternative = """
-    type Color =
-      | Red
-      | Green
-
-    fn f(color: Option[Color]) -> Int64 {
-      match color {
-        Some(Red | Red) => 1
-        _ => 2
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    repeated_nested_alternative,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableAlternative),
-    passes: pattern_passes,
-  )
-}
-
-test "character literals and ranges cover their values" uses Panic, ProbeStore {
-  let character_range_and_literal_arms = """
-    fn f(letter: Character) -> Int64 {
-      match letter {
-        Character"a"..=Character"z" => 1
-        Character"m" => 2
-        _ => 3
-      }
-    }
-
-    """
-  expect_one_diagnostic(
-    character_range_and_literal_arms,
-    code: diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-    passes: pattern_passes,
-  )
 }

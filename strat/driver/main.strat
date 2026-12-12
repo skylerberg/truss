@@ -630,7 +630,6 @@ type CheckedProgram(
   impl_table: names.ImplTable,
   resolutions: resolve.ResolutionTable,
   interface_table: interface.InterfaceTable,
-  problems: List[project.Problem],
   holes: List[pipeline.Hole],
   reported: List[pipeline.Reported],
   mir_table: mir.MirTable,
@@ -666,7 +665,6 @@ fn make_failed_frontend_program(
       impl_table: own frontend.impl_table,
       resolutions: own frontend.resolutions,
       interface_table: own frontend.interface_table,
-      problems: own frontend.problems,
       own holes,
       reported: own frontend.diagnostics,
       mir_table: mir.MirTable.default(),
@@ -814,7 +812,6 @@ fn run_checked_stages(
       impl_table: own frontend.impl_table,
       resolutions: own frontend.resolutions,
       interface_table: own frontend.interface_table,
-      problems: own frontend.problems,
       own holes,
       own reported,
       own mir_table,
@@ -1162,7 +1159,6 @@ fn execute_checked_command(
     FrontendFailed(frontend_errors) => {
       print_report(
         sources: frontend_errors.sources,
-        problems: [],
         reported: frontend_errors.diagnostics,
         holes: [],
         is_colored: is_colored,
@@ -1178,20 +1174,15 @@ fn execute_checked_command(
   let defers_json_report = options.is_json
     && command is TestCommand(output: None, ..)
     && !pipeline.has_errors(program.reported)
-  let test_diagnostics_json = if defers_json_report {
-    print_problems(program.problems)
-    encode_diagnostics_json(sources, program.reported)
-  } else {
+  if !defers_json_report {
     print_report(
       sources,
-      program.problems,
       program.reported,
       program.holes,
       is_colored,
       shows_holes,
       is_json: options.is_json,
     )
-    []
   }
   if pipeline.has_errors(program.reported) {
     return CommandOutcome.Exit(ExitCode.failure)
@@ -1353,7 +1344,7 @@ fn execute_checked_command(
             mut session,
             tests,
             build_profile,
-            diagnostics_json: test_diagnostics_json,
+            diagnostics_json: [],
             is_json: options.is_json,
           ),
         )

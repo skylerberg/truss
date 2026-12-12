@@ -864,7 +864,6 @@ let fragment_passes: List[pipeline.Pass] = [
   pipeline.Pass.Imports,
   pipeline.Pass.Interfaces,
   pipeline.Pass.Inference,
-  pipeline.Pass.Usage,
   pipeline.Pass.Ownership,
   pipeline.Pass.PackageChecks,
 ]
@@ -875,10 +874,8 @@ let package_passes: List[pipeline.Pass] = [
   pipeline.Pass.Imports,
   pipeline.Pass.Interfaces,
   pipeline.Pass.Inference,
-  pipeline.Pass.Usage,
   pipeline.Pass.Ownership,
   pipeline.Pass.PackageChecks,
-  pipeline.Pass.PackageUsage,
 ]
 
 type CoreCollector(
@@ -1185,7 +1182,6 @@ let proof_passes: List[pipeline.Pass] = [
   pipeline.Pass.Imports,
   pipeline.Pass.Interfaces,
   pipeline.Pass.Inference,
-  pipeline.Pass.Usage,
   pipeline.Pass.Ownership,
   pipeline.Pass.PackageChecks,
   pipeline.Pass.Proving,

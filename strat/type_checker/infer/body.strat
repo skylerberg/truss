@@ -1,6 +1,5 @@
 use standard_library.well_known
 use support.language
-use support.path
 use support.source
 use syntax
 use syntax.walk
@@ -85,10 +84,8 @@ fn collect_assert_messages(
 public type Checked(
   form: core.Definition,
   tables: PublishedTables,
-  used_packages: List[path.Package],
   places_without_keyword: List[PlaceWithoutKeyword],
   mode_keywords: List[ModeKeyword],
-  capability_uses: types.CapabilitySet,
 )
 
 fn make_no_output_env() -> Env {
@@ -1782,45 +1779,6 @@ fn run_final_type_check(
   unifier.mode = own previous
 }
 
-type UsedDefinitionCollector(definitions: List[names.DefinitionId])
-
-impl core_walk.Visitor for UsedDefinitionCollector {
-  fn visit_callee(mut self, callee: core.Callee) {
-    if callee.target is TraitMethod(trait: trait_reference, evidence, ..) {
-      mut self.definitions.push(trait_reference.trait_definition)
-      if evidence is Impl(impl: impl_definition, ..) {
-        mut self.definitions.push(impl_definition)
-      }
-    }
-  }
-}
-
-fn list_used_packages(
-  declaration_table: names.DeclarationTable,
-  resolved: resolve.Resolved,
-  evidence_packages: List[path.Package],
-  form: core.Definition,
-) -> List[path.Package]
-  uses Panic
-{
-  var collected: List[path.Package] = []
-  for entry in resolved.names {
-    match entry {
-      Some(Definition(definition, ..)) | Some(Variant(type_definition: definition, ..)) =>
-        mut collected.push(declaration_table.locate_package(definition).copy())
-      Some(Module(module_path)) => mut collected.push(module_path.package.copy())
-      _ => {}
-    }
-  }
-  mut collected.append_items(evidence_packages)
-  var collector = UsedDefinitionCollector(definitions: [])
-  core_walk.walk_definition(mut collector, form)
-  for definition in collector.definitions {
-    mut collected.push(declaration_table.locate_package(definition).copy())
-  }
-  collected.distinct()
-}
-
 fn list_law_parameters(
   interface_table: interface.InterfaceTable,
   definition_interface: interface.Interface,
@@ -1963,26 +1921,18 @@ fn finalize_state_tables(
   fold_tables(mut finalizer, tables)
 }
 
-type BodyOutcome(
-  result: Result[Checked, List[inference_diagnostics.InferenceDiagnostic]],
-  used_imports: List[String],
-)
-
-fn finish_failed_body(state: InferenceState) -> BodyOutcome
+fn finish_failed_body(state: InferenceState) -> Result[Checked, List[inference_diagnostics.InferenceDiagnostic]]
   uses Panic, RunForever
 {
-  BodyOutcome(
-    result: Err(
-      resolve_diagnostics(
-        state.node_ids,
-        state.order,
-        state.tables,
-        state.unifier,
-        state.final_type_checks,
-        state.diagnostics,
-      ),
+  Err(
+    resolve_diagnostics(
+      state.node_ids,
+      state.order,
+      state.tables,
+      state.unifier,
+      state.final_type_checks,
+      state.diagnostics,
     ),
-    used_imports: state.used_imports.copy(),
   )
 }
 
@@ -1996,7 +1946,7 @@ fn check_definition_body(
   interface_table: interface.InterfaceTable,
   definition_id: names.DefinitionId,
   checks_body: Bool,
-) -> BodyOutcome
+) -> Result[Checked, List[inference_diagnostics.InferenceDiagnostic]]
   uses Panic, RunForever
 {
   let resolved = resolutions.read_resolved(definition_id).copy()
@@ -2029,7 +1979,6 @@ fn check_definition_body(
     order: own order,
     visible_packages: None,
     imports: file_table.list_imports(declaration_table, definition_id).copy(),
-    used_imports: [],
     tables: create_tables(definition_node.number() + 1),
     diagnostics: [],
     unifier: own unifier,
@@ -2044,7 +1993,6 @@ fn check_definition_body(
     lambdas: [],
     capability_constraints: [],
     capability_solution: None,
-    evidence_packages: [],
     final_type_checks: [],
     annotatable: Set.with_capacity(8),
   )
@@ -2131,7 +2079,8 @@ fn check_definition_body(
     checks_body,
   )
   check_bit_vector_names(mut state.diagnostics, form)
-  let capability_uses = check_definition_capabilities(
+  check_self_comparisons(state.resolved, tables, mut state.diagnostics, definition_syntax)
+  check_definition_capabilities(
     state.identity,
     state.package,
     state.is_theorem,
@@ -2170,18 +2119,12 @@ fn check_definition_body(
   } else {
     own form
   }
-  let used_packages = list_used_packages(declaration_table, state.resolved, state.evidence_packages, final_form)
-  BodyOutcome(
-    result: Ok(
-      Checked(
-        form: own final_form,
-        tables: publish_tables(own tables),
-        used_packages: own used_packages,
-        places_without_keyword: own state.places_without_keyword,
-        mode_keywords: own state.mode_keywords,
-        capability_uses: own capability_uses,
-      ),
+  Ok(
+    Checked(
+      form: own final_form,
+      tables: publish_tables(own tables),
+      places_without_keyword: own state.places_without_keyword,
+      mode_keywords: own state.mode_keywords,
     ),
-    used_imports: own state.used_imports,
   )
 }

@@ -395,32 +395,7 @@ test "an interface error stops the check before inference" uses Panic, RunForeve
   )
 }
 
-test "an unused import warning does not stop the check before inference" uses Panic, RunForever {
-  let source_text = """
-    use standard
-
-    public fn wrong() -> Bool {
-      1
-    }
-
-    """
-  let errors = expect_frontend_errors(
-    [
-      make_source_package("standard", text: clean_source),
-      make_source_package("app", text: source_text),
-    ],
-    target: "app",
-  )
-  testing.expect_codes(
-    list_package_diagnostics(errors.diagnostics, package: "app"),
-    expected: [
-      diagnostic.Code.Resolve(diagnostic.ResolveCode.UnusedImport),
-      diagnostic.Code.Types(diagnostic.TypesCode.Mismatch),
-    ],
-  )
-}
-
-test "an inference error stops the check before package checks and usage" uses Panic, RunForever {
+test "an inference error stops the check before package checks" uses Panic, RunForever {
   let source_text = """
     type Cycle(next: Cycle)
 
@@ -464,34 +439,6 @@ test "a generic function given too few arguments reports one error without crash
   testing.expect_codes(
     list_package_diagnostics(errors.diagnostics, package: "app"),
     expected: [diagnostic.Code.Types(diagnostic.TypesCode.MissingArgument)],
-  )
-}
-
-test "an unreachable match arm warning does not stop the check before usage" uses Panic, RunForever {
-  let source_text = """
-    public fn choose(flag: Bool) -> Bool {
-      let unused = true
-      match flag {
-        true => true
-        false => false
-        _ => true
-      }
-    }
-
-    """
-  let frontend = check_target(
-    [
-      make_source_package("standard", text: clean_source),
-      make_source_package("app", text: source_text),
-    ],
-    target: "app",
-  )
-  testing.expect_codes(
-    list_package_diagnostics(frontend.diagnostics, package: "app"),
-    expected: [
-      diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-      diagnostic.Code.Usage(diagnostic.UsageCode.UnusedVariable),
-    ],
   )
 }
 
@@ -1430,9 +1377,8 @@ test "home-module impls and supertraits follow scoped lookup" uses Panic, RunFor
   testing.expect_no_diagnostics(
     list_file_diagnostics(diagnostics, module_name: "ok_caller", file_name: "ok_caller"),
   )
-  testing.expect_codes(
+  testing.expect_no_diagnostics(
     list_file_diagnostics(diagnostics, module_name: "redundant", file_name: "redundant"),
-    expected: [diagnostic.Code.Resolve(diagnostic.ResolveCode.UnusedImport)],
   )
   var has_unknown_member = false
   for item in list_file_diagnostics(diagnostics, module_name: "unmet", file_name: "unmet") {

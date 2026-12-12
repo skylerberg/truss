@@ -67,8 +67,7 @@ fn has_error_in(rewritten: pipeline.FrontendOutput, definition: names.Definition
   let program_file = rewritten.file_table.read_file_of(rewritten.declaration_table, definition)
   let definition_span = rewritten.file_table.locate_definition(definition)
   rewritten.diagnostics.any(fn(item) {
-    item.diagnostic.is_error()
-      && item.file == program_file.file_path
+    item.file == program_file.file_path
       && definition_span.start <= item.diagnostic.span.start
       && item.diagnostic.span.stop <= definition_span.stop
   })
@@ -95,10 +94,8 @@ fn passes_checks(
   let Some(result) = results.get(definition) else {
     return false
   }
-  for item in result.diagnostics {
-    if item.describe(rewritten.declaration_table).severity is Error {
-      return false
-    }
+  if !result.diagnostics.is_empty() {
+    return false
   }
   result.must_be_disjoint.length() <= original_result.must_be_disjoint.length()
 }

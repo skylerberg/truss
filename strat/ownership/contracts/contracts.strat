@@ -10,19 +10,6 @@ use type_checker.types
 
 type ParameterChange(origin: core.Origin, part: types.Modified)
 
-fn is_trait_method(
-  interface_table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  definition_id: names.DefinitionId,
-) -> Bool
-  uses Panic
-{
-  match declaration_table.read_declaration(definition_id).container {
-    Some(container) => interface.find_trait_interface(interface_table, container) is Some(_)
-    None => false
-  }
-}
-
 fn find_storage_field(
   interface_table: interface.InterfaceTable,
   declaration_table: names.DeclarationTable,
@@ -109,7 +96,6 @@ fn check_modified_body(
   modified_parts: List[types.Modified],
   parameter_types: List[types.Type],
   parameter_names: List[String],
-  modifies_entries: List[interface.ModifiesEntry],
   body: mir.GraphBody,
 ) -> List[diagnostics.ContractDiagnostic]
   uses Panic, RunForever
@@ -186,36 +172,6 @@ fn check_modified_body(
       }
     }
   }
-  if owner_definition is Some(callee_definition) {
-    for entry in modifies_entries {
-      if framed.contains(entry.part.position) {
-        let is_parameter_changed = changes.any(fn(change) {
-          change.part.position == entry.part.position
-        })
-        let is_changed = changes.any(fn(change) {
-          change.part.position == entry.part.position
-            && (change.part.field_path.starts_with(entry.part.field_path)
-              || entry.part.field_path.starts_with(change.part.field_path))
-        })
-        if !is_changed {
-          let parameter_name = if entry.part.position < parameter_names.length() {
-            parameter_names[entry.part.position].copy()
-          } else {
-            "input${entry.part.position}"
-          }
-          let path = build_modified_path(interface_table, parameter_types, own parameter_name, entry.part)
-          mut diagnostics_out.push(
-            diagnostics.ContractDiagnostic.UnmodifiedPart(
-              entry: entry.origin,
-              callee: callee_definition,
-              path: own path,
-              is_parameter_changed: is_parameter_changed,
-            ),
-          )
-        }
-      }
-    }
-  }
   diagnostics_out
 }
 
@@ -236,14 +192,15 @@ internal fn check_modified_parts(
   declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
   definition_id: names.DefinitionId,
-  modifies_entries: List[interface.ModifiesEntry],
   graph: mir.Graph,
 ) -> List[diagnostics.ContractDiagnostic]
   uses Panic, RunForever
 {
   var diagnostics_out: List[diagnostics.ContractDiagnostic] = []
   let package = declaration_table.locate_package(definition_id)
-  if interface.find_signature(interface_table, definition_id) is Some(signature) {
+  if interface.find_signature(interface_table, definition_id) is Some(signature)
+    && !signature.modifies.is_empty()
+  {
     let parameter_count = signature.parameters.length()
       + match signature.receiver {
         Some(_) => 1
@@ -256,13 +213,6 @@ internal fn check_modified_parts(
       mut parameter_types.push(info.type.copy())
       mut parameter_names.push(info.name.copy())
     }
-    let effective_entries = if is_trait_method(interface_table, declaration_table, definition_id)
-      || mir.graph_has_todo(graph)
-    {
-      []
-    } else {
-      modifies_entries.copy()
-    }
     mut diagnostics_out.append(
       check_modified_body(
         interface_table,
@@ -273,7 +223,6 @@ internal fn check_modified_parts(
         signature.modifies,
         parameter_types,
         parameter_names,
-        effective_entries,
         graph.body,
       ),
     )
@@ -297,7 +246,6 @@ internal fn check_modified_parts(
           modified_parts: lambda.modifies,
           parameter_types: parameter_types,
           parameter_names: parameter_names,
-          modifies_entries: [],
           body: lambda,
         ),
       )

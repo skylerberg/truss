@@ -35,7 +35,6 @@ fn wrap_test_interface(item_interface: own Interface) -> ElaboratedDefinition {
     interface: own item_interface,
     applications: [],
     scope: empty_test_scope(),
-    modifies: [],
     written_types: Map.with_capacity(0),
     written_conditions: Map.with_capacity(0),
     written_capabilities: Map.with_capacity(0),

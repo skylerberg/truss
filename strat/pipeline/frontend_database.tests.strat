@@ -993,7 +993,7 @@ test "frontend database check reports each read and write of the code database a
       "syncing code database",
       "loading resolutions and interfaces",
       "storing resolutions and interfaces",
-      "loading body facts",
+      "loading instantiations",
     ],
     actual: cold_log.activities,
   )
@@ -1001,7 +1001,7 @@ test "frontend database check reports each read and write of the code database a
   let _, warm_log = check_in_database_with_progress(mut store, packages, target: "app", database_context: database_context)
   testing.expect_strings(
     "warm run stages",
-    expected: ["syncing code database", "loading resolutions and interfaces", "loading body facts"],
+    expected: ["syncing code database", "loading resolutions and interfaces", "loading instantiations"],
     actual: warm_log.activities,
   )
   let _ = own store.close()

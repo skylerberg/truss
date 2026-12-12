@@ -3639,7 +3639,7 @@ test "an index through a bound is proven in a function that declares `uses Panic
     """
   expect_proof_codes(
     index_through_a_bound_of_a_function_that_may_panic,
-    [diagnostic.Code.Prover(diagnostic.ProverCode.Requires), diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Requires)],
   )
 }
 
@@ -3654,7 +3654,7 @@ test "an unreachable is proven in a function that declares `uses Panic`" uses En
     """
   expect_proof_codes(
     unreachable_of_a_function_that_may_panic,
-    [diagnostic.Code.Prover(diagnostic.ProverCode.Unreachable), diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Unreachable)],
   )
 }
 
@@ -9610,7 +9610,7 @@ test "a modifies entry that the body never changes leaves the proof to run" uses
     """
   expect_proof_codes(
     increment_under_an_unchanged_modifies_entry,
-    [diagnostic.Code.Usage(diagnostic.UsageCode.UnmodifiedPart), diagnostic.Code.Prover(diagnostic.ProverCode.Overflow)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Overflow)],
   )
 }
 
@@ -27220,7 +27220,7 @@ test "overflow inside a specification expression is rejected even under Panic" u
     """
   expect_proof_codes(
     specification_under_panic_checks_overflow,
-    [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability), diagnostic.Code.Prover(diagnostic.ProverCode.Overflow)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Overflow)],
   )
 }
 
@@ -27251,7 +27251,7 @@ test "a false proof assertion is rejected even under Panic" uses Environment, Pa
     """
   expect_proof_codes(
     proof_assertion_checked_under_panic,
-    [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability), diagnostic.Code.Prover(diagnostic.ProverCode.Assertion)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Assertion)],
   )
 }
 
@@ -27303,7 +27303,7 @@ test "a pure lambda cannot contain an unbounded while loop under RunForever" use
     """
   expect_proof_codes(
     pure_lambda_while_loop_under_run_forever,
-    [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability), diagnostic.Code.Prover(diagnostic.ProverCode.Termination)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Termination)],
   )
 }
 
@@ -27391,7 +27391,7 @@ test "calls under RunForever inside a quantifier are not conflated" uses Environ
     """
   expect_proof_codes(
     quantifier_under_run_forever_fresh_calls,
-    [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedCapability), diagnostic.Code.Prover(diagnostic.ProverCode.Ensures)],
+    [diagnostic.Code.Prover(diagnostic.ProverCode.Ensures)],
   )
 }
 

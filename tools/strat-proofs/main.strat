@@ -395,7 +395,6 @@ fn run_obligations(options: CliOptions, by_module: Bool, written_paths: List[Str
       return report_error("code database error: ${error}")
     }
   }
-  print_problems(frontend.problems)
   if pipeline.has_errors(frontend.diagnostics) {
     let _ = own store.close()
     let sources = pipeline.list_reported_sources(frontend.file_table, frontend.diagnostics)

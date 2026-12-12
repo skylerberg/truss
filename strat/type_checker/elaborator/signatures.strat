@@ -6,11 +6,6 @@ use type_checker.names
 use type_checker.resolve
 use type_checker.types
 
-type SignatureElaboration(
-  signature: types.Signature,
-  modifies_entries: List[interface.ModifiesEntry],
-)
-
 type TypeHeadElaboration(
   generics: List[types.Generic],
   for_type: types.Type,
@@ -18,7 +13,7 @@ type TypeHeadElaboration(
 
 type CallableClauses(
   uses: types.CapabilitySet,
-  modifies_entries: List[interface.ModifiesEntry],
+  modifies: List[types.Modified],
   views: Option[List[types.Viewed]],
 )
 
@@ -79,9 +74,9 @@ fn elaborate_callable_clauses(
     is_in_capability,
   )?
   report_time_of_run_forever(mut output.diagnostics, used_capabilities, clauses)
-  let modifies_entries = elaborate_modifies(table, resolved, mut output, clause_parameters, clauses)
+  let modifies = elaborate_modifies(table, resolved, mut output, clause_parameters, clauses)
   let viewed_parts = elaborate_views(table, resolved, mut output, clause_parameters, clauses)
-  Ok(CallableClauses(uses: own used_capabilities, modifies_entries: own modifies_entries, views: own viewed_parts))
+  Ok(CallableClauses(uses: own used_capabilities, modifies: own modifies, views: own viewed_parts))
 }
 
 fn elaborate_function_type(
@@ -120,7 +115,7 @@ fn elaborate_function_type(
     clause_parameters,
     written.clauses,
   )?
-  var modified_parts = callable.modifies_entries.map(fn(entry) { entry.part.copy() })
+  var modified_parts = own callable.modifies
   mut modified_parts.sort_unique()
   let viewed_parts = match own callable.views {
     None => None
@@ -201,7 +196,7 @@ fn elaborate_signature_parts(
   written_output: Option[syntax.Node[syntax.TypeExpression]],
   written_clauses: List[syntax.Node[syntax.Clause]],
   is_in_capability: Bool = false,
-) -> Result[SignatureElaboration, Stopped]
+) -> Result[types.Signature, Stopped]
   uses Panic, RunForever
 {
   let own_generics = elaborate_generics(
@@ -296,23 +291,19 @@ fn elaborate_signature_parts(
   }
   mut capability_parameters.sort()
   let capture_free_parameters = types.list_capture_free_parameters(parameters)
-  let modifies = callable.modifies_entries.map(fn(entry) { entry.part.copy() })
   Ok(
-    SignatureElaboration(
-      signature: types.Signature(
-        generics: own generics,
-        capability_parameters: own capability_parameters,
-        receiver: own receiver,
-        parameters: own parameters,
-        output: own output_type,
-        uses: own callable.uses,
-        costs: list_constant_costs(written_clauses),
-        modifies: own modifies,
-        views: own callable.views,
-        is_proof_only: is_proof_fn,
-        capture_free_parameters: own capture_free_parameters,
-      ),
-      modifies_entries: own callable.modifies_entries,
+    types.Signature(
+      generics: own generics,
+      capability_parameters: own capability_parameters,
+      receiver: own receiver,
+      parameters: own parameters,
+      output: own output_type,
+      uses: own callable.uses,
+      costs: list_constant_costs(written_clauses),
+      modifies: own callable.modifies,
+      views: own callable.views,
+      is_proof_only: is_proof_fn,
+      capture_free_parameters: own capture_free_parameters,
     ),
   )
 }
@@ -328,7 +319,7 @@ fn elaborate_signature(
   self_type: Option[types.Type],
   written: syntax.Signature,
   is_in_capability: Bool = false,
-) -> Result[SignatureElaboration, Stopped]
+) -> Result[types.Signature, Stopped]
   uses Panic, RunForever
 {
   let self_head_origin = match written.name {

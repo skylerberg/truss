@@ -964,76 +964,6 @@ test "a statement inserted before the calls of a callee keeps the stored proof o
   let _ = own store.close()
 }
 
-test "an edit that gives a callee a usage warning keeps the stored proof of its caller"
-  uses Environment, Handles, Panic, Processes, RunForever, Tasks
-{
-  var store = open_memory_store()
-  let source_v1 = """
-    public fn pure_helper(flag: Bool) -> Int64
-      ensures result > 0
-    {
-      if flag {
-        1
-      } else {
-        2
-      }
-    }
-
-    public fn caller(flag: Bool) -> Int64
-      ensures pure_helper(flag) > 0
-    {
-      1
-    }
-
-    """
-  let source_v2 = """
-    public fn pure_helper(flag: Bool) -> Int64
-      ensures result > 0
-    {
-      let unused: Int64 = 3
-      if flag {
-        1
-      } else {
-        2
-      }
-    }
-
-    public fn caller(flag: Bool) -> Int64
-      ensures pure_helper(flag) > 0
-    {
-      1
-    }
-
-    """
-  let database_context = make_database_context(workspace_root: "/workspace/warning-callee")
-  let packages_v1 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v1),
-  ]
-  let first = run_full_database_check(mut store, packages_v1, target: "app", database_context: database_context)
-  testing.expect_no_diagnostics(list_package_diagnostics(first.reported, package: "app"))
-  assert first.proof_stats == ProofDatabaseStats(proof_loaded: 0, proof_computed: 2)
-
-  let packages_v2 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v2),
-  ]
-  let second = run_full_database_check(mut store, packages_v2, target: "app", database_context: database_context)
-  testing.expect_codes(
-    list_package_diagnostics(second.reported, package: "app"),
-    expected: [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedVariable)],
-  )
-  assert second.proof_stats == ProofDatabaseStats(proof_loaded: 1, proof_computed: 1)
-
-  let third = run_full_database_check(mut store, packages_v2, target: "app", database_context: database_context)
-  testing.expect_codes(
-    list_package_diagnostics(third.reported, package: "app"),
-    expected: [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedVariable)],
-  )
-  assert third.proof_stats == ProofDatabaseStats(proof_loaded: 1, proof_computed: 1)
-  let _ = own store.close()
-}
-
 fn make_standard_core_package(text: String) -> project.Package {
   let package = path.Package(parts: ["standard"])
   let file = path.FilePath(
@@ -1473,8 +1403,6 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert cold.mir_stats == MirDatabaseStats(mir_loaded: 0, mir_computed: 3)
   assert find_last_step(cold.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 3, total: 3, stored: Some(0)))
-  assert find_last_step(cold.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 3, total: 3, stored: Some(0)))
   testing.expect_no_diagnostics(list_package_diagnostics(cold.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(cold.lowered.diagnostics, package: "app"))
 
@@ -1484,8 +1412,6 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert warm.mir_stats == MirDatabaseStats(mir_loaded: 3, mir_computed: 0)
   assert find_last_step(warm.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 0, total: 0, stored: Some(3)))
-  assert find_last_step(warm.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 0, total: 0, stored: Some(3)))
   testing.expect_no_diagnostics(list_package_diagnostics(warm.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(warm.lowered.diagnostics, package: "app"))
 
@@ -1499,222 +1425,8 @@ test "body edit only infers and usage checks the edited definition while clean p
   assert partial.mir_stats == MirDatabaseStats(mir_loaded: 2, mir_computed: 1)
   assert find_last_step(partial.log, activity: "checking bodies")
     == Some(RecordedStep(activity: "checking bodies", completed: 1, total: 1, stored: Some(2)))
-  assert find_last_step(partial.log, activity: "checking usage")
-    == Some(RecordedStep(activity: "checking usage", completed: 1, total: 1, stored: Some(2)))
   testing.expect_no_diagnostics(list_package_diagnostics(partial.frontend.diagnostics, package: "app"))
   testing.expect_no_diagnostics(list_package_diagnostics(partial.lowered.diagnostics, package: "app"))
-  let _ = own store.close()
-}
-
-test "incremental check reports unused private function when caller stops calling it"
-  uses Panic, RunForever
-{
-  var store = open_memory_store()
-  let source_v1 = """
-    fn helper(value: Int64) -> Int64 {
-      value
-    }
-
-    public fn caller(value: Int64) -> Int64 {
-      helper(value)
-    }
-
-    """
-  let source_v2 = """
-    fn helper(value: Int64) -> Int64 {
-      value
-    }
-
-    public fn caller(value: Int64) -> Int64 {
-      value
-    }
-
-    """
-  let database_context = make_database_context(workspace_root: "/workspace/incremental-unused-fn")
-  let packages_v1 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v1),
-  ]
-  let first = run_mir_database_check(mut store, packages_v1, target: "app", database_context: database_context)
-  assert first.frontend_stats.bodies_computed == 2
-  testing.expect_no_diagnostics(list_package_diagnostics(first.frontend.diagnostics, package: "app"))
-
-  let packages_v2 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v2),
-  ]
-  let second = run_mir_database_check(mut store, packages_v2, target: "app", database_context: database_context)
-  assert second.frontend_stats.bodies_loaded == 1
-  assert second.frontend_stats.bodies_computed == 1
-  testing.expect_codes(
-    list_package_diagnostics(second.frontend.diagnostics, package: "app"),
-    expected: [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedFunction)],
-  )
-  let _ = own store.close()
-}
-
-test "incremental check reports unused import and unused dependency when last use is removed"
-  uses Panic, RunForever
-{
-  var store = open_memory_store()
-  let dep_source = """
-    public fn provide_value(value: Int64) -> Int64 {
-      value
-    }
-
-    """
-  let app_v1 = """
-    use dep
-
-    public fn caller(value: Int64) -> Int64 {
-      dep.provide_value(value)
-    }
-
-    public fn unrelated(value: Int64) -> Int64 {
-      value
-    }
-
-    """
-  let app_v2 = """
-    use dep
-
-    public fn caller(value: Int64) -> Int64 {
-      value
-    }
-
-    public fn unrelated(value: Int64) -> Int64 {
-      value
-    }
-
-    """
-  let database_context = make_database_context(workspace_root: "/workspace/incremental-unused-import")
-  let packages_v1 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("dep", text: dep_source),
-    make_source_package("app", text: app_v1, dependencies: ["dep"]),
-  ]
-  let first = run_mir_database_check(mut store, packages_v1, target: "app", database_context: database_context)
-  assert first.frontend_stats.bodies_computed == 3
-  testing.expect_no_diagnostics(list_package_diagnostics(first.frontend.diagnostics, package: "app"))
-  assert first.frontend.problems.is_empty()
-
-  let packages_v2 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("dep", text: dep_source),
-    make_source_package("app", text: app_v2, dependencies: ["dep"]),
-  ]
-  let second = run_mir_database_check(mut store, packages_v2, target: "app", database_context: database_context)
-  assert second.frontend_stats.bodies_loaded == 2
-  assert second.frontend_stats.bodies_computed == 1
-  testing.expect_codes(
-    list_package_diagnostics(second.frontend.diagnostics, package: "app"),
-    expected: [diagnostic.Code.Resolve(diagnostic.ResolveCode.UnusedImport)],
-  )
-  assert !second.frontend.problems.is_empty()
-  let _ = own store.close()
-}
-
-test "incremental check reports unused parameter when function stops being passed as a function value"
-  uses Panic, RunForever
-{
-  var store = open_memory_store()
-  let source_v1 = """
-    public fn ignore_second(first: Int64, second: Int64) -> Int64 {
-      first
-    }
-
-    public fn select_callback() -> fn(Int64, Int64) -> Int64 {
-      ignore_second
-    }
-
-    """
-  let source_v2 = """
-    public fn ignore_second(first: Int64, second: Int64) -> Int64 {
-      first
-    }
-
-    public fn select_callback() -> fn(Int64, Int64) -> Int64 {
-      fn(first: Int64, second: Int64) {
-        let _ = second
-        first
-      }
-    }
-
-    """
-  let database_context = make_database_context(workspace_root: "/workspace/incremental-unused-param")
-  let packages_v1 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v1),
-  ]
-  let first = run_mir_database_check(mut store, packages_v1, target: "app", database_context: database_context)
-  assert first.frontend_stats.bodies_computed == 2
-  testing.expect_no_diagnostics(list_package_diagnostics(first.frontend.diagnostics, package: "app"))
-
-  let packages_v2 = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: source_v2),
-  ]
-  let second = run_mir_database_check(mut store, packages_v2, target: "app", database_context: database_context)
-  assert second.frontend_stats.bodies_loaded == 1
-  assert second.frontend_stats.bodies_computed == 1
-  testing.expect_codes(
-    list_package_diagnostics(second.frontend.diagnostics, package: "app"),
-    expected: [diagnostic.Code.Usage(diagnostic.UsageCode.UnusedParameter)],
-  )
-  let _ = own store.close()
-}
-
-test "inference and usage warnings are never lost on subsequent warm runs"
-  uses Panic, RunForever
-{
-  var store = open_memory_store()
-  let app_source = """
-    public fn clean(value: Int64) -> Int64 {
-      value
-    }
-
-    public fn unused_local(value: Int64) -> Int64 {
-      let extra: Int64 = 1
-      value
-    }
-
-    public fn redundant_arm(flag: Bool) -> Int64 {
-      match flag {
-        true => 1
-        false => 2
-        _ => 3
-      }
-    }
-
-    """
-  let database_context = make_database_context(workspace_root: "/workspace/incremental-warnings")
-  let packages = [
-    make_source_package("standard", text: clean_source),
-    make_source_package("app", text: app_source),
-  ]
-
-  let first = run_mir_database_check(mut store, packages, target: "app", database_context: database_context)
-  assert first.frontend_stats.bodies_loaded == 0
-  assert first.frontend_stats.bodies_computed == 3
-  testing.expect_codes(
-    list_package_diagnostics(first.frontend.diagnostics, package: "app"),
-    expected: [
-      diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-      diagnostic.Code.Usage(diagnostic.UsageCode.UnusedVariable),
-    ],
-  )
-
-  let second = run_mir_database_check(mut store, packages, target: "app", database_context: database_context)
-  assert second.frontend_stats.bodies_loaded == 1
-  assert second.frontend_stats.bodies_computed == 2
-  assert second.mir_stats == MirDatabaseStats(mir_loaded: 1, mir_computed: 2)
-  testing.expect_codes(
-    list_package_diagnostics(second.frontend.diagnostics, package: "app"),
-    expected: [
-      diagnostic.Code.Patterns(diagnostic.PatternsCode.UnreachableArm),
-      diagnostic.Code.Usage(diagnostic.UsageCode.UnusedVariable),
-    ],
-  )
   let _ = own store.close()
 }
 
@@ -2435,7 +2147,7 @@ fn expect_app_prover_codes(
     database_context: make_database_context(workspace_root: "/workspace/${workspace_name}"),
   )
   testing.expect_codes(
-    list_package_diagnostics(checked.reported, package: "app").filter(fn(item) { !(item.code is Usage(_)) }),
+    list_package_diagnostics(checked.reported, package: "app"),
     expected: expected,
   )
   let _ = own store.close()

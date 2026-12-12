@@ -1,0 +1,314 @@
+use support.path
+use syntax
+use syntax.walk
+use type_checker.infer
+use type_checker.interface
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+type BindingRemoval =
+  | Wildcard
+  | FieldWildcard
+  | FieldDeletion
+  | EveryAlternative
+  derives Equal
+
+type BindingSite(is_var: Bool, is_refutable_position: Bool)
+
+type CollectedBinding(
+  name: syntax.Node[syntax.Name],
+  removal: BindingRemoval,
+  site: BindingSite,
+)
+
+type UnusedBindingCollector(
+  bindings: List[CollectedBinding],
+  assigned: List[UInt64],
+)
+
+fn visit_pattern_bindings(
+  bindings: mut List[CollectedBinding],
+  site: BindingSite,
+  written: syntax.Node[syntax.Pattern],
+) {
+  match written.syntax {
+    Binding(name) => mut bindings.push(
+      CollectedBinding(
+        name: name.copy(),
+        removal: BindingRemoval.Wildcard,
+        site: site,
+      ),
+    )
+    Variant(fields: Some(fields), ..) | Record(fields) =>
+      visit_pattern_field_bindings(mut bindings, site, fields)
+    Tuple(patterns) | Alternatives(patterns) => {
+      for pattern in patterns {
+        visit_pattern_bindings(mut bindings, site, pattern)
+      }
+    }
+    _ => {}
+  }
+}
+
+fn visit_pattern_field_bindings(
+  bindings: mut List[CollectedBinding],
+  site: BindingSite,
+  fields: List[syntax.Node[syntax.PatternField]],
+) {
+  let has_rest = fields.any(fn(field) { field.syntax is Rest })
+  let has_several_fields = fields.count_where(fn(field) { !(field.syntax is Rest) }) > 1
+  for index in 0..fields.length() {
+    let has_following = index + 1 < fields.length()
+    match fields[index].syntax {
+      Field(inner) => match inner.syntax {
+        Binding(name) if has_following && has_rest => mut bindings.push(
+          CollectedBinding(
+            name: name.copy(),
+            removal: BindingRemoval.FieldDeletion,
+            site: site,
+          ),
+        )
+        Binding(name) if has_rest || has_several_fields => mut bindings.push(
+          CollectedBinding(
+            name: name.copy(),
+            removal: BindingRemoval.FieldWildcard,
+            site: site,
+          ),
+        )
+        _ => visit_pattern_bindings(mut bindings, site, inner)
+      }
+      NamedField(pattern: inner, ..) => visit_pattern_bindings(mut bindings, site, inner)
+      Rest => {}
+    }
+  }
+}
+
+impl walk.Visitor for UnusedBindingCollector {
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression]) {
+    let refutable = BindingSite(is_var: false, is_refutable_position: true)
+    let irrefutable = BindingSite(is_var: false, is_refutable_position: false)
+    match expression.syntax {
+      Is(pattern, ..) => visit_pattern_bindings(mut self.bindings, site: refutable, written: pattern)
+      Lambda(parameters, ..) => {
+        for parameter in parameters {
+          visit_pattern_bindings(mut self.bindings, site: irrefutable, written: parameter.pattern)
+        }
+      }
+      Match(arms, ..) => {
+        for arm in arms {
+          for pattern in arm.syntax.patterns {
+            visit_pattern_bindings(mut self.bindings, site: refutable, written: pattern)
+          }
+        }
+      }
+      Quantified(binder: BinderIn(pattern, ..), ..) =>
+        visit_pattern_bindings(mut self.bindings, site: irrefutable, written: pattern)
+      _ => {}
+    }
+  }
+
+  fn visit_statement(mut self, statement: syntax.Node[syntax.Statement]) {
+    let irrefutable = BindingSite(is_var: false, is_refutable_position: false)
+    match statement.syntax {
+      Let(is_var, pattern, else_block, ..) => {
+        let site = BindingSite(is_var: is_var, is_refutable_position: else_block is Some(_))
+        visit_pattern_bindings(mut self.bindings, site, pattern)
+      }
+      For(pattern, ..) => visit_pattern_bindings(mut self.bindings, site: irrefutable, written: pattern)
+      Assignment(target, operator: Assign, ..) => {
+        if target.syntax is ValueName(last) | ItemReference(name: last, ..) {
+          mut self.assigned.push(last.id.number())
+        }
+      }
+      _ => {}
+    }
+  }
+}
+
+fn find_shadowed_module_constant(
+  interface_table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  module_path: path.ModulePath,
+  name: String,
+  expected_type: types.Type,
+) -> Option[names.DefinitionId] {
+  let Some(constant) = declaration_table.find_id(path.ItemPath.Top(module_path: module_path.copy(), name: name.copy())) else {
+    return None
+  }
+  match interface_table.find_interface(constant) {
+    Some(ConstantInterface(constant_interface)) if constant_interface.type == expected_type => Some(constant)
+    _ => None
+  }
+}
+
+fn describe_constant_qualification(item_path: path.ItemPath) -> String {
+  match item_path {
+    Top(module_path, name) => match path.list_module_parts(module_path).last() {
+      Some(alias) => "import `${path.show_module(module_path)}` and write `${alias}.${name}`"
+      None => "write `${path.show(item_path)}`"
+    }
+    _ => "write `${path.show(item_path)}`"
+  }
+}
+
+fn may_be_constant_pattern(occurrence: CollectedBinding) -> Bool {
+  occurrence.site.is_refutable_position && occurrence.removal is Wildcard
+}
+
+fn find_shadow_candidate_type(
+  local_types: List[Option[types.Type]],
+  occurrences: List[CollectedBinding],
+) -> Option[types.Type] {
+  if occurrences.is_empty() {
+    return None
+  }
+  for occurrence in occurrences {
+    if !may_be_constant_pattern(occurrence) {
+      return None
+    }
+  }
+  let first = occurrences[0]
+  match local_types.get(first.name.id.number()) {
+    Some(Some(expected_type)) => Some(expected_type.copy())
+    _ => None
+  }
+}
+
+fn read_first_alternative(
+  targets: List[Option[resolve.Target]],
+  binding_ids: Set[UInt64],
+  start_id: UInt64,
+) -> UInt64
+  uses RunForever
+{
+  var current = start_id
+  while current < targets.length() && binding_ids.contains(current) {
+    match targets[current] {
+      Some(Local(first)) if first.number() != current => current = first.number()
+      _ => break
+    }
+  }
+  current
+}
+
+fn describe_binding_removal(name: String, removal: BindingRemoval) -> String {
+  match removal {
+    Wildcard => "replace with `_`".copy()
+    FieldWildcard => "match with `${name}: _`"
+    FieldDeletion => "remove it since `..` matches remaining fields".copy()
+    EveryAlternative => "remove it from every pattern alternative".copy()
+  }
+}
+
+public fn check_unused_variables(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  interface_table: interface.InterfaceTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic, RunForever
+{
+  var findings: List[Finding] = []
+  for definition_id in list_written_definitions(declaration_table, packages) {
+    if !resolutions.contains(definition_id) {
+      continue
+    }
+    let Some(checked) = inferences.find_checked(definition_id) else {
+      continue
+    }
+    let declaration = declaration_table.read_declaration(definition_id)
+    let definition = file_table.read_definition(definition_id)
+    let targets = resolutions.read_resolved(definition_id).names
+    let local_types = checked.tables.local_types
+    let count = targets.length()
+    var collector = UnusedBindingCollector(bindings: [], assigned: [])
+    walk.walk_definition(mut collector, definition)
+    var binding_ids: Set[UInt64] = Set.with_capacity(collector.bindings.length())
+    var var_ids: Set[UInt64] = Set.with_capacity(0)
+    for binding in collector.bindings {
+      mut binding_ids.insert(binding.name.id.number())
+      if binding.site.is_var {
+        mut var_ids.insert(binding.name.id.number())
+      }
+    }
+    var assigned_ids: Set[UInt64] = Set.with_capacity(0)
+    var written_ids: Set[UInt64] = Set.with_capacity(0)
+    for node_id in collector.assigned {
+      if node_id < count && targets[node_id] is Some(Local(binding_id)) {
+        if var_ids.contains(binding_id.number()) {
+          mut assigned_ids.insert(node_id)
+          mut written_ids.insert(binding_id.number())
+        }
+      }
+    }
+    var used_ids: Set[UInt64] = Set.with_capacity(collector.bindings.length())
+    for index in 0..count {
+      if targets[index] is Some(Local(local_id)) {
+        if !(binding_ids.contains(index) || assigned_ids.contains(index)) {
+          mut used_ids.insert(local_id.number())
+        }
+      }
+    }
+    var later_alternatives: Map[UInt64, List[CollectedBinding]] = Map.with_capacity(8)
+    for binding in collector.bindings {
+      let first = read_first_alternative(targets, binding_ids, binding.name.id.number())
+      if first != binding.name.id.number() {
+        mut later_alternatives.get_or_insert(first, default: []).push(binding.copy())
+      }
+    }
+    let source_path = read_source_path(file_table, declaration_table, definition_id)
+    for binding in collector.bindings {
+      let name = binding.name
+      if name.id.number() < count
+        && targets[name.id.number()] is Some(Binding)
+        && !used_ids.contains(name.id.number())
+      {
+        let message = if written_ids.contains(name.id.number()) {
+          "variable `${name.syntax.text}` is assigned but never read"
+        } else {
+          var occurrences: List[CollectedBinding] = [binding.copy()]
+          if later_alternatives.get(name.id.number()) is Some(alternatives) {
+            mut occurrences.append_items(alternatives)
+          }
+          let removal = if occurrences.length() > 1 {
+            BindingRemoval.EveryAlternative
+          } else {
+            binding.removal
+          }
+          let constant = match find_shadow_candidate_type(local_types, occurrences) {
+            Some(expected_type) => match find_shadowed_module_constant(
+              interface_table,
+              declaration_table,
+              declaration.module_path,
+              name.syntax.text,
+              expected_type,
+            ) {
+              Some(_) => Some(path.ItemPath.Top(module_path: declaration.module_path.copy(), name: name.syntax.text.copy()))
+              None => None
+            }
+            None => None
+          }
+          match own constant {
+            Some(target) =>
+              "unused variable `${name.syntax.text}`; bare names in patterns bind variables, ${describe_constant_qualification(target)} to match the constant"
+            None =>
+              "unused variable `${name.syntax.text}`; ${describe_binding_removal(name.syntax.text, removal)}"
+          }
+        }
+        mut findings.push(
+          Finding(
+            lint: Lint.UnusedVariable,
+            source_path: source_path.copy(),
+            own message,
+            primary: Label(span: file_table.locate(definition_id, node: name.id), text: ""),
+            secondary: [],
+          ),
+        )
+      }
+    }
+  }
+  findings
+}

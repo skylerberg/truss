@@ -1,0 +1,64 @@
+test "an unused let binding is reported with wildcard advice"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run() -> Int64 {
+      let extra = 1
+      2
+    }
+
+    """
+  expect_finding(text, Lint.UnusedVariable, at: "extra", says: ["unused variable `extra`; replace with `_`"])
+}
+
+test "a var that is assigned but never read is reported as unread"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run() -> Int64 {
+      var total = 0
+      total = 1
+      2
+    }
+
+    """
+  expect_finding(text, Lint.UnusedVariable, at: "total", says: ["variable `total` is assigned but never read"])
+}
+
+test "an unused pattern binding named like a module constant suggests qualifying the constant"
+  uses Panic, RunForever
+{
+  let text = """
+    public type Maybe = Present(value: Int64) | Empty
+
+    let lucky: Int64 = 7
+
+    public fn check(drawn: Maybe) -> Int64 {
+      match drawn {
+        Present(lucky) => 2
+        Empty => 0
+      }
+    }
+
+    """
+  expect_finding(
+    text,
+    Lint.UnusedVariable,
+    at: "lucky",
+    occurrence: 2,
+    says: ["unused variable `lucky`; bare names in patterns bind variables", "write `app.lucky` to match the constant"],
+  )
+}
+
+test "a used variable is not reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run() -> Int64 {
+      let value = 1
+      value
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedVariable)
+}

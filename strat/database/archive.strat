@@ -56,7 +56,7 @@ type SourceMirRow(
   mir: Option[List[UInt8]],
   tree_body: Option[List[UInt8]],
   contract: Option[List[UInt8]],
-  body_facts: Option[List[UInt8]],
+  instantiations: Option[List[UInt8]],
 )
 
 type SourceDependencyEdgeRow(
@@ -263,7 +263,7 @@ fn read_source_package_bundle_in_tx(
   )?
   let mir_rows = query_all_checked(
     mut source,
-    sql: "SELECT def_id, mir_hash, mir, tree_body, contract, body_facts FROM declaration_mir WHERE package_id = ?1",
+    sql: "SELECT def_id, mir_hash, mir, tree_body, contract, instantiations FROM declaration_mir WHERE package_id = ?1",
     arguments: [source_pkg_arg.copy()],
     read: fn(row) {
       Ok(
@@ -273,7 +273,7 @@ fn read_source_package_bundle_in_tx(
           mir: row_optional_blob(row, column: 2)?,
           tree_body: row_optional_blob(row, column: 3)?,
           contract: row_optional_blob(row, column: 4)?,
-          body_facts: row_optional_blob(row, column: 5)?,
+          instantiations: row_optional_blob(row, column: 5)?,
         ),
       )
     },
@@ -427,7 +427,7 @@ fn write_package_bundle_in_tx(
 
   for row in bundle.mir_rows {
     let _ = mut target.execute(
-      "INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, body_facts) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      "INSERT INTO declaration_mir (package_id, def_id, mir_hash, mir, tree_body, contract, instantiations) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
       arguments: [
         target_pkg_arg.copy(),
         definition_id_value(row.definition_id),
@@ -435,7 +435,7 @@ fn write_package_bundle_in_tx(
         optional_blob_value(row.mir),
         optional_blob_value(row.tree_body),
         optional_blob_value(row.contract),
-        optional_blob_value(row.body_facts),
+        optional_blob_value(row.instantiations),
       ],
     )?
   }

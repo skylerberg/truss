@@ -109,7 +109,6 @@ public type ResolveCode =
   | UnknownModule
   | NotVisible
   | DuplicateImport
-  | UnusedImport
   | IntrinsicImport
   | ShadowedName
   | DuplicateDefinition
@@ -225,27 +224,12 @@ public type TypesCode =
   | TestProvidesRealCapability
   | DuplicateTestProvider
   | CyclicTestProvider
+  | SelfComparison
   derives Equal, Hash
 
 public type PatternsCode =
   | NotCovered
-  | UnreachableArm
-  | UnreachableAlternative
   | Refutable
-  derives Equal, Hash
-
-public type UsageCode =
-  | UnusedVariable
-  | UnusedParameter
-  | UnusedFunction
-  | UnusedConstant
-  | UnusedField
-  | UnusedType
-  | TestOnlyDefinition
-  | UnusedCapability
-  | UnmodifiedPart
-  | UnreachableCode
-  | SelfComparison
   derives Equal, Hash
 
 public type OwnershipCode =
@@ -317,7 +301,6 @@ public type Code =
   | Resolve(code: ResolveCode)
   | Types(code: TypesCode)
   | Patterns(code: PatternsCode)
-  | Usage(code: UsageCode)
   | Ownership(code: OwnershipCode)
   | Capabilities(code: CapabilitiesCode)
   | Package(code: PackageCode)
@@ -435,7 +418,6 @@ fn name_resolve_code(code: ResolveCode) -> view String {
     UnknownModule => "unknown_module"
     NotVisible => "not_visible"
     DuplicateImport => "duplicate_import"
-    UnusedImport => "unused_import"
     IntrinsicImport => "intrinsic_import"
     ShadowedName => "shadowed_name"
     DuplicateDefinition => "duplicate_definition"
@@ -553,31 +535,14 @@ fn name_types_code(code: TypesCode) -> view String {
     TestProvidesRealCapability => "test_provides_real_capability"
     DuplicateTestProvider => "duplicate_test_provider"
     CyclicTestProvider => "cyclic_test_provider"
+    SelfComparison => "self_comparison"
   }
 }
 
 fn name_patterns_code(code: PatternsCode) -> view String {
   match code {
     NotCovered => "not_covered"
-    UnreachableArm => "unreachable_arm"
-    UnreachableAlternative => "unreachable_alternative"
     Refutable => "refutable"
-  }
-}
-
-fn name_usage_code(code: UsageCode) -> view String {
-  match code {
-    UnusedVariable => "unused_variable"
-    UnusedParameter => "unused_parameter"
-    UnusedFunction => "unused_function"
-    UnusedConstant => "unused_constant"
-    UnusedField => "unused_field"
-    UnusedType => "unused_type"
-    TestOnlyDefinition => "test_only_definition"
-    UnusedCapability => "unused_capability"
-    UnmodifiedPart => "unmodified_part"
-    UnreachableCode => "unreachable_code"
-    SelfComparison => "self_comparison"
   }
 }
 
@@ -659,7 +624,6 @@ public fn Code.name(self) -> String {
     Resolve(code) => "resolve.${name_resolve_code(code)}"
     Types(code) => "types.${name_types_code(code)}"
     Patterns(code) => "patterns.${name_patterns_code(code)}"
-    Usage(code) => "usage.${name_usage_code(code)}"
     Ownership(code) => "ownership.${name_ownership_code(code)}"
     Capabilities(code) => "capabilities.${name_capabilities_code(code)}"
     Package(code) => "package.${name_package_code(code)}"
@@ -668,26 +632,11 @@ public fn Code.name(self) -> String {
   }
 }
 
-public type Severity = Error | Warning
-  derives Equal, Hash
-
-fn Severity.show(self) -> view String {
-  match self {
-    Error => "error"
-    Warning => "warning"
-  }
-}
-
-fn Severity.is_error(self) -> Bool {
-  self is Error
-}
-
 public type DiagnosticNote[Span](span: Span, message: String)
   derives Equal
 
 public type Diagnostic[Span](
   code: Code,
-  severity: Severity,
   message: String,
   span: Span,
   notes: List[DiagnosticNote[Span]],
@@ -698,14 +647,9 @@ public fn make_diagnostic[Span](
   code: Code,
   span: own Span,
   message: own String,
-  severity: Severity = Severity.Error,
   notes: own List[DiagnosticNote[Span]] = [],
 ) -> Diagnostic[Span] {
-  Diagnostic(code, severity, own message, own span, own notes)
-}
-
-public fn Diagnostic[Span].is_error(self) -> Bool {
-  self.severity.is_error()
+  Diagnostic(code, own message, own span, own notes)
 }
 
 public fn sort_by_start(diagnostics: own List[Diagnostic[source.Span]]) -> List[Diagnostic[source.Span]] {
@@ -722,18 +666,12 @@ public fn select_shown(diagnostics: own List[Diagnostic[source.Span]]) -> List[D
     return shown
   }
   let hidden = mut shown.split_off(at: shown_limit)
-  let severity = if hidden.any(fn(diagnostic) { diagnostic.is_error() }) {
-    Severity.Error
-  } else {
-    Severity.Warning
-  }
   let position = shown[shown.length() - 1].span.stop
   mut shown.push(
     make_diagnostic(
       Code.TooManyDiagnostics,
       span: source.make_zero_width(position),
       message: "${hidden.length()} more diagnostics omitted",
-      severity: severity,
     ),
   )
   shown
@@ -748,15 +686,9 @@ public fn show_count(count: UInt64, singular: String, plural: String) -> String 
 }
 
 let bold_style: console.Style = console.Style(bold: true)
+let error_style: console.Style = console.Style(foreground: Some(console.Color.Red), bold: true)
 let margin_style: console.Style = console.Style(foreground: Some(console.Color.Blue), bold: true)
 let note_style: console.Style = console.Style(foreground: Some(console.Color.Cyan), bold: true)
-
-fn choose_severity_style(severity: Severity) -> console.Style {
-  match severity {
-    Error => console.Style(foreground: Some(console.Color.Red), bold: true)
-    Warning => console.Style(foreground: Some(console.Color.Yellow), bold: true)
-  }
-}
 
 fn paint(is_colored: Bool, style: console.Style, text: String) -> String {
   if is_colored {
@@ -766,8 +698,8 @@ fn paint(is_colored: Bool, style: console.Style, text: String) -> String {
   }
 }
 
-public fn paint_severity(is_colored: Bool, severity: Severity, text: String) -> String {
-  paint(is_colored, choose_severity_style(severity), text)
+public fn paint_error(is_colored: Bool, text: String) -> String {
+  paint(is_colored, error_style, text)
 }
 
 fn pad_line_number(line: UInt64, width: UInt64) -> String {
@@ -967,8 +899,8 @@ public fn render(is_colored: Bool, file: source.Source, diagnostic: Diagnostic[s
   var buffer = ""
   let header_code = paint(
     is_colored,
-    choose_severity_style(diagnostic.severity),
-    text: "${diagnostic.severity.show()}[${diagnostic.code.name()}]",
+    error_style,
+    text: "error[${diagnostic.code.name()}]",
   )
   let header_message = paint(is_colored, style: bold_style, text: ": ${diagnostic.message}")
   mut buffer.push("${header_code}${header_message}\n")
@@ -980,7 +912,7 @@ public fn render(is_colored: Bool, file: source.Source, diagnostic: Diagnostic[s
       diagnostic.span,
       gutter_width,
       marker: "^",
-      marker_style: choose_severity_style(diagnostic.severity),
+      marker_style: error_style,
     ),
   )
 
@@ -1018,7 +950,7 @@ public fn to_json_object(file: source.Source, diagnostic: Diagnostic[source.Span
   let notes = diagnostic.notes.map(fn(note) {
     "{\"span\":${encode_json_span(file, note.span)},\"message\":${json.quote(note.message)}}"
   }).join(",")
-  "{\"path\":${json.quote(file.path)},\"code\":${json.quote(diagnostic.code.name())},\"severity\":${json.quote(diagnostic.severity.show())},\"message\":${json.quote(diagnostic.message)},\"span\":${encode_json_span(file, diagnostic.span)},\"notes\":[${notes}]}"
+  "{\"path\":${json.quote(file.path)},\"code\":${json.quote(diagnostic.code.name())},\"severity\":\"error\",\"message\":${json.quote(diagnostic.message)},\"span\":${encode_json_span(file, diagnostic.span)},\"notes\":[${notes}]}"
 }
 
 public type NodeRange[Node](first: Node, rest: List[Node])
@@ -1046,7 +978,6 @@ public type DescriptionNote[Node](location: Location[Node], message: List[Piece[
 
 public type Description[Node](
   code: Code,
-  severity: Severity,
   location: Location[Node],
   message: List[Piece[Node]],
   notes: List[DescriptionNote[Node]],
@@ -1057,10 +988,9 @@ public fn make_description[Node](
   code: Code,
   location: own Location[Node],
   message: own List[Piece[Node]],
-  severity: Severity = Severity.Error,
   notes: own List[DescriptionNote[Node]] = [],
 ) -> Description[Node] {
-  Description(code, severity, own location, own message, own notes)
+  Description(code, own location, own message, own notes)
 }
 
 public fn make_description_note[Node](
@@ -1176,7 +1106,6 @@ public fn render_with[Node](
     description.code,
     source.Span(start: primary.start, stop: primary.stop),
     own message,
-    description.severity,
     own notes,
   )
 }

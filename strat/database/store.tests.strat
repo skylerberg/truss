@@ -2258,7 +2258,7 @@ test "a MIR write of a declaration dirty at the MIR stage removes the stored par
     includes_mir: true,
     includes_trees: true,
   ).expect("leaf mir") == [
-    MirRecord(definition_id: chain.callee_id, mir: Some(bytes("mir-leaf")), tree_body: None, contract: None, body_facts: None),
+    MirRecord(definition_id: chain.callee_id, mir: Some(bytes("mir-leaf")), tree_body: None, contract: None),
   ]
 
   own store.close().expect("close store")
@@ -2592,7 +2592,7 @@ test "sync_package refreshes last_used_at only after a day when dependencies are
   own store.close().expect("close store")
 }
 
-test "list_clean_body_facts requires trees only when requested and write_mir merges split columns on clean rows"
+test "list_clean_instantiations requires trees only when requested and write_mir merges split columns on clean rows"
   uses Panic, RunForever
 {
   var store = Store.open_memory().expect("open store")
@@ -2610,14 +2610,14 @@ test "list_clean_body_facts requires trees only when requested and write_mir mer
       definition_id,
       mir_hash: bytes("mh-1"),
       mir: Some(bytes("mir-run")),
-      body_facts: Some(bytes("facts-run")),
+      instantiations: Some(bytes("facts-run")),
     ),
   ]).expect("write mir without trees")
 
-  assert mut store.list_clean_body_facts(app.package_id, requires_trees: false).expect("facts without trees") == [
+  assert mut store.list_clean_instantiations(app.package_id, requires_trees: false).expect("facts without trees") == [
     StageBlob(definition_id, blob: bytes("facts-run")),
   ]
-  assert mut store.list_clean_body_facts(app.package_id, requires_trees: true).expect("facts with trees").is_empty()
+  assert mut store.list_clean_instantiations(app.package_id, requires_trees: true).expect("facts with trees").is_empty()
 
   let _ = mut store.write_mir([
     MirWrite(
@@ -2629,7 +2629,7 @@ test "list_clean_body_facts requires trees only when requested and write_mir mer
     ),
   ]).expect("merge trees onto clean mir row")
 
-  assert mut store.list_clean_body_facts(app.package_id, requires_trees: true).expect("facts after merge") == [
+  assert mut store.list_clean_instantiations(app.package_id, requires_trees: true).expect("facts after merge") == [
     StageBlob(definition_id, blob: bytes("facts-run")),
   ]
   assert mut store.list_clean_mir_for_ids(
@@ -2643,7 +2643,6 @@ test "list_clean_body_facts requires trees only when requested and write_mir mer
       mir: Some(bytes("mir-run")),
       tree_body: Some(bytes("tree-run")),
       contract: Some(bytes("contract-run")),
-      body_facts: None,
     ),
   ]
 

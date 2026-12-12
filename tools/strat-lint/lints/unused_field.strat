@@ -1,0 +1,122 @@
+use standard_library.well_known
+use support.path
+use type_checker.core
+use type_checker.core_walk
+use type_checker.infer
+use type_checker.names
+use type_checker.types
+
+type ReadField(owner: names.DefinitionId, field: types.FieldIndex)
+  derives Equal, Hash, Ordered
+
+type FieldAccessCollector(
+  accessed_fields: List[ReadField],
+  assigned_fields: List[ReadField],
+)
+
+fn find_record_owner(type_value: types.Type) -> Option[names.DefinitionId] {
+  match types.strip_view(types.strip_mut(type_value)) {
+    Declared(definition, ..) => Some(definition)
+    _ => None
+  }
+}
+
+fn find_field_of_place(place: core.Place) -> Option[ReadField] {
+  match place {
+    Field(base, field, ..) => find_record_owner(core_walk.compute_place_type(base)).map(fn(owner) { ReadField(owner, field) })
+    Local(..) | Constant(..) | Element(..) | Range(..) | Deref(..) | Temporary(_) => None
+  }
+}
+
+impl core_walk.Visitor for FieldAccessCollector {
+  fn visit_statement(mut self, statement: core.Statement) {
+    if statement.kind is Assign(target, ..) && find_field_of_place(target) is Some(written_field) {
+      mut self.assigned_fields.push(written_field)
+    }
+  }
+
+  fn visit_place(mut self, place: core.Place) {
+    if place is Field(..) && find_field_of_place(place) is Some(accessed_field) {
+      mut self.accessed_fields.push(accessed_field)
+    }
+  }
+
+  fn visit_pattern(mut self, pattern: core.Pattern) {
+    if pattern.kind is Record(fields) && find_record_owner(pattern.pattern_type) is Some(owner) {
+      for field_pattern in fields {
+        if !(field_pattern.pattern.kind is Wildcard) {
+          mut self.accessed_fields.push(ReadField(owner, field: field_pattern.field))
+        }
+      }
+    }
+  }
+}
+
+fn list_read_fields(accessed: List[ReadField], assigned: List[ReadField]) -> List[ReadField] {
+  var read_fields = accessed.copy()
+  for written_field in assigned {
+    if read_fields.index_of(written_field) is Some(position) {
+      let _ = mut read_fields.remove_at(position)
+    }
+  }
+  mut read_fields.sort_unique()
+  read_fields
+}
+
+fn is_checked_record(declaration: names.Declaration) -> Bool {
+  declaration.kind is Type
+    && !names.is_public(declaration.visibility)
+    && !declaration.is_derived
+    && well_known.of_path(declaration.item_path) is None
+}
+
+public fn check_unused_fields(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic
+{
+  var findings: List[Finding] = []
+  for package in packages {
+    let declarations = declaration_table.list_package_declarations(package)
+    var read_fields: Set[ReadField] = Set.with_capacity(64)
+    for declaration in declarations {
+      if inferences.find_checked(declaration.id) is Some(checked) {
+        var collector = FieldAccessCollector(accessed_fields: [], assigned_fields: [])
+        core_walk.walk_definition(mut collector, checked.form)
+        for read_field in list_read_fields(collector.accessed_fields, assigned: collector.assigned_fields) {
+          if declaration_table.locate_package(read_field.owner) == package {
+            mut read_fields.insert(read_field)
+          }
+        }
+      }
+    }
+    for declaration in declarations {
+      if !is_checked_record(declaration) {
+        continue
+      }
+      let TypeDefinition(body: Fields(fields), clauses, ..) = file_table.read_definition(declaration.id).syntax else {
+        continue
+      }
+      if clauses.any(fn(clause) { clause.syntax is Derives(_) }) {
+        continue
+      }
+      for index, field in fields.enumerate() {
+        if !read_fields.contains(ReadField(owner: declaration.id, field: types.FieldIndex(index: index))) {
+          mut findings.push(
+            Finding(
+              lint: Lint.UnusedField,
+              source_path: read_source_path(file_table, declaration_table, declaration.id),
+              message: "unused field `${field.syntax.name.syntax.text}`; nothing in its package reads it",
+              primary: Label(span: file_table.locate(declaration.id, node: field.syntax.name.id), text: ""),
+              secondary: [],
+            ),
+          )
+        }
+      }
+    }
+  }
+  findings
+}

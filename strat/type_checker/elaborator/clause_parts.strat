@@ -28,7 +28,6 @@ type ElaboratedPart(
 )
 
 type ResolvedPart(
-  origin: source.NodeId,
   position: UInt64,
   field_path: List[types.FieldIndex],
   is_elements: Bool,
@@ -229,7 +228,6 @@ fn finalize_clause_parts(
         if resolve_field_indices(table, mut output.has_missing_type, current.root_type, current.field_names) is Some(field_path) {
           mut resolved_parts.push(
             ResolvedPart(
-              origin: current.origin,
               position: current.position,
               own field_path,
               is_elements: current.is_elements,
@@ -249,10 +247,10 @@ fn elaborate_modifies(
   output: mut ElaborationOutput,
   parameters: List[ClauseParameter],
   clauses: List[syntax.Node[syntax.Clause]],
-) -> List[interface.ModifiesEntry]
+) -> List[types.Modified]
   uses Panic
 {
-  var all_entries: List[interface.ModifiesEntry] = []
+  var all_parts: List[types.Modified] = []
   for clause in clauses {
     if clause.syntax is Modifies(entries) {
       var elaborated_parts: List[ElaboratedPart] = []
@@ -315,17 +313,14 @@ fn elaborate_modifies(
       }
       if all_ok {
         for part in finalize_clause_parts(table, mut output, elaborated_parts, is_views: false) {
-          mut all_entries.push(
-            interface.ModifiesEntry(
-              origin: part.origin,
-              part: types.Modified(position: part.position, field_path: own part.field_path, is_elements: part.is_elements),
-            ),
+          mut all_parts.push(
+            types.Modified(position: part.position, field_path: own part.field_path, is_elements: part.is_elements),
           )
         }
       }
     }
   }
-  all_entries
+  all_parts
 }
 
 fn elaborate_views(

@@ -199,7 +199,6 @@ test "a cyclic associated type constraint on generic bounds fails termination ch
       self_capabilities: [],
       bounds: [ParameterBounds(parameter: param, bounds: [own cyclic_bound])],
     ),
-    modifies: [],
     written_types: Map.with_capacity(0),
     written_conditions: Map.with_capacity(0),
     written_capabilities: Map.with_capacity(0),

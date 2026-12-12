@@ -49,14 +49,12 @@ public type DatabaseFrontendOutcome =
 type StoredResolution(
   resolved: resolve.Resolved,
   holes: List[resolve.Hole],
-  used_imports: List[String],
 )
   derives serialization.Deserialize
 
 type StoredResolutionView(
   resolved: view resolve.Resolved,
   holes: view List[resolve.Hole],
-  used_imports: view List[String],
 )
   derives serialization.Serialize
 
@@ -153,7 +151,6 @@ type PrepareDatabaseOutcome =
 
 type FrontendStages(
   resolutions: resolve.ResolutionTable,
-  used_imports: Map[names.DefinitionId, List[String]],
   interface_table: interface.InterfaceTable,
   stats: DatabaseStats,
 )
@@ -1200,7 +1197,6 @@ fn load_clean_inventory_and_checked_resolutions(
   session: DatabaseSession,
   dirty_set: Set[names.DefinitionId],
   resolutions: mut resolve.ResolutionTable,
-  used_imports: mut Map[names.DefinitionId, List[String]],
 ) -> Result[CleanStageInventory, sqlite.Error]
   uses RunForever
 {
@@ -1235,7 +1231,6 @@ fn load_clean_inventory_and_checked_resolutions(
                 holes: own stored_resolution.holes,
               ),
             )
-            mut used_imports.insert(entry.definition_id, own stored_resolution.used_imports)
             mut clean_checked_resolutions.insert(entry.definition_id)
           }
         }
@@ -1904,7 +1899,6 @@ fn persist_computed_definitions(
   declaration_table: names.DeclarationTable,
   member_table: names.MemberTable,
   resolutions: resolve.ResolutionTable,
-  used_imports: Map[names.DefinitionId, List[String]],
   interface_table: interface.InterfaceTable,
   computed_ids: List[names.DefinitionId],
 ) -> Result[List[database.PackageDeclaration], sqlite.Error]
@@ -1922,7 +1916,6 @@ fn persist_computed_definitions(
     let stored_resolution = StoredResolutionView(
       resolved: resolved_definition.resolved,
       holes: resolved_definition.holes,
-      used_imports: used_imports.get(definition_id).unwrap_or([]),
     )
     let Some(stored_interface) = find_stored_interface(interface_table, definition_id) else {
       Panic.crash("Frontend database: ${definition_id} was checked and has no interface to store")
@@ -2077,14 +2070,12 @@ fn run_resolve_and_interfaces_in_database(
 
   report_progress(Progress.Activity(text: "loading resolutions and interfaces"))
   var resolutions = resolve.ResolutionTable.empty()
-  var used_imports: Map[names.DefinitionId, List[String]] = Map.with_capacity(checked_ids.length())
   var interface_table = interface.InterfaceTable.empty()
   let clean_inventory = match load_clean_inventory_and_checked_resolutions(
     mut store,
     session,
     dirty_set,
     mut resolutions,
-    mut used_imports,
   ) {
     Ok(inventory) => own inventory
     Err(error) => return DatabaseStagesOutcome.StageStoreError(own error)
@@ -2132,7 +2123,6 @@ fn run_resolve_and_interfaces_in_database(
   if !dirty_ids.is_empty() {
     if resolve_definitions_into(
       mut resolutions,
-      mut used_imports,
       symbol_table,
       package_graph,
       file_table,
@@ -2227,7 +2217,6 @@ fn run_resolve_and_interfaces_in_database(
       }
       if resolve_definitions_into(
         mut resolutions,
-        mut used_imports,
         symbol_table,
         package_graph,
         file_table,
@@ -2301,7 +2290,6 @@ fn run_resolve_and_interfaces_in_database(
       declaration_table,
       member_table,
       resolutions,
-      used_imports,
       interface_table,
       computed_ids: dirty_ids,
     ) {
@@ -2331,7 +2319,6 @@ fn run_resolve_and_interfaces_in_database(
   DatabaseStagesOutcome.Ready(
     FrontendStages(
       own resolutions,
-      own used_imports,
       own interface_table,
       stats: DatabaseStats(
         resolved_loaded: loaded,

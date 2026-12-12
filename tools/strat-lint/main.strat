@@ -246,6 +246,7 @@ fn run_lint(
         frontend.file_table,
         frontend.declaration_table,
         frontend.member_table,
+        frontend.resolutions,
         frontend.interface_table,
         frontend.inferences,
         target_packages,
@@ -309,7 +310,71 @@ fn run_lint(
       frontend.inferences,
       target_packages,
     )
-    UnusedImport => lints.check_unused_imports(frontend.file_table, frontend.diagnostics, target_packages)
+    UnusedImport => lints.check_unused_imports(
+      frontend.package_graph,
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.interface_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnusedDependency => lints.check_unused_dependencies(
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      list_project_packages(sources.packages, target_packages),
+      sources.manifests,
+    )
+    UnusedDefinition => lints.check_unused_definitions(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      target_packages,
+    )
+    UnusedParameter => lints.check_unused_parameters(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.inferences,
+      target_packages,
+    )
+    UnusedField => lints.check_unused_fields(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnusedVariable => lints.check_unused_variables(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.resolutions,
+      frontend.interface_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnreachableCode => lints.check_unreachable_code(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnusedCapability => lints.check_unused_capabilities(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.interface_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnreachablePattern => lints.check_unreachable_patterns(
+      frontend.file_table,
+      frontend.declaration_table,
+      frontend.interface_table,
+      frontend.inferences,
+      target_packages,
+    )
+    UnmodifiedPart => lints.check_unmodified_parts(frontend, mut mir_table, target_packages)
   }
 }
 
@@ -342,11 +407,9 @@ fn render_errors(sources: List[pipeline.SourceFile], reported: List[pipeline.Rep
 {
   var rendered = ""
   for item in reported {
-    if item.diagnostic.is_error() {
-      for reported_source in sources {
-        if reported_source.file == item.file {
-          mut rendered.push(diagnostic.render(is_colored, file: reported_source.file_source, diagnostic: item.diagnostic))
-        }
+    for reported_source in sources {
+      if reported_source.file == item.file {
+        mut rendered.push(diagnostic.render(is_colored, file: reported_source.file_source, diagnostic: item.diagnostic))
       }
     }
   }

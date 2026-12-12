@@ -1,0 +1,322 @@
+use standard_library.well_known
+use support.path
+use support.source
+use type_checker.core
+use type_checker.core_walk
+use type_checker.infer
+use type_checker.names
+use type_checker.resolve
+
+type BodyUsesCollector(uses: List[names.DefinitionId])
+
+fn record_pattern_constant(used: mut List[names.DefinitionId], constant: core.PatternConstant) {
+  if constant is NamedConstant(constant: named) {
+    mut used.push(named)
+  }
+}
+
+fn record_range_bound(used: mut List[names.DefinitionId], bound: core.RangeBound) {
+  if bound is ConstantBound(constant) {
+    mut used.push(constant)
+  }
+}
+
+impl core_walk.Visitor for BodyUsesCollector {
+  fn visit_callee(mut self, callee: core.Callee) {
+    if callee.target is Function(callee: target, ..) {
+      mut self.uses.push(target)
+    }
+  }
+
+  fn visit_expression(mut self, expression: core.Expression) {
+    if expression.kind is FunctionValue(function, ..) {
+      mut self.uses.push(function)
+    }
+  }
+
+  fn visit_place(mut self, place: core.Place) {
+    if place is Constant(constant, ..) {
+      mut self.uses.push(constant)
+    }
+  }
+
+  fn visit_pattern(mut self, pattern: core.Pattern) {
+    match pattern.kind {
+      Literal(constant) => record_pattern_constant(mut self.uses, constant)
+      EqualTo(value, ..) => record_pattern_constant(mut self.uses, value)
+      Range(start, stop, ..) => {
+        record_range_bound(mut self.uses, start)
+        record_range_bound(mut self.uses, stop)
+      }
+      Wildcard | Bind(..) | Variant(..) | Record(_) | Tuple(_) | Alternatives(_) => {}
+    }
+  }
+}
+
+fn list_body_uses(form: core.Definition) -> List[names.DefinitionId] {
+  var collector = BodyUsesCollector(uses: [])
+  core_walk.walk_definition(mut collector, form)
+  var uses = own collector.uses
+  mut uses.sort_unique()
+  uses
+}
+
+type DefinitionUse =
+  | Used
+  | UsedOnlyByTests
+  | Unused(is_named: Bool)
+  derives Equal, Hash
+
+type ClassifiedDefinitionUse(
+  declaration: names.Declaration,
+  use_status: DefinitionUse,
+)
+
+fn must_be_used(declaration: names.Declaration) -> Bool {
+  let is_visible_outside_package = match declaration.visibility {
+    Public | PublicOpaque => true
+    Private | Internal => false
+  }
+  let is_checked_kind = match declaration.kind {
+    Function | Method | Constant | MemberConstant | Type => true
+    Trait | Capability | Theorem | Impl | Test | TestProvide | LawProof => false
+  }
+  !is_visible_outside_package
+    && declaration.container is None
+    && well_known.of_path(declaration.item_path) is None
+    && !path.is_entry_point(declaration.item_path)
+    && is_checked_kind
+}
+
+fn name_checked_definition_kind(declaration: names.Declaration) -> view String {
+  match declaration.kind {
+    Constant | MemberConstant => "constant"
+    Type => "type"
+    _ => "function"
+  }
+}
+
+fn list_test_files(file_table: names.FileTable, declarations: List[names.Declaration]) -> Set[names.FileId]
+  uses Panic
+{
+  var test_files: Set[names.FileId] = Set.with_capacity(8)
+  for declaration in declarations {
+    if file_table.read_file(declaration.file).file_path.is_test_file() {
+      mut test_files.insert(declaration.file)
+    }
+  }
+  test_files
+}
+
+fn find_owner_type_path(item_path: path.ItemPath) -> Option[path.ItemPath] {
+  match item_path {
+    Method(owner, ..) | MemberConstant(owner, ..) | Default(owner, ..) | LawProof(owner, ..) => match owner {
+      Impl(for_type, ..) => Some(for_type.copy())
+      _ => Some(owner.copy())
+    }
+    Impl(for_type, ..) => Some(for_type.copy())
+    Top(..) | Test(..) | TestProvide(..) | Unresolved(..) => None
+  }
+}
+
+fn is_real_implementation(declaration: names.Declaration) -> Bool {
+  declaration.kind is Impl && well_known.is_system_module(declaration.module_path)
+}
+
+fn find_referenced_definition(target: Option[resolve.Target]) -> Option[names.DefinitionId] {
+  match target {
+    Some(Definition(definition, ..)) => Some(definition)
+    Some(Variant(type_definition, ..)) => Some(type_definition)
+    _ => None
+  }
+}
+
+fn list_type_references(
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  declarations: List[names.Declaration],
+) -> Map[names.DefinitionId, List[names.DefinitionId]]
+  uses Panic
+{
+  var references: Map[names.DefinitionId, List[names.DefinitionId]] = Map.with_capacity(declarations.length())
+  for declaration in declarations {
+    if !resolutions.contains(declaration.id) {
+      continue
+    }
+    let ignored_owner_type = if must_be_used(declaration) || is_real_implementation(declaration) {
+      None
+    } else {
+      match find_owner_type_path(declaration.item_path) {
+        Some(owner_path) => declaration_table.find_id(owner_path)
+        None => None
+      }
+    }
+    var named_types: List[names.DefinitionId] = resolutions.read_resolved(declaration.id).names.filter_map(fn(target) {
+      if find_referenced_definition(target) is Some(referenced)
+        && referenced != declaration.id
+        && ignored_owner_type != Some(referenced)
+        && declaration_table.find_declaration(referenced) is Some(referenced_declaration)
+        && referenced_declaration.kind is Type {
+        Some(referenced)
+      } else {
+        None
+      }
+    })
+    mut named_types.sort_unique()
+    mut references.insert(declaration.id, own named_types)
+  }
+  references
+}
+
+fn list_used_definitions(
+  body_uses: Map[names.DefinitionId, List[names.DefinitionId]],
+  type_references: Map[names.DefinitionId, List[names.DefinitionId]],
+  definition_id: names.DefinitionId,
+) -> List[names.DefinitionId] {
+  var used = match body_uses.get(definition_id) {
+    Some(entries) => entries.copy()
+    None => []
+  }
+  if type_references.get(definition_id) is Some(named_types) {
+    mut used.append_items(named_types)
+  }
+  used
+}
+
+fn list_reachable_definitions(
+  body_uses: Map[names.DefinitionId, List[names.DefinitionId]],
+  type_references: Map[names.DefinitionId, List[names.DefinitionId]],
+  roots: own List[names.DefinitionId],
+) -> Set[names.DefinitionId]
+  uses RunForever
+{
+  var queue = own roots
+  var reachable: Set[names.DefinitionId] = Set.with_capacity(64)
+  var cursor: UInt64 = 0
+  while cursor < queue.length() {
+    let current = queue[cursor]
+    cursor += 1
+    if mut reachable.insert_new(current) {
+      for next in list_used_definitions(body_uses, type_references, current) {
+        if !reachable.contains(next) {
+          mut queue.push(next)
+        }
+      }
+    }
+  }
+  reachable
+}
+
+fn classify_definition_uses(
+  body_uses: Map[names.DefinitionId, List[names.DefinitionId]],
+  type_references: Map[names.DefinitionId, List[names.DefinitionId]],
+  test_files: Set[names.FileId],
+  declarations: List[names.Declaration],
+) -> List[ClassifiedDefinitionUse]
+  uses RunForever
+{
+  var named_by_another: Set[names.DefinitionId] = Set.with_capacity(64)
+  var used_by_production: List[names.DefinitionId] = []
+  var used_by_tests: List[names.DefinitionId] = []
+
+  for declaration in declarations {
+    let is_root = !must_be_used(declaration)
+    let is_in_test_file = test_files.contains(declaration.file)
+    for used in list_used_definitions(body_uses, type_references, declaration.id) {
+      if declaration.id != used {
+        mut named_by_another.insert(used)
+      }
+      if is_root && is_in_test_file {
+        mut used_by_tests.push(used)
+      } else if is_root {
+        mut used_by_production.push(used)
+      }
+    }
+  }
+
+  let reached_by_production = list_reachable_definitions(body_uses, type_references, own used_by_production)
+  let reached_by_tests = list_reachable_definitions(body_uses, type_references, own used_by_tests)
+
+  var classified: List[ClassifiedDefinitionUse] = List.with_capacity(declarations.length())
+  for declaration in declarations {
+    let is_reached_by_tests = reached_by_tests.contains(declaration.id)
+    let use_status = if !must_be_used(declaration)
+      || reached_by_production.contains(declaration.id)
+      || (is_reached_by_tests && test_files.contains(declaration.file))
+    {
+      DefinitionUse.Used
+    } else if is_reached_by_tests {
+      DefinitionUse.UsedOnlyByTests
+    } else {
+      DefinitionUse.Unused(is_named: named_by_another.contains(declaration.id))
+    }
+    mut classified.push(ClassifiedDefinitionUse(declaration: declaration.copy(), use_status))
+  }
+  mut classified.sort_by_stable(fn(left, right) {
+    left.declaration.item_path.compare(right.declaration.item_path)
+  })
+  classified
+}
+
+fn locate_definition_name(file_table: names.FileTable, definition_id: names.DefinitionId) -> source.Span
+  uses Panic
+{
+  let node_id = match file_table.read_definition(definition_id).syntax {
+    Function(definition: function_definition, ..) => names.extract_signature_name(function_definition.signature).id
+    MethodDeclaration(signature) => names.extract_signature_name(signature).id
+    Constant(name, ..) => match name {
+      PlainName(plain_name) | MemberName(name: plain_name, ..) => plain_name.id
+    }
+    TypeDefinition(name, ..) => name.id
+    _ => return file_table.locate_first_node(definition_id)
+  }
+  file_table.locate(definition_id, node: node_id)
+}
+
+public fn check_unused_definitions(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic, RunForever
+{
+  var findings: List[Finding] = []
+  for package in packages {
+    let declarations = declaration_table.list_package_declarations(package)
+    var body_uses: Map[names.DefinitionId, List[names.DefinitionId]] = Map.with_capacity(declarations.length())
+    for declaration in declarations {
+      if inferences.find_checked(declaration.id) is Some(checked) {
+        mut body_uses.insert(declaration.id, value: list_body_uses(checked.form))
+      }
+    }
+    let type_references = list_type_references(declaration_table, resolutions, declarations)
+    let test_files = list_test_files(file_table, declarations)
+    for use_entry in classify_definition_uses(body_uses, type_references, test_files, declarations) {
+      let declaration = use_entry.declaration
+      let noun = name_checked_definition_kind(declaration)
+      let shown = path.show(declaration.item_path)
+      let message = match use_entry.use_status {
+        Used => continue
+        Unused(is_named) => if is_named {
+          "unused ${noun} `${shown}`; only referenced by unused definitions"
+        } else {
+          "unused ${noun} `${shown}`"
+        }
+        UsedOnlyByTests =>
+          "${noun} `${shown}` is used only by tests; move it into a test file"
+      }
+      mut findings.push(
+        Finding(
+          lint: Lint.UnusedDefinition,
+          source_path: read_source_path(file_table, declaration_table, declaration.id),
+          own message,
+          primary: Label(span: locate_definition_name(file_table, declaration.id), text: ""),
+          secondary: [],
+        ),
+      )
+    }
+  }
+  findings
+}

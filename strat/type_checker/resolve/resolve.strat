@@ -143,7 +143,7 @@ fn list_types_with_variant(
 type VariantOwner(definition: names.DefinitionId, name: String)
 
 type DefinitionOutcome =
-  | Clean(definition: ResolvedDefinition, used_imports: List[String])
+  | Clean(definition: ResolvedDefinition)
   | Failed(diagnostics: List[front_diagnostics.ResolveDiagnostic])
 
 fn resolve_definition(
@@ -228,14 +228,11 @@ fn resolve_definition(
     )
   }
   if state.diagnostics.is_empty() && !state.has_unresolved {
-    var used_imports = own state.used_imports
-    mut used_imports.sort()
     DefinitionOutcome.Clean(
       definition: ResolvedDefinition(
         resolved: Resolved(names: own state.names, brackets: own state.brackets),
         holes: own state.holes,
       ),
-      own used_imports,
     )
   } else {
     DefinitionOutcome.Failed(diagnostics: own state.diagnostics)
@@ -244,7 +241,6 @@ fn resolve_definition(
 
 public fn resolve_into(
   resolutions: mut ResolutionTable,
-  used_imports: mut Map[names.DefinitionId, List[String]],
   symbol_table: names.SymbolTable,
   package_graph: names.PackageGraph,
   file_table: names.FileTable,
@@ -276,8 +272,7 @@ public fn resolve_into(
       declaration,
       visible_packages,
     ) {
-      Clean(definition, used_imports: definition_imports) => {
-        mut used_imports.insert(definition_id, own definition_imports)
+      Clean(definition) => {
         if !has_failed {
           mut resolutions.insert(definition_id, own definition)
         }
@@ -304,7 +299,6 @@ public fn list_import_diagnostics(
   symbol_table: names.SymbolTable,
   module_path: path.ModulePath,
   dependencies: List[path.Package],
-  used: Option[Set[String]],
   imports: List[names.ImportEntry],
 ) -> List[front_diagnostics.ImportDiagnostic] {
   var diagnostics: List[front_diagnostics.ImportDiagnostic] = []
@@ -342,13 +336,6 @@ public fn list_import_diagnostics(
           item: span,
           last: last.copy(),
           module_path: module_path.copy(),
-        ),
-      )
-    } else if used is Some(used_names) && !used_names.contains(last) {
-      mut diagnostics.push(
-        front_diagnostics.ImportDiagnostic.UnusedImport(
-          item: span,
-          module_path: import_entry.module_path.copy(),
         ),
       )
     }

@@ -1,0 +1,43 @@
+test "a statement after return is reported as unreachable"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run() -> Int64 {
+      return 1
+      let dead = 2
+      dead
+    }
+
+    """
+  expect_finding(text, Lint.UnreachableCode, at: "let dead = 2", says: ["unreachable code"])
+}
+
+test "a statement after a diverging call is reported as unreachable"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn fail() -> Int64
+      uses Panic
+    {
+      Panic.crash("boom")
+      1
+    }
+
+    """
+  expect_finding(text, Lint.UnreachableCode, at: "1", says: ["unreachable code"])
+}
+
+test "a reachable block produces no findings"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn run(flag: Bool) -> Int64 {
+      if flag {
+        return 1
+      }
+      2
+    }
+
+    """
+  expect_no_findings(text, Lint.UnreachableCode)
+}

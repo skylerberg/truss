@@ -1,0 +1,116 @@
+use support.path
+use support.source
+use syntax
+use syntax.walk
+use type_checker.infer
+use type_checker.names
+
+fn statement_diverges(tables: infer.PublishedTables, written: syntax.Node[syntax.Statement]) -> Bool {
+  match written.syntax {
+    Expression(value) | Let(value, ..) | Assignment(value, ..) =>
+      tables.types.get(value.id.number()) is Some(Some(Never))
+    While(condition, body, ..) => match condition.syntax {
+      True => !walk.contains_break(body)
+      _ => false
+    }
+    Concurrent(body) =>
+      body.syntax.statements.any(fn(statement) { statement_diverges(tables, statement) })
+    _ => false
+  }
+}
+
+fn check_block_unreachable(
+  tables: infer.PublishedTables,
+  unreachable_nodes: mut List[source.NodeId],
+  written: syntax.Node[syntax.Block],
+) {
+  let count = written.syntax.statements.length()
+  if count < 2 {
+    return
+  }
+  for index in 0..(count - 1) {
+    if statement_diverges(tables, written.syntax.statements[index]) {
+      mut unreachable_nodes.push(written.syntax.statements[index + 1].id)
+      return
+    }
+  }
+}
+
+type UnreachableCodeChecker(
+  tables: view infer.PublishedTables,
+  unreachable_nodes: List[source.NodeId],
+)
+
+impl walk.Visitor for UnreachableCodeChecker {
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression]) {
+    match expression.syntax {
+      Block(block) | Lambda(body: block, ..) | Provide(body: block, ..) =>
+        check_block_unreachable(self.tables, mut self.unreachable_nodes, block)
+      If(then_block, else_block, ..) => {
+        check_block_unreachable(self.tables, mut self.unreachable_nodes, then_block)
+        if else_block is Some(block) {
+          check_block_unreachable(self.tables, mut self.unreachable_nodes, block)
+        }
+      }
+      _ => {}
+    }
+  }
+
+  fn visit_statement(mut self, statement: syntax.Node[syntax.Statement]) {
+    match statement.syntax {
+      For(body, ..) | While(body, ..) | Proof(body) =>
+        check_block_unreachable(self.tables, mut self.unreachable_nodes, body)
+      Let(else_block: Some(block), ..) =>
+        check_block_unreachable(self.tables, mut self.unreachable_nodes, block)
+      _ => {}
+    }
+  }
+}
+
+public fn check_unreachable_code(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic
+{
+  var findings: List[Finding] = []
+  for definition_id in list_written_definitions(declaration_table, packages) {
+    let Some(checked) = inferences.find_checked(definition_id) else {
+      continue
+    }
+    let definition = file_table.read_definition(definition_id)
+    var unreachable_nodes: List[source.NodeId] = []
+    match definition.syntax {
+      Function(definition: function_definition, ..) =>
+        check_block_unreachable(checked.tables, mut unreachable_nodes, function_definition.body)
+      Test(body, ..) | TestProvide(body, ..) | Theorem(body, ..) | LawProof(body, ..) =>
+        check_block_unreachable(checked.tables, mut unreachable_nodes, body)
+      Trait(members, ..) => {
+        for member in members {
+          if member.syntax is Law(law_definition) {
+            check_block_unreachable(checked.tables, mut unreachable_nodes, law_definition.body)
+          }
+        }
+      }
+      _ => {}
+    }
+    var checker = UnreachableCodeChecker(tables: checked.tables, unreachable_nodes: [])
+    walk.walk_definition(mut checker, definition)
+    mut unreachable_nodes.append(own checker.unreachable_nodes)
+    let source_path = read_source_path(file_table, declaration_table, definition_id)
+    for node_id in unreachable_nodes {
+      mut findings.push(
+        Finding(
+          lint: Lint.UnreachableCode,
+          source_path: source_path.copy(),
+          message: "unreachable code".copy(),
+          primary: Label(span: file_table.locate(definition_id, node: node_id), text: ""),
+          secondary: [],
+        ),
+      )
+    }
+  }
+  findings
+}

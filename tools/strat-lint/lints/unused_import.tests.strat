@@ -17,3 +17,44 @@ test "an import that the file uses is not reported"
 {
   expect_no_findings("use standard.text\n\nfn f(name: text.String) -> text.String {\n  name\n}\n", Lint.UnusedImport)
 }
+
+test "an aliased import that nothing uses is reported"
+  uses Panic, RunForever
+{
+  let text = "use standard.text as t\n\nfn f() -> Int64 {\n  1\n}\n"
+  expect_finding(text, Lint.UnusedImport, at: "use standard.text as t", says: ["nothing in this file uses the module that `use standard.text as t` imports"])
+}
+
+test "an import used only for a trait method call is not reported"
+  uses Panic, RunForever
+{
+  let ext_text = """
+    public trait Doubled {
+      fn doubled(self) -> Int64
+    }
+
+    impl Doubled for Int64 {
+      fn doubled(self) -> Int64 {
+        self
+      }
+    }
+
+    """
+  let app_text = """
+    use ext
+
+    public fn run(value: Int64) -> Int64 {
+      value.doubled()
+    }
+
+    """
+  let packages = make_packages(
+    [TestedFile(package: "ext", modules: [], text: ext_text.copy()), make_app_file(app_text)],
+    dependencies: [TestedDependency(dependent: "app", dependency: "ext", capabilities: [])],
+  )
+  let frontend = check_packages(packages)
+  let findings = list_tested_findings(frontend, packages, manifests: []).filter(fn(finding) {
+    finding.lint is UnusedImport && finding.source_path == "app/main.strat"
+  })
+  assert findings.is_empty()
+}

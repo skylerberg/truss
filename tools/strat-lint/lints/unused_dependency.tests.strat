@@ -1,0 +1,64 @@
+use support.path
+use support.source
+
+fn list_dependency_findings(
+  files: List[TestedFile],
+  dependencies: List[TestedDependency],
+  manifest_text: String,
+) -> List[Finding]
+  uses Panic, RunForever
+{
+  let packages = make_packages(files, dependencies)
+  let frontend = check_packages(packages)
+  let manifests = [
+    ManifestSource(
+      package: path.Package(parts: ["app"]),
+      file_source: source.Source.create("app/strat.toml", text: manifest_text.copy()),
+    ),
+  ]
+  list_tested_findings(frontend, packages, manifests).filter(fn(finding) { finding.lint is UnusedDependency })
+}
+
+test "a dependency that nothing in the package uses is reported at its manifest line"
+  uses Panic, RunForever
+{
+  let manifest_text = "[package]\nname = \"app\"\nstrat = \"0.1\"\n\n[dependencies]\ndep = []\n"
+  let findings = list_dependency_findings(
+    [TestedFile(package: "dep", modules: [], text: "public fn helper() -> Int64 { 1 }\n"), make_app_file("public fn run() -> Int64 { 1 }\n")],
+    dependencies: [TestedDependency(dependent: "app", dependency: "dep", capabilities: [])],
+    manifest_text: manifest_text,
+  )
+  expect_finding_in(findings, manifest_text, at: "dep = []", says: ["unused dependency `dep` in `app`"])
+}
+
+test "a dependency called by a function or used via a trait method is not reported"
+  uses Panic, RunForever
+{
+  let dep_text = """
+    public trait Doubled {
+      fn doubled(self) -> Int64
+    }
+
+    impl Doubled for Int64 {
+      fn doubled(self) -> Int64 {
+        self
+      }
+    }
+
+    """
+  let app_text = """
+    use dep
+
+    public fn run(value: Int64) -> Int64 {
+      value.doubled()
+    }
+
+    """
+  let manifest_text = "[package]\nname = \"app\"\nstrat = \"0.1\"\n\n[dependencies]\ndep = []\n"
+  let findings = list_dependency_findings(
+    [TestedFile(package: "dep", modules: [], text: dep_text.copy()), make_app_file(app_text)],
+    dependencies: [TestedDependency(dependent: "app", dependency: "dep", capabilities: [])],
+    manifest_text: manifest_text,
+  )
+  assert findings.is_empty()
+}

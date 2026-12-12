@@ -1,0 +1,182 @@
+use standard_library.well_known
+use support.path
+use support.source
+use syntax
+use syntax.walk
+use type_checker.core
+use type_checker.core_walk
+use type_checker.infer
+use type_checker.names
+use type_checker.resolve
+
+type FunctionValueCollector(values: Set[names.DefinitionId])
+
+impl core_walk.Visitor for FunctionValueCollector {
+  fn visit_expression(mut self, expression: core.Expression) {
+    if expression.kind is FunctionValue(function, ..) {
+      mut self.values.insert(function)
+    }
+  }
+}
+
+fn list_function_values(
+  file_table: names.FileTable,
+  inferences: infer.InferenceTable,
+) -> Set[names.DefinitionId] {
+  var collector = FunctionValueCollector(values: Set.with_capacity(64))
+  for definition_id in file_table.list_ids() {
+    if inferences.find_checked(definition_id) is Some(checked) {
+      core_walk.walk_definition(mut collector, checked.form)
+    }
+  }
+  collector.values
+}
+
+fn has_fixed_parameters(
+  declaration_table: names.DeclarationTable,
+  function_values: Set[names.DefinitionId],
+  declaration: names.Declaration,
+) -> Bool {
+  !is_checked_parameter_function(
+    declaration_table.find_contracted_operation(declaration.id) is Some(_),
+    function_values,
+    declaration,
+  )
+}
+
+fn is_checked_parameter_function(
+  is_contracted_operation: Bool,
+  function_values: Set[names.DefinitionId],
+  declaration: names.Declaration,
+) -> Bool {
+  !declaration.is_derived
+    && declaration.container is None
+    && !path.is_entry_point(declaration.item_path)
+    && well_known.of_path(declaration.item_path) is None
+    && well_known.find_method(declaration.item_path) is None
+    && !is_contracted_operation
+    && !function_values.contains(declaration.id)
+}
+
+type ForwardedReadCollector(
+  owner: names.DefinitionId,
+  parameters: List[core.Local],
+  forwarded_reads: Set[source.NodeId],
+)
+
+impl core_walk.Visitor for ForwardedReadCollector {
+  fn visit_expression(mut self, expression: core.Expression) {
+    if expression.kind is Call(call)
+      && call.callee.target is Function(callee, ..)
+      && callee == self.owner
+    {
+      for position, argument in call.arguments.enumerate() {
+        match argument.value {
+          Place(Local(local, origin: Written(node_id), ..)) => {
+            if self.parameters.get(position) == Some(local) {
+              mut self.forwarded_reads.insert(node_id)
+            }
+          }
+          Value(argument_expression) if argument_expression.kind is Use(Local(local, origin: Written(node_id), ..)) => {
+            if self.parameters.get(position) == Some(local) {
+              mut self.forwarded_reads.insert(node_id)
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+  }
+}
+
+fn list_forwarded_reads(owner: names.DefinitionId, form: core.Definition) -> Set[source.NodeId] {
+  let Function(parameters, ..) = form.kind else {
+    return Set.with_capacity(0)
+  }
+  let parameter_locals: List[core.Local] = parameters.map(fn(parameter) { parameter.local.copy() })
+  var collector = ForwardedReadCollector(owner, parameters: own parameter_locals, forwarded_reads: Set.with_capacity(0))
+  core_walk.walk_definition(mut collector, form)
+  collector.forwarded_reads
+}
+
+type ForwardedNameCollector(reads: Set[source.NodeId], names: Set[UInt64])
+
+impl walk.Visitor for ForwardedNameCollector {
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression]) {
+    if expression.syntax is ValueName(name) | TypeName(name) | ItemReference(name, ..) | TypeItemReference(name, ..) {
+      if self.reads.contains(expression.id) {
+        mut self.names.insert(name.id.number())
+      }
+    }
+  }
+}
+
+fn list_forwarded_names(definition: syntax.Node[syntax.Definition], reads: own Set[source.NodeId]) -> Set[UInt64] {
+  if reads.is_empty() {
+    return Set.with_capacity(0)
+  }
+  var collector = ForwardedNameCollector(reads: own reads, names: Set.with_capacity(0))
+  walk.walk_definition(mut collector, definition)
+  collector.names
+}
+
+fn list_read_bindings(resolved_names: List[Option[resolve.Target]], forwarded_names: Set[UInt64]) -> Set[source.NodeId] {
+  var read_bindings: Set[source.NodeId] = Set.with_capacity(resolved_names.length())
+  for index, name in resolved_names.enumerate() {
+    if name is Some(Local(binding)) {
+      if !forwarded_names.contains(index) {
+        mut read_bindings.insert(binding)
+      }
+    }
+  }
+  read_bindings
+}
+
+public fn check_unused_parameters(
+  file_table: names.FileTable,
+  declaration_table: names.DeclarationTable,
+  resolutions: resolve.ResolutionTable,
+  inferences: infer.InferenceTable,
+  packages: List[path.Package],
+) -> List[Finding]
+  uses Panic
+{
+  let function_values = list_function_values(file_table, inferences)
+  var findings: List[Finding] = []
+  for definition_id in list_written_definitions(declaration_table, packages) {
+    let declaration = declaration_table.read_declaration(definition_id)
+    if !is_function_kind(declaration.kind)
+      || has_fixed_parameters(declaration_table, function_values, declaration)
+      || resolutions.has_holes(definition_id)
+      || !resolutions.contains(definition_id)
+    {
+      continue
+    }
+    let definition = file_table.read_definition(definition_id)
+    let Function(definition: function_definition, ..) = definition.syntax else {
+      continue
+    }
+    let forwarded_reads = match inferences.find_checked(definition_id) {
+      Some(checked) => list_forwarded_reads(definition_id, checked.form)
+      None => Set.with_capacity(0)
+    }
+    let read_bindings = list_read_bindings(
+      resolutions.read_resolved(definition_id).names,
+      forwarded_names: list_forwarded_names(definition, reads: own forwarded_reads),
+    )
+    for parameter in function_definition.signature.parameters {
+      if parameter.syntax is NamedParameter(name, ..) && !read_bindings.contains(name.id) {
+        mut findings.push(
+          Finding(
+            lint: Lint.UnusedParameter,
+            source_path: read_source_path(file_table, declaration_table, definition_id),
+            message: "unused parameter `${name.syntax.text}`",
+            primary: Label(span: file_table.locate(definition_id, node: name.id), text: ""),
+            secondary: [],
+          ),
+        )
+      }
+    }
+  }
+  findings
+}

@@ -97,7 +97,6 @@ type WalkState(
   holes: List[Hole],
   diagnostics: List[front_diagnostics.ResolveDiagnostic],
   unknown_type_expression_indices: List[UInt64],
-  used_imports: List[String],
 )
 
 type PathSegment(name: syntax.Node[syntax.Name], is_type: Bool)
@@ -198,7 +197,6 @@ fn create_walk_state(
     holes: [],
     diagnostics: [],
     unknown_type_expression_indices: [],
-    used_imports: [],
   )
 }
 
@@ -241,12 +239,6 @@ fn report_unknown(
       expected: own expected,
     ),
   )
-}
-
-fn note_used_import(used_imports: mut List[String], alias: String) {
-  if !used_imports.contains(alias) {
-    mut used_imports.push(alias.copy())
-  }
 }
 
 fn lookup_import(
@@ -331,17 +323,12 @@ fn resolve_written_path(
 )
   uses Panic
 {
-  match lookup_import(symbol_table, state, alias: first.syntax.text) {
-    Visible(module_path) => {
-      note_used_import(mut state.used_imports, first.syntax.text)
-      if rest.is_empty() {
-        set_target(mut state, first, Target.Module(module_path: module_path.copy()))
-        find_in_module(symbol_table, declaration_table, mut state, module_path, name: last, is_types: is_types)
-        return
-      }
-    }
-    Invisible => note_used_import(mut state.used_imports, first.syntax.text)
-    Absent => {}
+  if lookup_import(symbol_table, state, alias: first.syntax.text) is Visible(module_path)
+    && rest.is_empty()
+  {
+    set_target(mut state, first, Target.Module(module_path: module_path.copy()))
+    find_in_module(symbol_table, declaration_table, mut state, module_path, name: last, is_types: is_types)
+    return
   }
   var covered: List[syntax.Node[syntax.Name]] = [first.copy()]
   var rest_names: List[String] = List.with_capacity(rest.length())
@@ -977,14 +964,12 @@ fn resolve_expression_path(
 {
   match lookup_import(symbol_table, state, alias: first.syntax.text) {
     Visible(module_path) => {
-      note_used_import(mut state.used_imports, first.syntax.text)
       let item = members[0]
       set_target(mut state, first, Target.Module(module_path: module_path.copy()))
       find_in_module(symbol_table, declaration_table, mut state, module_path, name: item.name, is_types: item.is_type)
       return
     }
     Invisible => {
-      note_used_import(mut state.used_imports, first.syntax.text)
       report_missing_module(mut state, first, covered: [first.copy()], suggested_import: None)
       return
     }

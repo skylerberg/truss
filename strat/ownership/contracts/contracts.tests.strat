@@ -245,7 +245,6 @@ test "check_modified_body reports undeclared mutation of a framed parameter fiel
     ],
     parameter_types: [int64_type()],
     parameter_names: ["state"],
-    modifies_entries: [],
     body: body,
   )
   assert found == [

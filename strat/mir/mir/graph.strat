@@ -562,14 +562,6 @@ public fn read_loop_head(body: GraphBody, loop_block: UInt64) -> view LoopHead
   }
 }
 
-fn graph_body_has_todo(body: GraphBody) -> Bool {
-  body.blocks.any(fn(basic) { basic.terminator is Todo })
-}
-
-public fn graph_has_todo(graph: Graph) -> Bool {
-  graph_body_has_todo(graph.body) || graph.lambdas.any(fn(lambda) { graph_body_has_todo(lambda) })
-}
-
 public fn list_graph_changed_places(
   body: GraphBody,
   list_modified: (fn(Callee, UInt64) -> Option[List[types.Modified]] uses generic Granted),

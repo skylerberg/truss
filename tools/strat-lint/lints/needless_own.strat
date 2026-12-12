@@ -5,7 +5,6 @@ use support.path
 use support.source
 use type_checker.interface
 use type_checker.names
-use type_checker.package_checks
 
 type OwnParameter(local: UInt64, origin: source.NodeId, name: String)
 
@@ -122,13 +121,13 @@ public fn check_needless_own(
 ) -> List[Finding]
   uses Panic, RunForever
 {
-  let function_values = package_checks.list_function_values(frontend.inferences)
+  let function_values = list_function_values(frontend.file_table, frontend.inferences)
   var candidates: List[names.DefinitionId] = []
   for function in list_written_definitions(frontend.declaration_table, packages) {
     let declaration = frontend.declaration_table.read_declaration(function)
     if
       !is_function_kind(declaration.kind)
-        || package_checks.has_fixed_parameters(frontend.declaration_table, function_values, declaration)
+        || has_fixed_parameters(frontend.declaration_table, function_values, declaration)
         || interface.is_specification(frontend.interface_table.read_interface(function))
     {
       continue
@@ -145,7 +144,7 @@ public fn check_needless_own(
   for function in candidates {
     if mir_table.find_body_part(function) is Some(Body(code)) && code.graph is Some(graph) {
       let own_parameters = list_own_parameters(graph.body)
-      if own_parameters.is_empty() || mir.graph_has_todo(graph) {
+      if own_parameters.is_empty() || graph_has_todo(graph) {
         continue
       }
       let scope = interface.read_scope(frontend.interface_table, function)

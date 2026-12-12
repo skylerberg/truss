@@ -16,34 +16,23 @@ type ResolvedMethod =
   | TraitMethodResolved(
     trait_reference: types.TraitReference,
     method_info: types.TraitMethod,
-    used_imports: List[String],
   )
 
-type AmbiguousMethod(traits: List[types.TraitReference], used_imports: List[String])
+type AmbiguousMethod(traits: List[types.TraitReference])
 
 type TraitVisibility =
   | VisibleTrait
   | HiddenTrait(visibility: language.HiddenVisibility)
   derives Equal
 
-type TraitProvenance =
-  | AlwaysInScope
-  | Imported(aliases: List[String])
-
-type ScopedTrait(
-  visibility: TraitVisibility,
-  provenance: TraitProvenance,
-)
-
 type DeclaringTrait(
-  scoped: ScopedTrait,
+  visibility: TraitVisibility,
   method_info: types.TraitMethod,
-  is_direct: Bool,
 )
 
 type DirectTraitInterface(
   trait_definition: names.DefinitionId,
-  scoped: ScopedTrait,
+  visibility: TraitVisibility,
   trait_interface: types.TraitInterface,
 )
 
@@ -52,49 +41,13 @@ type SupertraitMethod(
   method_info: types.TraitMethod,
 )
 
-fn copy_provenance(provenance: TraitProvenance) -> TraitProvenance {
-  match provenance {
-    AlwaysInScope => TraitProvenance.AlwaysInScope
-    Imported(aliases) => TraitProvenance.Imported(aliases: aliases.copy())
-  }
-}
-
-fn copy_scoped_trait(scoped: ScopedTrait) -> ScopedTrait {
-  ScopedTrait(visibility: scoped.visibility, provenance: copy_provenance(scoped.provenance))
-}
-
-fn merge_provenance(first: TraitProvenance, second: TraitProvenance) -> TraitProvenance {
-  match first {
-    AlwaysInScope => TraitProvenance.AlwaysInScope
-    Imported(left) => match second {
-      AlwaysInScope => TraitProvenance.AlwaysInScope
-      Imported(right) => {
-        var combined = left.copy()
-        for alias in right {
-          if !combined.contains(alias) {
-            mut combined.push(alias.copy())
-          }
-        }
-        TraitProvenance.Imported(aliases: own combined)
-      }
-    }
-  }
-}
-
 fn add_direct_trait(
-  entries: mut Map[names.DefinitionId, ScopedTrait],
+  entries: mut Map[names.DefinitionId, TraitVisibility],
   trait_definition: names.DefinitionId,
   visibility: TraitVisibility,
-  provenance: TraitProvenance,
 ) {
-  match mut entries.get_mut(trait_definition) {
-    Some(existing) => {
-      existing.provenance = merge_provenance(existing.provenance, provenance)
-    }
-    None => mut entries.insert(
-      trait_definition,
-      value: ScopedTrait(visibility: visibility, provenance: copy_provenance(provenance)),
-    )
+  if !entries.contains_key(trait_definition) {
+    mut entries.insert(trait_definition, value: visibility)
   }
 }
 
@@ -121,27 +74,17 @@ fn collect_direct_traits(
   declaration_table: names.DeclarationTable,
   interface_table: interface.InterfaceTable,
   self_type: types.Type,
-) -> Map[names.DefinitionId, ScopedTrait]
+) -> Map[names.DefinitionId, TraitVisibility]
   uses Panic, RunForever
 {
-  var entries: Map[names.DefinitionId, ScopedTrait] = Map.with_capacity(0)
+  var entries: Map[names.DefinitionId, TraitVisibility] = Map.with_capacity(0)
   for prelude_trait in resolve.prelude_traits() {
-    add_direct_trait(
-      mut entries,
-      trait_definition: prelude_trait,
-      visibility: TraitVisibility.VisibleTrait,
-      provenance: TraitProvenance.AlwaysInScope,
-    )
+    add_direct_trait(mut entries, trait_definition: prelude_trait, visibility: TraitVisibility.VisibleTrait)
   }
   for definition in declaration_table.list_module_definitions(module_path) {
     if declaration_table.find_declaration(definition) is Some(declaration) {
       if declaration.kind is Trait && !declaration.is_duplicate {
-        add_direct_trait(
-          mut entries,
-          trait_definition: definition,
-          visibility: TraitVisibility.VisibleTrait,
-          provenance: TraitProvenance.AlwaysInScope,
-        )
+        add_direct_trait(mut entries, trait_definition: definition, visibility: TraitVisibility.VisibleTrait)
       }
     }
   }
@@ -156,12 +99,7 @@ fn collect_direct_traits(
         }
         if impl_in_home && !entries.contains_key(entry.trait_definition) {
           if lookup_trait_visibility(module_path, declaration_table, entry.trait_definition) is Some(visibility) {
-            add_direct_trait(
-              mut entries,
-              trait_definition: entry.trait_definition,
-              visibility: visibility,
-              provenance: TraitProvenance.AlwaysInScope,
-            )
+            add_direct_trait(mut entries, trait_definition: entry.trait_definition, visibility: visibility)
           }
         }
       }
@@ -182,42 +120,12 @@ fn collect_direct_traits(
             None => TraitVisibility.VisibleTrait
             Some(hidden) => TraitVisibility.HiddenTrait(visibility: hidden)
           }
-          add_direct_trait(
-            mut entries,
-            trait_definition: definition,
-            visibility: visibility,
-            provenance: TraitProvenance.Imported(aliases: [import_entry.alias.copy()]),
-          )
+          add_direct_trait(mut entries, trait_definition: definition, visibility: visibility)
         }
       }
     }
   }
   entries
-}
-
-fn needs_supertrait_update(
-  declaring: Map[names.DefinitionId, DeclaringTrait],
-  sub_provenance: TraitProvenance,
-  super_definition: names.DefinitionId,
-) -> Bool {
-  match declaring.get(super_definition) {
-    None => true
-    Some(existing) => match existing.scoped.provenance {
-      AlwaysInScope => false
-      Imported(_) => match sub_provenance {
-        AlwaysInScope => true
-        Imported(_) => !existing.is_direct
-      }
-    }
-  }
-}
-
-fn record_used_imports(used_imports: mut List[String], names_used: List[String]) {
-  for alias in names_used {
-    if !used_imports.contains(alias) {
-      mut used_imports.push(alias.copy())
-    }
-  }
 }
 
 fn read_visible_packages(package: path.Package, visible_packages: mut Option[List[path.Package]], package_graph: names.PackageGraph) -> List[path.Package] {
@@ -731,7 +639,6 @@ fn check_static_member(
   package: path.Package,
   visible_packages: mut Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: mut List[String],
   tables: mut Tables,
   diagnostics: mut List[RecordedDiagnostic],
   unifier: mut Unifier,
@@ -792,7 +699,6 @@ fn check_static_member(
         package,
         mut visible_packages,
         imports,
-        mut used_imports,
         mut tables,
         mut diagnostics,
         mut unifier,
@@ -815,7 +721,6 @@ fn check_static_member(
       package,
       mut visible_packages,
       imports,
-      mut used_imports,
       mut tables,
       mut diagnostics,
       mut unifier,
@@ -854,7 +759,6 @@ fn resolve_static_member_method(
   package: path.Package,
   visible_packages: mut Option[List[path.Package]],
   imports: List[names.ImportEntry],
-  used_imports: mut List[String],
   tables: mut Tables,
   diagnostics: mut List[RecordedDiagnostic],
   unifier: mut Unifier,
@@ -886,20 +790,17 @@ fn resolve_static_member_method(
     value_type,
     name: member.syntax.text,
   ) {
-    Err(ambiguous) => {
-      record_used_imports(mut used_imports, ambiguous.used_imports)
-      Err(
-        fail(
-          mut diagnostics,
-          inference_diagnostics.InferenceDiagnostic.AmbiguousStaticMethod(
-            origin: member.id,
-            type_value: normalize_known(unifier, interface_table, value_type),
-            name: member.syntax.text.copy(),
-            traits: own ambiguous.traits,
-          ),
+    Err(ambiguous) => Err(
+      fail(
+        mut diagnostics,
+        inference_diagnostics.InferenceDiagnostic.AmbiguousStaticMethod(
+          origin: member.id,
+          type_value: normalize_known(unifier, interface_table, value_type),
+          name: member.syntax.text.copy(),
+          traits: own ambiguous.traits,
         ),
-      )
-    }
+      ),
+    )
     Ok(Visible(TypeMethod(definition: method))) => {
       let signature = read_function_signature(interface_table, method)
       let instance = instantiate_signature(
@@ -939,8 +840,7 @@ fn resolve_static_member_method(
         instance,
       )
     }
-    Ok(Visible(TraitMethodResolved(trait_reference, method_info, used_imports: method_imports))) => {
-      record_used_imports(mut used_imports, method_imports)
+    Ok(Visible(TraitMethodResolved(trait_reference, method_info))) =>
       check_trait_method_value(
         mut tables,
         mut diagnostics,
@@ -956,7 +856,6 @@ fn resolve_static_member_method(
         trait_reference,
         method_info,
       )
-    }
     Ok(Visible(ListMethod(definition: method))) => {
       Err(
         fail(
@@ -1205,7 +1104,6 @@ fn check_explicit_type_arguments(
 type TraitMethodCandidate(
   trait_reference: types.TraitReference,
   method_info: types.TraitMethod,
-  used_imports: List[String],
 )
 
 fn list_implemented_trait_lookups(
@@ -1235,12 +1133,12 @@ fn list_implemented_trait_lookups(
   )
   var direct_interfaces: List[DirectTraitInterface] = []
   for trait_definition in direct_traits.keys() {
-    if direct_traits.get(trait_definition) is Some(entry) {
+    if direct_traits.get(trait_definition) is Some(visibility) {
       if interface.find_trait_interface(interface_table, trait_definition) is Some(trait_interface) {
         mut direct_interfaces.push(
           DirectTraitInterface(
             trait_definition: trait_definition,
-            scoped: copy_scoped_trait(entry),
+            visibility,
             trait_interface: trait_interface.copy(),
           ),
         )
@@ -1253,23 +1151,20 @@ fn list_implemented_trait_lookups(
       mut declaring.insert(
         direct.trait_definition,
         value: DeclaringTrait(
-          scoped: copy_scoped_trait(direct.scoped),
+          visibility: direct.visibility,
           method_info: method_info.copy(),
-          is_direct: true,
         ),
       )
     }
   }
   for direct in direct_interfaces {
-    if !(direct.scoped.visibility is VisibleTrait) {
+    if !(direct.visibility is VisibleTrait) {
       continue
     }
     var matching_supertraits: List[SupertraitMethod] = []
     for required in direct.trait_interface.supertraits {
       let super_definition = required.trait_definition
-      if super_definition == direct.trait_definition
-        || !needs_supertrait_update(declaring, direct.scoped.provenance, super_definition)
-      {
+      if super_definition == direct.trait_definition || declaring.contains_key(super_definition) {
         continue
       }
       if interface.find_trait_method(interface_table, super_definition, name) is Some(method_info) {
@@ -1294,20 +1189,13 @@ fn list_implemented_trait_lookups(
     }
     for super_entry in matching_supertraits {
       let super_definition = super_entry.trait_definition
-      match mut declaring.get_mut(super_definition) {
-        Some(existing) => {
-          existing.scoped.provenance = merge_provenance(existing.scoped.provenance, direct.scoped.provenance)
-        }
-        None => if lookup_trait_visibility(module_path, declaration_table, super_definition) is Some(visibility) {
+      if !declaring.contains_key(super_definition) {
+        if lookup_trait_visibility(module_path, declaration_table, super_definition) is Some(visibility) {
           mut declaring.insert(
             super_definition,
             value: DeclaringTrait(
-              scoped: ScopedTrait(
-                visibility: visibility,
-                provenance: copy_provenance(direct.scoped.provenance),
-              ),
+              visibility,
               method_info: super_entry.method_info.copy(),
-              is_direct: false,
             ),
           )
         }
@@ -1337,28 +1225,20 @@ fn list_implemented_trait_lookups(
         checks_conditions,
         visible_packages: Some(visible.copy()),
       ) is Some(_) {
-        match entry.scoped.visibility {
-          VisibleTrait => {
-            let used_imports = match entry.scoped.provenance {
-              AlwaysInScope => []
-              Imported(aliases) => aliases.copy()
-            }
-            mut results.push(
-              names.Lookup.Visible(
-                value: TraitMethodCandidate(
-                  trait_reference: own reference,
-                  method_info: entry.method_info.copy(),
-                  used_imports: own used_imports,
-                ),
+        match entry.visibility {
+          VisibleTrait => mut results.push(
+            names.Lookup.Visible(
+              value: TraitMethodCandidate(
+                trait_reference: own reference,
+                method_info: entry.method_info.copy(),
               ),
-            )
-          }
+            ),
+          )
           HiddenTrait(visibility) => mut results.push(
             names.Lookup.Hidden(
               value: TraitMethodCandidate(
                 trait_reference: own reference,
                 method_info: entry.method_info.copy(),
-                used_imports: [],
               ),
               visibility: visibility,
             ),
@@ -1538,7 +1418,6 @@ fn list_bound_candidates(
           value: TraitMethodCandidate(
             trait_reference: own bound,
             method_info: method_info.copy(),
-            used_imports: [],
           ),
         ),
       )
@@ -1648,13 +1527,8 @@ fn resolve_method(
     }
   }
   if visible_traits.length() >= 2 {
-    var ambiguous: List[types.TraitReference] = []
-    var ambiguous_imports: List[String] = []
-    for candidate in visible_traits {
-      mut ambiguous.push(candidate.trait_reference.copy())
-      mut ambiguous_imports.append_items(candidate.used_imports)
-    }
-    return Err(AmbiguousMethod(traits: own ambiguous, used_imports: own ambiguous_imports))
+    let ambiguous = visible_traits.map(fn(candidate) { candidate.trait_reference.copy() })
+    return Err(AmbiguousMethod(traits: own ambiguous))
   }
   if visible_traits.length() == 1 {
     let single = visible_traits[0].copy()
@@ -1663,7 +1537,6 @@ fn resolve_method(
         value: ResolvedMethod.TraitMethodResolved(
           trait_reference: own single.trait_reference,
           method_info: own single.method_info,
-          used_imports: own single.used_imports,
         ),
       ),
     )
@@ -1706,7 +1579,6 @@ fn resolve_method(
           value: ResolvedMethod.TraitMethodResolved(
             trait_reference: hidden.trait_reference.copy(),
             method_info: hidden.method_info.copy(),
-            used_imports: [],
           ),
           visibility: visibility,
         ),

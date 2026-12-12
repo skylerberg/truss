@@ -1,0 +1,57 @@
+test "an unread parameter is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn pick_first(first: Int64, second: Int64) -> Int64 {
+      first
+    }
+
+    """
+  expect_finding(text, Lint.UnusedParameter, at: "second", says: ["unused parameter `second`"])
+}
+
+test "a parameter only forwarded unchanged to a recursive self-call is reported"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn recurse(done: Bool, unused: Int64) -> Int64
+      uses RunForever
+    {
+      if done {
+        0
+      } else {
+        recurse(true, unused)
+      }
+    }
+
+    """
+  expect_finding(text, Lint.UnusedParameter, at: "unused", says: ["unused parameter `unused`"])
+}
+
+test "a function used as a function value skips unused-parameter findings"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn ignore_second(first: Int64, second: Int64) -> Int64 {
+      first
+    }
+
+    public fn select_callback() -> fn(Int64, Int64) -> Int64 {
+      ignore_second
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedParameter)
+}
+
+test "a function with a todo hole skips unused-parameter findings"
+  uses Panic, RunForever
+{
+  let text = """
+    public fn unfinished(value: Int64) -> Int64 {
+      todo
+    }
+
+    """
+  expect_no_findings(text, Lint.UnusedParameter)
+}

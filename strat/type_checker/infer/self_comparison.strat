@@ -1,0 +1,193 @@
+use standard.math
+use support.language
+use support.source
+use syntax
+use syntax.walk
+use type_checker.inference_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+type ComparedPlace =
+  | SelfPlace
+  | LocalPlace(node_id: source.NodeId)
+  | ConstantPlace(definition: names.DefinitionId)
+  | indirect FieldPlace(base: ComparedPlace, field: types.FieldIndex)
+  | indirect IndexPlace(base: ComparedPlace, key: ComparedIndexKey)
+  derives Equal
+
+type ComparedIndexKey =
+  | LiteralKey(value: math.BigInteger)
+  | PlaceKey(place: ComparedPlace)
+  derives Equal
+
+fn find_named_compared_place(
+  resolved: resolve.Resolved,
+  tables: Tables,
+  value: syntax.Node[syntax.Expression],
+  name: syntax.Node[syntax.Name],
+) -> Option[ComparedPlace] {
+  if tables.resolutions.get(value.id.number()) is Some(Some(LocalValue(local_id))) {
+    return Some(ComparedPlace.LocalPlace(node_id: local_id))
+  }
+  if resolved.find_target(name) is Some(Definition(kind: Constant, definition)) {
+    return Some(ComparedPlace.ConstantPlace(definition: definition))
+  }
+  None
+}
+
+fn find_compared_place(
+  resolved: resolve.Resolved,
+  tables: Tables,
+  value: syntax.Node[syntax.Expression],
+) -> Option[ComparedPlace] {
+  match value.syntax {
+    Parenthesized(inner) => find_compared_place(resolved, tables, value: inner)
+    SelfValue => Some(ComparedPlace.SelfPlace)
+    ValueName(name) | TypeName(name) | ItemReference(name, ..) | TypeItemReference(name, ..) =>
+      find_named_compared_place(resolved, tables, value, name)
+    Member(base, name) | TypeMember(base, name) => {
+      if resolved.find_target(name) is Some(_) {
+        find_named_compared_place(resolved, tables, value, name)
+      } else {
+        match tables.resolutions.get(value.id.number()) {
+          Some(Some(FieldAccess(field, ..))) =>
+            match find_compared_place(resolved, tables, value: base) {
+              Some(place) => Some(ComparedPlace.FieldPlace(base: own place, field: field))
+              None => None
+            }
+          _ => None
+        }
+      }
+    }
+    Bracket(base, items) => {
+      if items.length() == 1 && resolved.find_bracket(value) is Some(Index) {
+        match items[0] {
+          Item(key) => match find_compared_place(resolved, tables, value: base) {
+            Some(place) => match find_compared_index_key(resolved, tables, key) {
+              Some(index) => Some(ComparedPlace.IndexPlace(base: own place, key: own index))
+              None => None
+            }
+            None => None
+          }
+          _ => None
+        }
+      } else {
+        None
+      }
+    }
+    _ => None
+  }
+}
+
+fn find_compared_index_key(
+  resolved: resolve.Resolved,
+  tables: Tables,
+  key: syntax.Node[syntax.Expression],
+) -> Option[ComparedIndexKey] {
+  match key.syntax {
+    Integer(digits) => match math.BigInteger.parse_radix(digits, 10) {
+      Ok(value) => Some(ComparedIndexKey.LiteralKey(value: own value))
+      Err(_) => None
+    }
+    _ => match find_compared_place(resolved, tables, value: key) {
+      Some(place) => Some(ComparedIndexKey.PlaceKey(place: own place))
+      None => None
+    }
+  }
+}
+
+fn check_self_comparison(
+  resolved: resolve.Resolved,
+  tables: Tables,
+  diagnostics: mut List[RecordedDiagnostic],
+  value: syntax.Node[syntax.Expression],
+  comparison: language.Comparison,
+  left: syntax.Node[syntax.Expression],
+  right: syntax.Node[syntax.Expression],
+) {
+  if find_compared_place(resolved, tables, value: left) is Some(left_place) {
+    if find_compared_place(resolved, tables, value: right) is Some(right_place) {
+      if left_place == right_place {
+        let is_float = match tables.types.get(left.id.number()) {
+          Some(Some(value_type)) => types.is_float_type(value_type)
+          _ => false
+        }
+        report(
+          mut diagnostics,
+          inference_diagnostics.InferenceDiagnostic.SelfComparison(
+            comparison: value.id,
+            operand: left.id,
+            operator: comparison,
+            is_float: is_float,
+          ),
+        )
+      }
+    }
+  }
+}
+
+type SelfComparisonChecker(
+  resolved: view resolve.Resolved,
+  tables: view Tables,
+  diagnostics: List[RecordedDiagnostic],
+)
+
+impl walk.Visitor for SelfComparisonChecker {
+  capability Uses = RunForever
+
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression])
+    uses RunForever
+  {
+    if expression.syntax is Binary(operator: Comparison(comparison), left, right, ..) {
+      check_self_comparison(
+        self.resolved,
+        self.tables,
+        mut self.diagnostics,
+        expression,
+        comparison,
+        left,
+        right,
+      )
+    }
+    walk.walk_expression_children(mut self, expression)
+  }
+
+  fn visit_statement(mut self, statement: syntax.Node[syntax.Statement])
+    uses RunForever
+  {
+    match statement.syntax {
+      For(iterable, body, ..) => {
+        mut self.visit_expression(iterable)
+        walk.walk_block(mut self, body)
+      }
+      While(condition, body, ..) => {
+        mut self.visit_expression(condition)
+        walk.walk_block(mut self, body)
+      }
+      Proof(_) => {}
+      _ => walk.walk_statement_children(mut self, statement)
+    }
+  }
+}
+
+fn check_self_comparisons(
+  resolved: resolve.Resolved,
+  tables: Tables,
+  diagnostics: mut List[RecordedDiagnostic],
+  definition: syntax.Node[syntax.Definition],
+)
+  uses RunForever
+{
+  var checker = SelfComparisonChecker(
+    resolved: resolved,
+    tables: tables,
+    diagnostics: [],
+  )
+  match definition.syntax {
+    Function(definition: function_definition, ..) => walk.walk_block(mut checker, function_definition.body)
+    Test(body, ..) | TestProvide(body, ..) => walk.walk_block(mut checker, body)
+    _ => {}
+  }
+  mut diagnostics.append(own checker.diagnostics)
+}
