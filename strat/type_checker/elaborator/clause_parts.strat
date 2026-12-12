@@ -4,7 +4,6 @@ use syntax
 use type_checker.front_diagnostics
 use type_checker.interface
 use type_checker.interface_diagnostics
-use type_checker.names
 use type_checker.resolve
 use type_checker.types
 
@@ -34,11 +33,6 @@ type ResolvedPart(
   field_path: List[types.FieldIndex],
   is_elements: Bool,
   carried_only: Bool,
-)
-
-type UnelaboratedTypeFields(
-  file_table: view names.FileTable,
-  resolutions: view resolve.ResolutionTable,
 )
 
 fn collect_field_path(
@@ -108,71 +102,13 @@ fn find_clause_parameter(
   None
 }
 
-fn find_field_in_syntax(
-  table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  unelaborated_types: UnelaboratedTypeFields,
-  definition: names.DefinitionId,
-  arguments: List[types.Argument],
-  field_name: String,
-) -> Option[(types.FieldIndex, types.Type)]
-  uses Panic, RunForever
-{
-  if unelaborated_types.file_table.find_definition(definition) is Some(written_definition) {
-    if written_definition.syntax is TypeDefinition(generics, body: Fields(fields), ..) {
-      for index, field in fields.enumerate() {
-        if field.syntax.name.syntax.text == field_name {
-          let resolved = unelaborated_types.resolutions.read_resolved(definition)
-          let field_scope = empty_type_scope()
-          var field_output = empty_output()
-          let Ok(field_type) = elaborate_type(
-            table,
-            declaration_table,
-            resolved,
-            field_scope,
-            mut field_output,
-            field.syntax.type,
-            unelaborated_types: Some(unelaborated_types),
-          ) else {
-            return None
-          }
-          var generic_parameters: List[types.Generic] = List.with_capacity(generics.length())
-          for generic_index, generic in generics.enumerate() {
-            let kind = match generic.syntax {
-              TypeParameter(..) => types.GenericKind.TypeGeneric(bounds: [])
-              ValueParameter(..) => types.GenericKind.ValueGeneric
-            }
-            mut generic_parameters.push(
-              types.Generic(
-                generic: names.GenericParameter(
-                  owner: definition,
-                  slot: names.GenericParameterSlot.Generic(index: generic_index),
-                ),
-                kind: own kind,
-              ),
-            )
-          }
-          let instantiated = if generic_parameters.length() == arguments.length() {
-            types.substitute(types.make_substitution(generic_parameters, arguments), field_type)
-          } else {
-            own field_type
-          }
-          return Some((types.FieldIndex(index), own instantiated))
-        }
-      }
-    }
-  }
-  None
-}
-
 fn resolve_field_indices(
   table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
+  has_missing_type: mut Bool,
   root_type: types.Type,
   field_names: List[String],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Option[List[types.FieldIndex]]
-  uses Panic, RunForever
+  uses Panic
 {
   if field_names.is_empty() {
     return Some([])
@@ -180,37 +116,33 @@ fn resolve_field_indices(
   var current = types.strip_view(root_type).copy()
   var indices: List[types.FieldIndex] = List.with_capacity(field_names.length())
   for field_name in field_names {
-    match current {
-      Declared(definition, arguments) => {
-        let next = match interface.find_type_interface(table, definition) {
-          Some(type_interface) => match type_interface.shape {
-            Record(fields) if type_interface.type_generics.length() == arguments.length() => {
-              var matched: Option[(types.FieldIndex, types.Type)] = None
-              for index, field in fields.enumerate() {
-                if field.field_name == field_name {
-                  let substitution = types.make_substitution(type_interface.type_generics, arguments)
-                  matched = Some((types.FieldIndex(index), types.substitute(substitution, field.type)))
-                  break
-                }
-              }
-              own matched
-            }
-            _ => None
-          }
-          None => match unelaborated_types {
-            Some(fallback) => find_field_in_syntax(table, declaration_table, fallback, definition, arguments, field_name)
-            None => None
-          }
-        }
-        match own next {
-          Some((field_index, field_type)) => {
-            mut indices.push(field_index)
-            current = types.strip_view(field_type).copy()
-          }
-          None => return None
-        }
+    let Declared(definition, arguments) = current else {
+      return None
+    }
+    let Some(type_interface) = interface.find_type_interface(table, definition) else {
+      has_missing_type = true
+      return None
+    }
+    let Record(fields) = type_interface.shape else {
+      return None
+    }
+    if type_interface.type_generics.length() != arguments.length() {
+      return None
+    }
+    var matched: Option[(types.FieldIndex, types.Type)] = None
+    for index, field in fields.enumerate() {
+      if field.field_name == field_name {
+        let substitution = types.make_substitution(type_interface.type_generics, arguments)
+        matched = Some((types.FieldIndex(index), types.substitute(substitution, field.type)))
+        break
       }
-      _ => return None
+    }
+    match own matched {
+      Some((field_index, field_type)) => {
+        mut indices.push(field_index)
+        current = types.strip_view(field_type).copy()
+      }
+      None => return None
     }
   }
   Some(own indices)
@@ -252,13 +184,11 @@ fn find_containing_part(parts: List[ElaboratedPart], index: UInt64, is_views: Bo
 
 fn finalize_clause_parts(
   table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
   output: mut ElaborationOutput,
   elaborated_parts: List[ElaboratedPart],
   is_views: Bool,
-  unelaborated_types: Option[UnelaboratedTypeFields],
 ) -> List[ResolvedPart]
-  uses Panic, RunForever
+  uses Panic
 {
   var resolved_parts: List[ResolvedPart] = []
   for index, current in elaborated_parts.enumerate() {
@@ -296,13 +226,7 @@ fn finalize_clause_parts(
             ),
           )
         }
-        if resolve_field_indices(
-          table,
-          declaration_table,
-          current.root_type,
-          current.field_names,
-          unelaborated_types,
-        ) is Some(field_path) {
+        if resolve_field_indices(table, mut output.has_missing_type, current.root_type, current.field_names) is Some(field_path) {
           mut resolved_parts.push(
             ResolvedPart(
               origin: current.origin,
@@ -321,14 +245,12 @@ fn finalize_clause_parts(
 
 fn elaborate_modifies(
   table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
   resolved: resolve.Resolved,
   output: mut ElaborationOutput,
   parameters: List[ClauseParameter],
   clauses: List[syntax.Node[syntax.Clause]],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> List[interface.ModifiesEntry]
-  uses Panic, RunForever
+  uses Panic
 {
   var all_entries: List[interface.ModifiesEntry] = []
   for clause in clauses {
@@ -392,7 +314,7 @@ fn elaborate_modifies(
         }
       }
       if all_ok {
-        for part in finalize_clause_parts(table, declaration_table, mut output, elaborated_parts, is_views: false, unelaborated_types: unelaborated_types) {
+        for part in finalize_clause_parts(table, mut output, elaborated_parts, is_views: false) {
           mut all_entries.push(
             interface.ModifiesEntry(
               origin: part.origin,
@@ -408,14 +330,12 @@ fn elaborate_modifies(
 
 fn elaborate_views(
   table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
   resolved: resolve.Resolved,
   output: mut ElaborationOutput,
   parameters: List[ClauseParameter],
   clauses: List[syntax.Node[syntax.Clause]],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Option[List[types.Viewed]]
-  uses Panic, RunForever
+  uses Panic
 {
   var resolved_views: Option[List[types.Viewed]] = None
   for clause in clauses {
@@ -472,7 +392,7 @@ fn elaborate_views(
       }
       var parts: List[types.Viewed] = []
       if all_ok {
-        for part in finalize_clause_parts(table, declaration_table, mut output, elaborated_parts, is_views: true, unelaborated_types: unelaborated_types) {
+        for part in finalize_clause_parts(table, mut output, elaborated_parts, is_views: true) {
           mut parts.push(
             types.Viewed(position: part.position, field_path: own part.field_path, carried_only: part.carried_only),
           )

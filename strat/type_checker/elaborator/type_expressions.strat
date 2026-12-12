@@ -17,11 +17,7 @@ fn find_declaring_trait_in_header(
 {
   for candidate in interface.list_trait_closure(table, trait_definition) {
     if table.find_trait_header(candidate) is Some(header) {
-      let declared_names = if is_capability {
-        header.associated_capabilities
-      } else {
-        header.associated_types
-      }
+      let declared_names = if is_capability { header.associated_capabilities } else { header.associated_types }
       if declared_names.contains(name) {
         return Some(candidate)
       }
@@ -41,45 +37,6 @@ fn elaborate_self(
   }
 }
 
-type AssociatedResolution =
-  | FixedType(value: types.Type)
-  | ProjectedTrait(bound: types.TraitReference)
-
-fn resolve_associated_member(
-  table: interface.InterfaceTable,
-  applications: mut List[interface.ApplicationEntry],
-  base: types.Type,
-  bounds: List[types.TraitReference],
-  key: syntax.Node[syntax.Name],
-  kind: types.AssociatedKind,
-) -> Option[AssociatedResolution]
-  uses RunForever
-{
-  mut applications.push(
-    interface.ApplicationEntry(
-      node_id: key.id,
-      application: types.Application.AssociatedApplication(
-        base: base.copy(),
-        bounds: bounds.copy(),
-        name: key.syntax.text.copy(),
-        kind,
-      ),
-    ),
-  )
-  let is_capability = kind is AssociatedCapabilitySet
-  for bound in bounds {
-    if !is_capability {
-      if interface.find_associated_type(bound.associated, name: key.syntax.text) is Some(fixed) {
-        return Some(AssociatedResolution.FixedType(value: fixed.copy()))
-      }
-    }
-    if find_declaring_trait_in_header(table, bound.trait_definition, name: key.syntax.text, is_capability: is_capability) is Some(_) {
-      return Some(AssociatedResolution.ProjectedTrait(bound: bound.copy()))
-    }
-  }
-  None
-}
-
 fn project_associated(
   table: interface.InterfaceTable,
   applications: mut List[interface.ApplicationEntry],
@@ -89,83 +46,26 @@ fn project_associated(
 ) -> Option[types.Type]
   uses RunForever
 {
-  match resolve_associated_member(table, mut applications, base, bounds, key, kind: types.AssociatedKind.AssociatedType) {
-    Some(FixedType(value)) => Some(own value)
-    Some(ProjectedTrait(bound)) => Some(
-      types.Type.Projection(base: base.copy(), trait: own bound, name: key.syntax.text.copy()),
-    )
-    None => None
-  }
-}
-
-fn resolve_self_associated_member(
-  table: interface.InterfaceTable,
-  scope: TypeScope,
-  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
-  applications: mut List[interface.ApplicationEntry],
-  origin: source.NodeId,
-  key: syntax.Node[syntax.Name],
-  kind: types.AssociatedKind,
-) -> Result[(types.Type, AssociatedResolution), Stopped]
-  uses RunForever
-{
-  let self_type = elaborate_self(scope.self_type, mut diagnostics, origin)?
-  match scope.self_trait {
-    None => Err(
-      fail(
-        mut diagnostics,
-        interface_diagnostics.InterfaceDiagnostic.SelfOutsideTrait(
-          origin: key.id,
-          name: key.syntax.text.copy(),
-          associated: kind,
-        ),
+  mut applications.push(
+    interface.ApplicationEntry(
+      node_id: key.id,
+      application: types.Application.AssociatedApplication(
+        base: base.copy(),
+        bounds: bounds.copy(),
+        name: key.syntax.text.copy(),
+        kind: types.AssociatedKind.AssociatedType,
       ),
-    )
-    Some(self_trait) => match resolve_associated_member(table, mut applications, self_type, [self_trait.copy()], key, kind) {
-      Some(resolved_member) => Ok((own self_type, own resolved_member))
-      None => Err(
-        fail(
-          mut diagnostics,
-          interface_diagnostics.InterfaceDiagnostic.UndeclaredAssociated(
-            origin: key.id,
-            trait_reference: self_trait.copy(),
-            name: key.syntax.text.copy(),
-            associated: kind,
-          ),
-        ),
-      )
+    ),
+  )
+  for bound in bounds {
+    if interface.find_associated_type(bound.associated, name: key.syntax.text) is Some(fixed) {
+      return Some(fixed.copy())
+    }
+    if find_declaring_trait_in_header(table, bound.trait_definition, name: key.syntax.text, is_capability: false) is Some(_) {
+      return Some(types.Type.Projection(base: base.copy(), trait: bound.copy(), name: key.syntax.text.copy()))
     }
   }
-}
-
-fn resolve_parameter_associated_member(
-  table: interface.InterfaceTable,
-  scope: TypeScope,
-  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
-  applications: mut List[interface.ApplicationEntry],
-  base: types.Type,
-  parameter: names.GenericParameter,
-  parameter_name: String,
-  key: syntax.Node[syntax.Name],
-  kind: types.AssociatedKind,
-) -> Result[AssociatedResolution, Stopped]
-  uses RunForever
-{
-  let bounds = list_declared_bounds(scope.bounds, scope.condition, parameter)
-  match resolve_associated_member(table, mut applications, base, bounds, key, kind) {
-    Some(resolved_member) => Ok(own resolved_member)
-    None => Err(
-      fail(
-        mut diagnostics,
-        interface_diagnostics.InterfaceDiagnostic.UnboundedAssociated(
-          origin: key.id,
-          parameter: parameter_name.copy(),
-          name: key.syntax.text.copy(),
-          associated: kind,
-        ),
-      ),
-    )
-  }
+  None
 }
 
 fn elaborate_self_associated(
@@ -181,19 +81,31 @@ fn elaborate_self_associated(
   if interface.find_associated_type(scope.self_associated, name: key.syntax.text) is Some(fixed) {
     return Ok(fixed.copy())
   }
-  let self_type, member = resolve_self_associated_member(
-    table,
-    scope,
-    mut diagnostics,
-    mut applications,
-    origin,
-    key,
-    kind: types.AssociatedKind.AssociatedType,
-  )?
-  match own member {
-    FixedType(value) => Ok(own value)
-    ProjectedTrait(bound) => Ok(
-      types.Type.Projection(base: own self_type, trait: own bound, name: key.syntax.text.copy()),
+  let self_type = elaborate_self(scope.self_type, mut diagnostics, origin)?
+  let Some(self_trait) = scope.self_trait else {
+    return Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.SelfOutsideTrait(
+          origin: key.id,
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
+    )
+  }
+  match project_associated(table, mut applications, self_type, [self_trait.copy()], key) {
+    Some(associated_type) => Ok(own associated_type)
+    None => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.UndeclaredAssociated(
+          origin: key.id,
+          trait_reference: self_trait.copy(),
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
     )
   }
 }
@@ -210,21 +122,19 @@ fn elaborate_associated(
 ) -> Result[types.Type, Stopped]
   uses RunForever
 {
-  let member = resolve_parameter_associated_member(
-    table,
-    scope,
-    mut diagnostics,
-    mut applications,
-    base,
-    parameter,
-    parameter_name,
-    key,
-    kind: types.AssociatedKind.AssociatedType,
-  )?
-  match own member {
-    FixedType(value) => Ok(own value)
-    ProjectedTrait(bound) => Ok(
-      types.Type.Projection(base: base.copy(), trait: own bound, name: key.syntax.text.copy()),
+  let bounds = list_declared_bounds(scope.bounds, scope.condition, parameter)
+  match project_associated(table, mut applications, base, bounds, key) {
+    Some(associated_type) => Ok(own associated_type)
+    None => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.UnboundedAssociated(
+          origin: key.id,
+          parameter: parameter_name.copy(),
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
     )
   }
 }
@@ -236,13 +146,11 @@ fn elaborate_type(
   scope: TypeScope,
   output: mut ElaborationOutput,
   written: syntax.Node[syntax.TypeExpression],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[types.Type, Stopped]
   uses Panic, RunForever
 {
   match written.syntax {
-    PathType(path_type) =>
-      elaborate_path_type(table, declaration_table, resolved, scope, mut output, path_type, unelaborated_types)
+    PathType(path_type) => elaborate_path_type(table, declaration_table, resolved, scope, mut output, path_type)
     SelfType(None) => elaborate_self(scope.self_type, mut output.diagnostics, origin: written.id)
     SelfType(Some(key)) =>
       elaborate_self_associated(table, scope, mut output.diagnostics, mut output.applications, origin: written.id, key: key)
@@ -273,25 +181,19 @@ fn elaborate_type(
         mut output,
         function_type,
         allow_modify_captures: false,
-        unelaborated_types: unelaborated_types,
       )?
       Ok(types.Type.Function(own elaborated))
     }
     TupleType(elements) => {
       var elaborated: List[types.Type] = List.with_capacity(elements.length())
       for element in elements {
-        mut elaborated.push(
-          elaborate_type(table, declaration_table, resolved, scope, mut output, element, unelaborated_types)?,
-        )
+        mut elaborated.push(elaborate_type(table, declaration_table, resolved, scope, mut output, element)?)
       }
       Ok(types.Type.AnonymousTuple(elements: own elaborated))
     }
-    ViewType(viewed) => {
-      let inner = elaborate_type(table, declaration_table, resolved, scope, mut output, viewed, unelaborated_types)?
-      Ok(types.make_view(inner))
-    }
+    ViewType(viewed) => Ok(types.make_view(elaborate_type(table, declaration_table, resolved, scope, mut output, viewed)?))
     MutType(borrowed) => {
-      let inner = elaborate_type(table, declaration_table, resolved, scope, mut output, borrowed, unelaborated_types)?
+      let inner = elaborate_type(table, declaration_table, resolved, scope, mut output, borrowed)?
       if types.is_mut(inner) {
         return Err(
           fail(
@@ -332,10 +234,7 @@ fn elaborate_count_name(
     Some(Definition(kind: Constant, definition)) => match interface.evaluate_count(table, definition) {
       Ok(value) => Ok(types.Argument.Value(types.Value.Known(own value)))
       Err(error) => Err(
-        fail(
-          mut diagnostics,
-          interface_diagnostics.InterfaceDiagnostic.CountFailure(origin: name.id, error),
-        ),
+        fail(mut diagnostics, interface_diagnostics.InterfaceDiagnostic.CountFailure(origin: name.id, error)),
       )
     }
     _ => Panic.crash("`${name.syntax.text}` is not resolved as a type argument")
@@ -349,7 +248,6 @@ fn elaborate_arguments(
   scope: TypeScope,
   output: mut ElaborationOutput,
   path_type: syntax.Node[syntax.PathType],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[List[types.Argument], Stopped]
   uses Panic, RunForever
 {
@@ -357,16 +255,13 @@ fn elaborate_arguments(
   for argument in path_type.syntax.arguments {
     match argument {
       TypeArgument(written) => mut arguments.push(
-        types.Argument.Type(
-          value: elaborate_type(table, declaration_table, resolved, scope, mut output, written, unelaborated_types)?,
-        ),
+        types.Argument.Type(value: elaborate_type(table, declaration_table, resolved, scope, mut output, written)?),
       )
       Count(digits) => match math.BigInteger.parse_radix(digits.syntax, 10) {
         Ok(value) => mut arguments.push(types.Argument.Value(types.Value.Known(own value)))
         Err(_) => Panic.crash("Elaborator: integer literal `${digits.syntax}` is not base-10 digits")
       }
-      CountName(name) =>
-        mut arguments.push(elaborate_count_name(table, mut output.diagnostics, resolved, name)?)
+      CountName(name) => mut arguments.push(elaborate_count_name(table, mut output.diagnostics, resolved, name)?)
       Constraint(..) => {}
     }
   }
@@ -429,11 +324,7 @@ fn check_arity(
       index += 1
     }
   }
-  if has_error {
-    Err(Stopped.Stopped)
-  } else {
-    Ok(Unit)
-  }
+  if has_error { Err(Stopped.Stopped) } else { Ok(Unit) }
 }
 
 fn elaborate_path_type(
@@ -443,7 +334,6 @@ fn elaborate_path_type(
   scope: TypeScope,
   output: mut ElaborationOutput,
   path_type: syntax.Node[syntax.PathType],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[types.Type, Stopped]
   uses Panic, RunForever
 {
@@ -473,15 +363,7 @@ fn elaborate_path_type(
             )
           }
           check_arity(mut output.diagnostics, path_type, names.find_generics(declaration_table, definition))?
-          let arguments = elaborate_arguments(
-            table,
-            declaration_table,
-            resolved,
-            scope,
-            mut output,
-            path_type,
-            unelaborated_types,
-          )?
+          let arguments = elaborate_arguments(table, declaration_table, resolved, scope, mut output, path_type)?
           let type_value = match builtin_type {
             Some(builtin) => types.make_builtin_type(builtin, arguments)
             None => types.Type.Declared(definition, arguments: own arguments)
@@ -518,55 +400,6 @@ fn elaborate_path_type(
   }
 }
 
-fn build_trait_reference(
-  table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  resolved: resolve.Resolved,
-  scope: TypeScope,
-  output: mut ElaborationOutput,
-  path_type: syntax.Node[syntax.PathType],
-  trait_definition: names.DefinitionId,
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
-) -> Result[types.TraitReference, Stopped]
-  uses Panic, RunForever
-{
-  check_arity(mut output.diagnostics, path_type, names.find_generics(declaration_table, trait_definition))?
-  var associated: List[types.AssociatedTypeBinding] = []
-  for argument in path_type.syntax.arguments {
-    if argument is Constraint(name, value) {
-      mut associated.push(
-        types.AssociatedTypeBinding(
-          name: name.syntax.text.copy(),
-          value: elaborate_type(table, declaration_table, resolved, scope, mut output, value, unelaborated_types)?,
-        ),
-      )
-    }
-  }
-  mut associated.sort_by_stable(fn(left, right) {
-    match left.name.compare(right.name) {
-      Equal => left.value.compare(right.value)
-      ordering => ordering
-    }
-  })
-  let trait_arguments = elaborate_arguments(
-    table,
-    declaration_table,
-    resolved,
-    scope,
-    mut output,
-    path_type,
-    unelaborated_types,
-  )?
-  let reference = types.TraitReference(trait_definition, trait_arguments: own trait_arguments, associated: own associated)
-  mut output.applications.push(
-    interface.ApplicationEntry(
-      node_id: path_type.id,
-      application: types.Application.TraitApplication(trait_reference: reference.copy()),
-    ),
-  )
-  Ok(own reference)
-}
-
 fn elaborate_trait_reference(
   table: interface.InterfaceTable,
   declaration_table: names.DeclarationTable,
@@ -574,21 +407,43 @@ fn elaborate_trait_reference(
   scope: TypeScope,
   output: mut ElaborationOutput,
   path_type: syntax.Node[syntax.PathType],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[types.TraitReference, Stopped]
   uses Panic, RunForever
 {
   match resolved.find_target(path_type.syntax.path.last()) {
-    Some(Definition(kind: Trait, definition)) => build_trait_reference(
-      table,
-      declaration_table,
-      resolved,
-      scope,
-      mut output,
-      path_type,
-      definition,
-      unelaborated_types,
-    )
+    Some(Definition(kind: Trait, definition)) => {
+      check_arity(mut output.diagnostics, path_type, names.find_generics(declaration_table, definition))?
+      var associated: List[types.AssociatedTypeBinding] = []
+      for argument in path_type.syntax.arguments {
+        if argument is Constraint(name, value) {
+          mut associated.push(
+            types.AssociatedTypeBinding(
+              name: name.syntax.text.copy(),
+              value: elaborate_type(table, declaration_table, resolved, scope, mut output, value)?,
+            ),
+          )
+        }
+      }
+      mut associated.sort_by_stable(fn(left, right) {
+        match left.name.compare(right.name) {
+          Equal => left.value.compare(right.value)
+          ordering => ordering
+        }
+      })
+      let trait_arguments = elaborate_arguments(table, declaration_table, resolved, scope, mut output, path_type)?
+      let reference = types.TraitReference(
+        trait_definition: definition,
+        trait_arguments: own trait_arguments,
+        associated: own associated,
+      )
+      mut output.applications.push(
+        interface.ApplicationEntry(
+          node_id: path_type.id,
+          application: types.Application.TraitApplication(trait_reference: reference.copy()),
+        ),
+      )
+      Ok(own reference)
+    }
     Some(Definition(..)) => Err(
       fail(
         mut output.diagnostics,
@@ -672,21 +527,12 @@ fn elaborate_condition(
   scope: TypeScope,
   output: mut ElaborationOutput,
   written: List[syntax.Node[syntax.BoundCondition]],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[List[types.BoundCondition], Stopped]
   uses Panic, RunForever
 {
   var collected: List[types.BoundCondition] = []
   for bound in written {
-    let subject = elaborate_type(
-      table,
-      declaration_table,
-      resolved,
-      scope,
-      mut output,
-      bound.syntax.subject,
-      unelaborated_types,
-    )?
+    let subject = elaborate_type(table, declaration_table, resolved, scope, mut output, bound.syntax.subject)?
     let is_decided = match subject {
       GenericParameter(_) => false
       _ => match scope.self_type {
@@ -712,15 +558,7 @@ fn elaborate_condition(
       return Err(fail(mut output.diagnostics, own diagnostic_item))
     }
     for bound_path in bound.syntax.bounds {
-      let reference = elaborate_trait_reference(
-        table,
-        declaration_table,
-        resolved,
-        scope,
-        mut output,
-        bound_path,
-        unelaborated_types,
-      )?
+      let reference = elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, bound_path)?
       mut collected.push(types.BoundCondition(subject: subject.copy(), bound: own reference))
     }
   }
@@ -734,15 +572,12 @@ fn elaborate_trait_bounds(
   scope: TypeScope,
   output: mut ElaborationOutput,
   paths: List[syntax.Node[syntax.PathType]],
-  unelaborated_types: Option[UnelaboratedTypeFields] = None,
 ) -> Result[List[types.TraitReference], Stopped]
   uses Panic, RunForever
 {
   var bounds: List[types.TraitReference] = List.with_capacity(paths.length())
   for path_type in paths {
-    mut bounds.push(
-      elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, path_type, unelaborated_types)?,
-    )
+    mut bounds.push(elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, path_type)?)
   }
   Ok(own bounds)
 }

@@ -242,6 +242,16 @@ internal fn InterfaceTable.insert_body(
   mut elaborated.applications.append(own body.applications)
 }
 
+internal fn InterfaceTable.set_scope(
+  mut self,
+  definition_id: names.DefinitionId,
+  scope: own Scope,
+) {
+  if mut self.elaborated_by_definition.get_mut(definition_id) is Some(elaborated) {
+    elaborated.scope = own scope
+  }
+}
+
 public fn InterfaceTable.insert_elaborated(
   mut self,
   definition_id: names.DefinitionId,

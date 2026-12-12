@@ -28,6 +28,7 @@ type ElaborationOutput(
   diagnostics: List[interface_diagnostics.InterfaceDiagnostic],
   applications: List[interface.ApplicationEntry],
   written_capabilities: Map[UInt64, List[types.CapabilityUse]],
+  has_missing_type: Bool,
 )
 
 fn empty_type_scope() -> TypeScope {
@@ -61,6 +62,7 @@ fn empty_output() -> ElaborationOutput {
     diagnostics: [],
     applications: [],
     written_capabilities: Map.with_capacity(0),
+    has_missing_type: false,
   )
 }
 

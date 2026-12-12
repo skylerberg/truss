@@ -32,374 +32,230 @@ impl types.TypeVisitor for SelfDefinedAssociatedSearch {
   }
 }
 
-fn elaborate_trait_container(
+fn elaborate_container(
   table: interface.InterfaceTable,
   declaration_table: names.DeclarationTable,
   resolved: resolve.Resolved,
-  unelaborated_types: UnelaboratedTypeFields,
   output: mut ElaborationOutput,
   definition_id: names.DefinitionId,
-  generics: List[syntax.Node[syntax.GenericParameter]],
-  supertraits: List[syntax.Node[syntax.PathType]],
-  members: List[syntax.Node[syntax.TraitMember]],
+  definition: syntax.Node[syntax.Definition],
 ) -> Result[(interface.Container, interface.Scope), Stopped]
   uses Panic, RunForever
 {
-  let fallback = Some(unelaborated_types)
   var scope = empty_type_scope()
-  let trait_generics = elaborate_generics(
-    table,
-    declaration_table,
-    resolved,
-    mut scope,
-    mut output,
-    definition_id,
-    generics,
-    unelaborated_types: fallback,
-  )?
-  let self_parameter = types.make_self_parameter(definition_id)
-  let self_trait = types.TraitReference(
-    trait_definition: definition_id,
-    trait_arguments: types.list_generic_arguments(trait_generics),
-    associated: [],
-  )
-  mut scope.bounds.insert(self_parameter, [self_trait.copy()])
-  scope.self_type = Some(types.Type.GenericParameter(self_parameter))
-  scope.self_trait = Some(own self_trait)
-  let requires_traits = elaborate_trait_bounds(
-    table,
-    declaration_table,
-    resolved,
-    scope,
-    mut output,
-    paths: supertraits,
-    unelaborated_types: fallback,
-  )?
-  var associated_types: List[types.AssociatedType] = []
-  var associated_capabilities: List[String] = []
-  var laws: List[types.TraitLaw] = []
-  for line in members {
-    match line.syntax {
-      AssociatedType(name, bounds) => {
-        let assoc_bounds = elaborate_trait_bounds(
-          table,
-          declaration_table,
-          resolved,
-          scope,
-          mut output,
-          paths: bounds,
-          unelaborated_types: fallback,
-        )?
-        mut associated_types.push(
-          types.AssociatedType(associated_name: name.syntax.text.copy(), associated_bounds: own assoc_bounds),
-        )
+  match definition.syntax {
+    Trait(generics, supertraits, members, ..) => {
+      let trait_generics = elaborate_generics(table, declaration_table, resolved, mut scope, mut output, definition_id, generics)?
+      let self_parameter = types.make_self_parameter(definition_id)
+      let self_trait = types.TraitReference(
+        trait_definition: definition_id,
+        trait_arguments: types.list_generic_arguments(trait_generics),
+        associated: [],
+      )
+      mut scope.bounds.insert(self_parameter, [self_trait.copy()])
+      scope.self_type = Some(types.Type.GenericParameter(self_parameter))
+      scope.self_trait = Some(own self_trait)
+      let requires_traits = elaborate_trait_bounds(table, declaration_table, resolved, scope, mut output, supertraits)?
+      var associated_types: List[types.AssociatedType] = []
+      var associated_capabilities: List[String] = []
+      var laws: List[types.TraitLaw] = []
+      for line in members {
+        match line.syntax {
+          AssociatedType(name, bounds) => {
+            let assoc_bounds = elaborate_trait_bounds(table, declaration_table, resolved, scope, mut output, bounds)?
+            mut associated_types.push(
+              types.AssociatedType(associated_name: name.syntax.text.copy(), associated_bounds: own assoc_bounds),
+            )
+          }
+          AssociatedCapability(name) => mut associated_capabilities.push(name.syntax.text.copy())
+          Law(law_def) => {
+            var law_parameters: List[types.LawParameter] = []
+            for parameter in law_def.parameters {
+              if parameter.syntax is NamedParameter(name, type, ..) {
+                mut law_parameters.push(
+                  types.LawParameter(
+                    name: name.syntax.text.copy(),
+                    type: elaborate_type(table, declaration_table, resolved, scope, mut output, type)?,
+                  ),
+                )
+              }
+            }
+            mut laws.push(types.TraitLaw(name: law_def.name.syntax.text.copy(), parameters: own law_parameters))
+          }
+          Method(..) => {}
+        }
       }
-      AssociatedCapability(name) => mut associated_capabilities.push(name.syntax.text.copy())
-      Law(law_def) => {
-        var law_parameters: List[types.LawParameter] = []
-        for parameter in law_def.parameters {
-          if parameter.syntax is NamedParameter(name, type, ..) {
-            mut law_parameters.push(
-              types.LawParameter(
-                name: name.syntax.text.copy(),
-                type: elaborate_type(
-                  table,
-                  declaration_table,
-                  resolved,
-                  scope,
-                  mut output,
-                  type,
-                  unelaborated_types: fallback,
-                )?,
+      Ok(
+        (
+          interface.Container.TraitParts(
+            trait_generics: own trait_generics,
+            requires: own requires_traits,
+            associated_types: own associated_types,
+            associated_capabilities: own associated_capabilities,
+            laws: own laws,
+          ),
+          make_scope(own scope),
+        ),
+      )
+    }
+    Impl(trait, type, members, ..) => {
+      let head = elaborate_type_head(table, declaration_table, resolved, mut scope, mut output, definition_id, type)?
+      let implements_base = elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, trait)?
+      scope.self_type = Some(head.for_type.copy())
+      scope.self_trait = Some(implements_base.copy())
+      var seen_associated: Set[String] = Set.with_capacity(4)
+      for line in members {
+        if line.syntax is AssociatedDefinition(name, definition: written_type) {
+          if !mut seen_associated.insert_new(name.syntax.text.copy()) {
+            continue
+          }
+          let elaborated_type = elaborate_type(table, declaration_table, resolved, scope, mut output, written_type)?
+          var search = SelfDefinedAssociatedSearch(
+            table,
+            for_type: head.for_type,
+            trait_definition: implements_base.trait_definition,
+            is_self_defined: false,
+          )
+          types.walk_type(mut search, elaborated_type)
+          if search.is_self_defined {
+            return Err(
+              fail(
+                mut output.diagnostics,
+                interface_diagnostics.InterfaceDiagnostic.SelfDefinedAssociated(
+                  origin: name.id,
+                  name: name.syntax.text.copy(),
+                  associated: types.AssociatedKind.AssociatedType,
+                ),
               ),
             )
           }
-        }
-        mut laws.push(types.TraitLaw(name: law_def.name.syntax.text.copy(), parameters: own law_parameters))
-      }
-      Method(..) => {}
-    }
-  }
-  Ok(
-    (
-      interface.Container.TraitParts(
-        trait_generics: own trait_generics,
-        requires: own requires_traits,
-        associated_types: own associated_types,
-        associated_capabilities: own associated_capabilities,
-        laws: own laws,
-      ),
-      make_scope(own scope),
-    ),
-  )
-}
-
-fn elaborate_impl_container(
-  table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  resolved: resolve.Resolved,
-  unelaborated_types: UnelaboratedTypeFields,
-  output: mut ElaborationOutput,
-  definition_id: names.DefinitionId,
-  trait: syntax.Node[syntax.PathType],
-  type: syntax.Node[syntax.TypeHead],
-  members: List[syntax.Node[syntax.ImplMember]],
-) -> Result[(interface.Container, interface.Scope), Stopped]
-  uses Panic, RunForever
-{
-  let fallback = Some(unelaborated_types)
-  var scope = empty_type_scope()
-  let head = elaborate_type_head(
-    table,
-    declaration_table,
-    resolved,
-    mut scope,
-    mut output,
-    definition_id,
-    type,
-    unelaborated_types: fallback,
-  )?
-  let implements_base = elaborate_trait_reference(
-    table,
-    declaration_table,
-    resolved,
-    scope,
-    mut output,
-    path_type: trait,
-    unelaborated_types: fallback,
-  )?
-  scope.self_type = Some(head.for_type.copy())
-  scope.self_trait = Some(implements_base.copy())
-  var seen_associated: Set[String] = Set.with_capacity(4)
-  for line in members {
-    if line.syntax is AssociatedDefinition(name, definition: written_type) {
-      if !mut seen_associated.insert_new(name.syntax.text.copy()) {
-        continue
-      }
-      let elaborated_type = elaborate_type(
-        table,
-        declaration_table,
-        resolved,
-        scope,
-        mut output,
-        written_type,
-        unelaborated_types: fallback,
-      )?
-      var search = SelfDefinedAssociatedSearch(
-        table,
-        for_type: head.for_type,
-        trait_definition: implements_base.trait_definition,
-        is_self_defined: false,
-      )
-      types.walk_type(mut search, elaborated_type)
-      if search.is_self_defined {
-        return Err(
-          fail(
-            mut output.diagnostics,
-            interface_diagnostics.InterfaceDiagnostic.SelfDefinedAssociated(
-              origin: name.id,
-              name: name.syntax.text.copy(),
-              associated: types.AssociatedKind.AssociatedType,
-            ),
-          ),
-        )
-      }
-      mut scope.self_associated.push(
-        types.AssociatedTypeBinding(name: name.syntax.text.copy(), value: own elaborated_type),
-      )
-    }
-  }
-  mut scope.self_associated.sort_by_stable(fn(left, right) {
-    match left.name.compare(right.name) {
-      Equal => left.value.compare(right.value)
-      ordering => ordering
-    }
-  })
-  let implements = types.TraitReference(
-    trait_definition: implements_base.trait_definition,
-    trait_arguments: own implements_base.trait_arguments,
-    associated: scope.self_associated.copy(),
-  )
-  scope.self_trait = Some(implements.copy())
-  var seen_capabilities: Set[String] = Set.with_capacity(4)
-  for line in members {
-    if line.syntax is CapabilityDefinition(name, capabilities: written_caps) {
-      let cap_set = types.make_capability_set_from_uses(
-        elaborate_capability_uses(
-          table,
-          declaration_table,
-          resolved,
-          scope,
-          mut output,
-          written_caps,
-          unelaborated_types: fallback,
-        )?,
-      )
-      if mut seen_capabilities.insert_new(name.syntax.text.copy()) {
-        let is_self_defined = types.exists_capability(
-          fn(candidate) {
-            match candidate {
-              CapabilityProjection(base, trait: trait_reference, name: proj_name) =>
-                base == head.for_type
-                  && find_declaring_trait_in_header(
-                    table,
-                    trait_reference.trait_definition,
-                    proj_name,
-                    is_capability: true,
-                  ) == Some(implements.trait_definition)
-              _ => false
-            }
-          },
-          cap_set,
-        )
-        if is_self_defined {
-          return Err(
-            fail(
-              mut output.diagnostics,
-              interface_diagnostics.InterfaceDiagnostic.SelfDefinedAssociated(
-                origin: name.id,
-                name: name.syntax.text.copy(),
-                associated: types.AssociatedKind.AssociatedCapabilitySet,
-              ),
-            ),
+          mut scope.self_associated.push(
+            types.AssociatedTypeBinding(name: name.syntax.text.copy(), value: own elaborated_type),
           )
         }
-        mut scope.self_capabilities.push(
-          types.AssociatedCapabilityBinding(name: name.syntax.text.copy(), capabilities: own cap_set),
-        )
       }
+      mut scope.self_associated.sort_by_stable(fn(left, right) {
+        match left.name.compare(right.name) {
+          Equal => left.value.compare(right.value)
+          ordering => ordering
+        }
+      })
+      let implements = types.TraitReference(
+        trait_definition: implements_base.trait_definition,
+        trait_arguments: own implements_base.trait_arguments,
+        associated: scope.self_associated.copy(),
+      )
+      scope.self_trait = Some(implements.copy())
+      var seen_capabilities: Set[String] = Set.with_capacity(4)
+      for line in members {
+        if line.syntax is CapabilityDefinition(name, capabilities: written_caps) {
+          let cap_set = types.make_capability_set_from_uses(
+            elaborate_capability_uses(table, declaration_table, resolved, scope, mut output, written_caps)?,
+          )
+          if mut seen_capabilities.insert_new(name.syntax.text.copy()) {
+            let is_self_defined = types.exists_capability(
+              fn(candidate) {
+                match candidate {
+                  CapabilityProjection(base, trait: trait_reference, name: proj_name) =>
+                    base == head.for_type
+                      && find_declaring_trait_in_header(
+                        table,
+                        trait_reference.trait_definition,
+                        proj_name,
+                        is_capability: true,
+                      ) == Some(implements.trait_definition)
+                  _ => false
+                }
+              },
+              cap_set,
+            )
+            if is_self_defined {
+              return Err(
+                fail(
+                  mut output.diagnostics,
+                  interface_diagnostics.InterfaceDiagnostic.SelfDefinedAssociated(
+                    origin: name.id,
+                    name: name.syntax.text.copy(),
+                    associated: types.AssociatedKind.AssociatedCapabilitySet,
+                  ),
+                ),
+              )
+            }
+            mut scope.self_capabilities.push(
+              types.AssociatedCapabilityBinding(name: name.syntax.text.copy(), capabilities: own cap_set),
+            )
+          }
+        }
+      }
+      let Some(trait_header) = table.find_trait_header(implements.trait_definition) else {
+        Panic.crash("an impl of ${implements.trait_definition}, which has no trait header")
+      }
+      let declared_capabilities = trait_header.associated_capabilities
+      let defined_capabilities = own scope.self_capabilities
+      scope.self_capabilities = declared_capabilities.map(fn(declared_name) {
+        let capability_set = interface.find_capability_set(defined_capabilities, declared_name)
+          .unwrap_or(types.no_capabilities())
+        types.AssociatedCapabilityBinding(name: declared_name.copy(), capabilities: capability_set.copy())
+      })
+      var filtered_sets: List[types.AssociatedCapabilityBinding] = []
+      for entry in own defined_capabilities {
+        if declared_capabilities.contains(entry.name) {
+          mut filtered_sets.push(own entry)
+        }
+      }
+      mut filtered_sets.sort_by_stable(fn(left, right) {
+        match left.name.compare(right.name) {
+          Equal => left.capabilities.compare(right.capabilities)
+          ordering => ordering
+        }
+      })
+      Ok(
+        (
+          interface.Container.ImplParts(
+            impl_generics: own head.generics,
+            trait: own implements,
+            for_type: own head.for_type,
+            uses: types.no_capabilities(),
+            capability_sets: own filtered_sets,
+          ),
+          make_scope(own scope),
+        ),
+      )
     }
-  }
-  let Some(trait_header) = table.find_trait_header(implements.trait_definition) else {
-    Panic.crash("an impl of ${implements.trait_definition}, which has no trait header")
-  }
-  let declared_capabilities = trait_header.associated_capabilities
-  let defined_capabilities = own scope.self_capabilities
-  scope.self_capabilities = declared_capabilities.map(fn(declared_name) {
-    let capability_set = interface.find_capability_set(defined_capabilities, declared_name)
-      .unwrap_or(types.no_capabilities())
-    types.AssociatedCapabilityBinding(name: declared_name.copy(), capabilities: capability_set.copy())
-  })
-  var filtered_sets: List[types.AssociatedCapabilityBinding] = []
-  for entry in own defined_capabilities {
-    if declared_capabilities.contains(entry.name) {
-      mut filtered_sets.push(own entry)
+    CapabilityImpl(capability, type, uses, ..) => {
+      let head = elaborate_type_head(table, declaration_table, resolved, mut scope, mut output, definition_id, type)?
+      let implements = elaborate_implemented_capability(resolved, mut output, path_type: capability)?
+      scope.self_type = Some(head.for_type.copy())
+      scope.self_trait = Some(implements.copy())
+      let impl_uses = elaborate_capabilities(table, resolved, scope, mut output, uses)?
+      Ok(
+        (
+          interface.Container.ImplParts(
+            impl_generics: own head.generics,
+            trait: own implements,
+            for_type: own head.for_type,
+            uses: own impl_uses,
+            capability_sets: [],
+          ),
+          make_scope(own scope),
+        ),
+      )
     }
+    _ => Ok((interface.Container.CapabilityParts, interface.Scope.default()))
   }
-  mut filtered_sets.sort_by_stable(fn(left, right) {
-    match left.name.compare(right.name) {
-      Equal => left.capabilities.compare(right.capabilities)
-      ordering => ordering
-    }
-  })
-  Ok(
-    (
-      interface.Container.ImplParts(
-        impl_generics: own head.generics,
-        trait: own implements,
-        for_type: own head.for_type,
-        uses: types.no_capabilities(),
-        capability_sets: own filtered_sets,
-      ),
-      make_scope(own scope),
-    ),
-  )
-}
-
-fn elaborate_capability_impl_container(
-  table: interface.InterfaceTable,
-  declaration_table: names.DeclarationTable,
-  resolved: resolve.Resolved,
-  unelaborated_types: UnelaboratedTypeFields,
-  output: mut ElaborationOutput,
-  definition_id: names.DefinitionId,
-  capability: syntax.Node[syntax.PathType],
-  type: syntax.Node[syntax.TypeHead],
-  uses: List[syntax.Node[syntax.CapabilityReference]],
-) -> Result[(interface.Container, interface.Scope), Stopped]
-  uses Panic, RunForever
-{
-  var scope = empty_type_scope()
-  let head = elaborate_type_head(
-    table,
-    declaration_table,
-    resolved,
-    mut scope,
-    mut output,
-    definition_id,
-    type,
-    unelaborated_types: Some(unelaborated_types),
-  )?
-  let implements = elaborate_implemented_capability(resolved, mut output, path_type: capability)?
-  scope.self_type = Some(head.for_type.copy())
-  scope.self_trait = Some(implements.copy())
-  let impl_uses = elaborate_capabilities(table, resolved, scope, mut output, uses)?
-  Ok(
-    (
-      interface.Container.ImplParts(
-        impl_generics: own head.generics,
-        trait: own implements,
-        for_type: own head.for_type,
-        uses: own impl_uses,
-        capability_sets: [],
-      ),
-      make_scope(own scope),
-    ),
-  )
 }
 
 fn elaborate_header(
   table: interface.InterfaceTable,
-  file_table: names.FileTable,
   declaration_table: names.DeclarationTable,
-  resolutions: resolve.ResolutionTable,
+  resolved: resolve.Resolved,
   definition_id: names.DefinitionId,
   definition: syntax.Node[syntax.Definition],
 ) -> Result[interface.Header, List[interface_diagnostics.InterfaceDiagnostic]]
   uses Panic, RunForever
 {
-  let resolved = resolutions.read_resolved(definition_id)
-  let fallback = UnelaboratedTypeFields(file_table, resolutions)
   var output = empty_output()
-  let container_result = match definition.syntax {
-    Trait(generics, supertraits, members, ..) =>
-      elaborate_trait_container(
-        table,
-        declaration_table,
-        resolved,
-        fallback,
-        mut output,
-        definition_id,
-        generics,
-        supertraits,
-        members,
-      )
-    Impl(trait, type, members, ..) =>
-      elaborate_impl_container(
-        table,
-        declaration_table,
-        resolved,
-        fallback,
-        mut output,
-        definition_id,
-        trait,
-        type,
-        members,
-      )
-    CapabilityImpl(capability, type, uses, ..) =>
-      elaborate_capability_impl_container(
-        table,
-        declaration_table,
-        resolved,
-        fallback,
-        mut output,
-        definition_id,
-        capability,
-        type,
-        uses,
-      )
-    _ => Ok((interface.Container.CapabilityParts, interface.Scope.default()))
-  }
+  let container_result = elaborate_container(table, declaration_table, resolved, mut output, definition_id, definition)
   if !output.diagnostics.is_empty() {
     return Err(own output.diagnostics)
   }
@@ -479,11 +335,7 @@ fn split_restated_methods(
   for method_info in members {
     match inherited_by_name.get(method_info.method_name) {
       Some((declared_by, declared_method)) => mut restated.push(
-        types.RestatedMethod(
-          restated_name: method_info.method_name.copy(),
-          declared_by,
-          declared_method,
-        ),
+        types.RestatedMethod(restated_name: method_info.method_name.copy(), declared_by, declared_method),
       )
       None => mut methods.push(method_info.copy())
     }
