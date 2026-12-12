@@ -1,0 +1,583 @@
+use standard.math
+use support.source
+use syntax
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+fn find_declaring_trait_in_header(
+  table: interface.InterfaceTable,
+  trait_definition: names.DefinitionId,
+  name: String,
+  is_capability: Bool,
+) -> Option[names.DefinitionId]
+  uses RunForever
+{
+  for candidate in interface.list_trait_closure(table, trait_definition) {
+    if table.find_trait_header(candidate) is Some(header) {
+      let declared_names = if is_capability { header.associated_capabilities } else { header.associated_types }
+      if declared_names.contains(name) {
+        return Some(candidate)
+      }
+    }
+  }
+  None
+}
+
+fn elaborate_self(
+  self_type: Option[types.Type],
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  origin: source.NodeId,
+) -> Result[types.Type, Stopped] {
+  match self_type {
+    Some(written) => Ok(written.copy())
+    None => Err(fail(mut diagnostics, interface_diagnostics.InterfaceDiagnostic.MisplacedSelfType(origin)))
+  }
+}
+
+fn project_associated(
+  table: interface.InterfaceTable,
+  applications: mut List[interface.ApplicationEntry],
+  base: types.Type,
+  bounds: List[types.TraitReference],
+  key: syntax.Node[syntax.Name],
+) -> Option[types.Type]
+  uses RunForever
+{
+  mut applications.push(
+    interface.ApplicationEntry(
+      node_id: key.id,
+      application: types.Application.AssociatedApplication(
+        base: base.copy(),
+        bounds: bounds.copy(),
+        name: key.syntax.text.copy(),
+        kind: types.AssociatedKind.AssociatedType,
+      ),
+    ),
+  )
+  for bound in bounds {
+    if interface.find_associated_type(bound.associated, name: key.syntax.text) is Some(fixed) {
+      return Some(fixed.copy())
+    }
+    if find_declaring_trait_in_header(table, bound.trait_definition, name: key.syntax.text, is_capability: false) is Some(_) {
+      return Some(types.Type.Projection(base: base.copy(), trait: bound.copy(), name: key.syntax.text.copy()))
+    }
+  }
+  None
+}
+
+fn elaborate_self_associated(
+  table: interface.InterfaceTable,
+  scope: TypeScope,
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  applications: mut List[interface.ApplicationEntry],
+  origin: source.NodeId,
+  key: syntax.Node[syntax.Name],
+) -> Result[types.Type, Stopped]
+  uses RunForever
+{
+  if interface.find_associated_type(scope.self_associated, name: key.syntax.text) is Some(fixed) {
+    return Ok(fixed.copy())
+  }
+  let self_type = elaborate_self(scope.self_type, mut diagnostics, origin)?
+  let Some(self_trait) = scope.self_trait else {
+    return Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.SelfOutsideTrait(
+          origin: key.id,
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
+    )
+  }
+  match project_associated(table, mut applications, self_type, [self_trait.copy()], key) {
+    Some(associated_type) => Ok(own associated_type)
+    None => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.UndeclaredAssociated(
+          origin: key.id,
+          trait_reference: self_trait.copy(),
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
+    )
+  }
+}
+
+fn elaborate_associated(
+  table: interface.InterfaceTable,
+  scope: TypeScope,
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  applications: mut List[interface.ApplicationEntry],
+  base: types.Type,
+  parameter: names.GenericParameter,
+  parameter_name: String,
+  key: syntax.Node[syntax.Name],
+) -> Result[types.Type, Stopped]
+  uses RunForever
+{
+  let bounds = list_declared_bounds(scope.bounds, scope.condition, parameter)
+  match project_associated(table, mut applications, base, bounds, key) {
+    Some(associated_type) => Ok(own associated_type)
+    None => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.UnboundedAssociated(
+          origin: key.id,
+          parameter: parameter_name.copy(),
+          name: key.syntax.text.copy(),
+          associated: types.AssociatedKind.AssociatedType,
+        ),
+      ),
+    )
+  }
+}
+
+fn elaborate_type(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  written: syntax.Node[syntax.TypeExpression],
+) -> Result[types.Type, Stopped]
+  uses Panic, RunForever
+{
+  match written.syntax {
+    PathType(path_type) => elaborate_path_type(table, declaration_table, resolved, scope, mut output, path_type)
+    SelfType(None) => elaborate_self(scope.self_type, mut output.diagnostics, origin: written.id)
+    SelfType(Some(key)) =>
+      elaborate_self_associated(table, scope, mut output.diagnostics, mut output.applications, origin: written.id, key: key)
+    Associated(parameter: base, name: key) => {
+      let parameter = resolve_parameter(resolved, name: base)
+      elaborate_associated(
+        table,
+        scope,
+        mut output.diagnostics,
+        mut output.applications,
+        types.Type.GenericParameter(parameter),
+        parameter,
+        parameter_name: base.syntax.text,
+        key: key,
+      )
+    }
+    FunctionType(function_type) => {
+      if function_type.may_modify_captures {
+        mut output.diagnostics.push(
+          interface_diagnostics.InterfaceDiagnostic.MisplacedCapturesClause(origin: written.id),
+        )
+      }
+      let elaborated = elaborate_function_type(
+        table,
+        declaration_table,
+        resolved,
+        scope,
+        mut output,
+        function_type,
+        allow_modify_captures: false,
+      )?
+      Ok(types.Type.Function(own elaborated))
+    }
+    TupleType(elements) => {
+      var elaborated: List[types.Type] = List.with_capacity(elements.length())
+      for element in elements {
+        mut elaborated.push(elaborate_type(table, declaration_table, resolved, scope, mut output, element)?)
+      }
+      Ok(types.Type.AnonymousTuple(elements: own elaborated))
+    }
+    ViewType(viewed) => Ok(types.make_view(elaborate_type(table, declaration_table, resolved, scope, mut output, viewed)?))
+    MutType(borrowed) => {
+      let inner = elaborate_type(table, declaration_table, resolved, scope, mut output, borrowed)?
+      if types.is_mut(inner) {
+        return Err(
+          fail(
+            mut output.diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.MisplacedMut(
+              origin: written.id,
+              place: interface_diagnostics.MisplacedMutPlace.NestedMut,
+            ),
+          ),
+        )
+      }
+      if types.is_view(inner) {
+        return Err(
+          fail(
+            mut output.diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.MisplacedMut(
+              origin: written.id,
+              place: interface_diagnostics.MisplacedMutPlace.MutView,
+            ),
+          ),
+        )
+      }
+      Ok(types.make_mut(inner))
+    }
+  }
+}
+
+fn elaborate_count_name(
+  table: interface.InterfaceTable,
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  resolved: resolve.Resolved,
+  name: syntax.Node[syntax.Name],
+) -> Result[types.Argument, Stopped]
+  uses Panic
+{
+  match resolved.find_target(name) {
+    Some(ValueParameter(parameter)) => Ok(types.Argument.Value(types.Value.ValueParameter(parameter)))
+    Some(Definition(kind: Constant, definition)) => match interface.evaluate_count(table, definition) {
+      Ok(value) => Ok(types.Argument.Value(types.Value.Known(own value)))
+      Err(error) => Err(
+        fail(mut diagnostics, interface_diagnostics.InterfaceDiagnostic.CountFailure(origin: name.id, error)),
+      )
+    }
+    _ => Panic.crash("`${name.syntax.text}` is not resolved as a type argument")
+  }
+}
+
+fn elaborate_arguments(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[List[types.Argument], Stopped]
+  uses Panic, RunForever
+{
+  var arguments: List[types.Argument] = []
+  for argument in path_type.syntax.arguments {
+    match argument {
+      TypeArgument(written) => mut arguments.push(
+        types.Argument.Type(value: elaborate_type(table, declaration_table, resolved, scope, mut output, written)?),
+      )
+      Count(digits) => match math.BigInteger.parse_radix(digits.syntax, 10) {
+        Ok(value) => mut arguments.push(types.Argument.Value(types.Value.Known(own value)))
+        Err(_) => Panic.crash("Elaborator: integer literal `${digits.syntax}` is not base-10 digits")
+      }
+      CountName(name) => mut arguments.push(elaborate_count_name(table, mut output.diagnostics, resolved, name)?)
+      Constraint(..) => {}
+    }
+  }
+  Ok(own arguments)
+}
+
+fn check_arity(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  path_type: syntax.Node[syntax.PathType],
+  expected: Option[List[names.GenericParameterInfo]],
+) -> Result[Unit, Stopped] {
+  let Some(expected_list) = expected else {
+    return Ok(Unit)
+  }
+  var supplied: UInt64 = 0
+  for argument in path_type.syntax.arguments
+    invariant supplied <= visited.length()
+  {
+    if !(argument is Constraint(..)) {
+      supplied += 1
+    }
+  }
+  if supplied != expected_list.length() {
+    return Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.Arity(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+          expected: expected_list.length(),
+          supplied,
+        ),
+      ),
+    )
+  }
+  var has_error = false
+  var index: UInt64 = 0
+  for argument in path_type.syntax.arguments {
+    if argument is Constraint(..) {
+      continue
+    }
+    if index < expected_list.length() {
+      let is_value = argument is Count(..) | CountName(_)
+      let mismatch = match expected_list[index].kind, is_value {
+        ValueKind, false => Some(interface_diagnostics.KindMismatch.ValueForType)
+        TypeKind, true => Some(interface_diagnostics.KindMismatch.TypeForValue)
+        _, _ => None
+      }
+      if mismatch is Some(kind_mismatch) {
+        mut diagnostics.push(
+          interface_diagnostics.InterfaceDiagnostic.ArgumentKind(
+            origin: path_type.id,
+            written: names.cover_path(path_type.syntax.path),
+            parameter: expected_list[index].name.copy(),
+            mismatch: kind_mismatch,
+          ),
+        )
+        has_error = true
+      }
+      index += 1
+    }
+  }
+  if has_error { Err(Stopped.Stopped) } else { Ok(Unit) }
+}
+
+fn elaborate_path_type(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[types.Type, Stopped]
+  uses Panic, RunForever
+{
+  match resolved.find_target(path_type.syntax.path.last()) {
+    Some(TypeParameter(_)) if !path_type.syntax.arguments.is_empty() => Err(
+      fail(
+        mut output.diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.ArgumentsToParameter(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+        ),
+      ),
+    )
+    Some(TypeParameter(parameter)) => Ok(types.Type.GenericParameter(parameter))
+    Some(Definition(kind: Type, definition)) => {
+      let builtin_type = names.find_builtin_type(definition)
+      match builtin_type {
+        Some(Never) => Ok(types.Type.Never)
+        Some(Integer) => Ok(types.Type.Integer)
+        _ => {
+          if path_type.syntax.arguments.any(fn(argument) { argument is Constraint(..) }) {
+            return Err(
+              fail(
+                mut output.diagnostics,
+                interface_diagnostics.InterfaceDiagnostic.ConstraintInTypeArguments(origin: path_type.id),
+              ),
+            )
+          }
+          check_arity(mut output.diagnostics, path_type, names.find_generics(declaration_table, definition))?
+          let arguments = elaborate_arguments(table, declaration_table, resolved, scope, mut output, path_type)?
+          let type_value = match builtin_type {
+            Some(builtin) => types.make_builtin_type(builtin, arguments)
+            None => types.Type.Declared(definition, arguments: own arguments)
+          }
+          mut output.applications.push(
+            interface.ApplicationEntry(
+              node_id: path_type.id,
+              application: types.Application.TypeApplication(value: type_value.copy()),
+            ),
+          )
+          Ok(own type_value)
+        }
+      }
+    }
+    Some(Definition(kind: Trait, ..)) => Err(
+      fail(
+        mut output.diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.TraitAsType(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+        ),
+      ),
+    )
+    Some(Definition(kind: Capability, ..)) => Err(
+      fail(
+        mut output.diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.CapabilityAsType(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+        ),
+      ),
+    )
+    _ => Panic.crash("`${syntax.show_path(path_type.syntax.path)}` is not resolved as a type")
+  }
+}
+
+fn elaborate_trait_reference(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[types.TraitReference, Stopped]
+  uses Panic, RunForever
+{
+  match resolved.find_target(path_type.syntax.path.last()) {
+    Some(Definition(kind: Trait, definition)) => {
+      check_arity(mut output.diagnostics, path_type, names.find_generics(declaration_table, definition))?
+      var associated: List[types.AssociatedTypeBinding] = []
+      for argument in path_type.syntax.arguments {
+        if argument is Constraint(name, value) {
+          mut associated.push(
+            types.AssociatedTypeBinding(
+              name: name.syntax.text.copy(),
+              value: elaborate_type(table, declaration_table, resolved, scope, mut output, value)?,
+            ),
+          )
+        }
+      }
+      mut associated.sort_by_stable(fn(left, right) {
+        match left.name.compare(right.name) {
+          Equal => left.value.compare(right.value)
+          ordering => ordering
+        }
+      })
+      let trait_arguments = elaborate_arguments(table, declaration_table, resolved, scope, mut output, path_type)?
+      let reference = types.TraitReference(
+        trait_definition: definition,
+        trait_arguments: own trait_arguments,
+        associated: own associated,
+      )
+      mut output.applications.push(
+        interface.ApplicationEntry(
+          node_id: path_type.id,
+          application: types.Application.TraitApplication(trait_reference: reference.copy()),
+        ),
+      )
+      Ok(own reference)
+    }
+    Some(Definition(..)) => Err(
+      fail(
+        mut output.diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.NotATrait(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+          is_parameter: false,
+        ),
+      ),
+    )
+    Some(TypeParameter(_)) => Err(
+      fail(
+        mut output.diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.NotATrait(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+          is_parameter: true,
+        ),
+      ),
+    )
+    _ => Panic.crash("`${syntax.show_path(path_type.syntax.path)}` is not resolved as a trait")
+  }
+}
+
+fn resolve_capability_definition(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  resolved: resolve.Resolved,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[names.DefinitionId, Stopped]
+  uses Panic
+{
+  match resolved.find_target(path_type.syntax.path.last()) {
+    Some(Definition(kind: Capability, definition)) => Ok(definition)
+    Some(Definition(..)) => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.NotACapability(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+          is_type_parameter: false,
+        ),
+      ),
+    )
+    Some(TypeParameter(_)) => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.NotACapability(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+          is_type_parameter: true,
+        ),
+      ),
+    )
+    _ => Panic.crash("`${syntax.show_path(path_type.syntax.path)}` is not resolved as a capability")
+  }
+}
+
+fn elaborate_implemented_capability(
+  resolved: resolve.Resolved,
+  output: mut ElaborationOutput,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[types.TraitReference, Stopped]
+  uses Panic
+{
+  let definition = resolve_capability_definition(mut output.diagnostics, resolved, path_type)?
+  check_arity(mut output.diagnostics, path_type, expected: Some([]))?
+  let reference = types.TraitReference(trait_definition: definition, trait_arguments: [], associated: [])
+  mut output.applications.push(
+    interface.ApplicationEntry(
+      node_id: path_type.id,
+      application: types.Application.TraitApplication(trait_reference: reference.copy()),
+    ),
+  )
+  Ok(own reference)
+}
+
+fn elaborate_condition(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  written: List[syntax.Node[syntax.BoundCondition]],
+) -> Result[List[types.BoundCondition], Stopped]
+  uses Panic, RunForever
+{
+  var collected: List[types.BoundCondition] = []
+  for bound in written {
+    let subject = elaborate_type(table, declaration_table, resolved, scope, mut output, bound.syntax.subject)?
+    let is_decided = match subject {
+      GenericParameter(_) => false
+      _ => match scope.self_type {
+        Some(self_type) => self_type != subject
+        None => true
+      }
+    }
+    if is_decided {
+      let diagnostic_item = match subject {
+        Projection(base, trait: trait_reference, name) =>
+          interface_diagnostics.InterfaceDiagnostic.DecidedProjectionCondition(
+            origin: bound.syntax.subject.id,
+            subject: subject.copy(),
+            base: base.copy(),
+            trait_reference: trait_reference.copy(),
+            name: name.copy(),
+          )
+        _ => interface_diagnostics.InterfaceDiagnostic.DecidedCondition(
+          origin: bound.syntax.subject.id,
+          subject: own subject,
+        )
+      }
+      return Err(fail(mut output.diagnostics, own diagnostic_item))
+    }
+    for bound_path in bound.syntax.bounds {
+      let reference = elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, bound_path)?
+      mut collected.push(types.BoundCondition(subject: subject.copy(), bound: own reference))
+    }
+  }
+  Ok(types.make_condition(collected))
+}
+
+fn elaborate_trait_bounds(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  paths: List[syntax.Node[syntax.PathType]],
+) -> Result[List[types.TraitReference], Stopped]
+  uses Panic, RunForever
+{
+  var bounds: List[types.TraitReference] = List.with_capacity(paths.length())
+  for path_type in paths {
+    mut bounds.push(elaborate_trait_reference(table, declaration_table, resolved, scope, mut output, path_type)?)
+  }
+  Ok(own bounds)
+}

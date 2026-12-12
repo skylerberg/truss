@@ -1,0 +1,271 @@
+use support.source
+use syntax
+use syntax.walk
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+fn elaborate_associated_expression(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  applications: mut List[interface.ApplicationEntry],
+  written: syntax.Node[syntax.Expression],
+) -> Result[Option[types.Type], Stopped]
+  uses RunForever
+{
+  match written.syntax {
+    TypeMember(base, name: key) => match base.syntax {
+      TypeName(base_name) | TypeItemReference(name: base_name, ..) => match resolved.find_target(base_name) {
+        Some(TypeParameter(parameter)) => {
+          let associated = elaborate_associated(
+            table,
+            scope,
+            mut diagnostics,
+            mut applications,
+            types.Type.GenericParameter(parameter),
+            parameter,
+            parameter_name: base_name.syntax.text,
+            key: key,
+          )?
+          Ok(Some(own associated))
+        }
+        _ => Ok(None)
+      }
+      SelfTypeValue => {
+        let associated = elaborate_self_associated(table, scope, mut diagnostics, mut applications, origin: written.id, key: key)?
+        Ok(Some(own associated))
+      }
+      _ => Ok(None)
+    }
+    _ => Ok(None)
+  }
+}
+
+fn find_bounded_type(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  self_type: Option[types.Type],
+  declared_bounds: interface.Bounds,
+  applications: mut List[interface.ApplicationEntry],
+  written: syntax.Node[syntax.Expression],
+) -> Option[types.Type]
+  uses Panic, RunForever
+{
+  match written.syntax {
+    SelfTypeValue => match self_type {
+      Some(GenericParameter(parameter)) => Some(types.Type.GenericParameter(parameter))
+      _ => None
+    }
+    TypeName(last) | TypeItemReference(name: last, ..) => match resolved.find_target(last) {
+      Some(TypeParameter(parameter)) => Some(types.Type.GenericParameter(parameter))
+      _ => None
+    }
+    TypeMember(base, name: associated) =>
+      match find_bounded_type(table, resolved, self_type, declared_bounds, mut applications, written: base) {
+        Some(base_type) => {
+          let direct = interface.list_direct_bounds(table, declared_bounds, base_type)
+          match project_associated(table, mut applications, base_type, bounds: direct, key: associated) {
+            Some(projected) if projected is GenericParameter(_) | Projection(..) => Some(own projected)
+            _ => None
+          }
+        }
+        None => None
+      }
+    Parenthesized(inner) =>
+      find_bounded_type(table, resolved, self_type, declared_bounds, mut applications, written: inner)
+    _ => None
+  }
+}
+
+type BodyElaborator(
+  table: view interface.InterfaceTable,
+  declaration_table: view names.DeclarationTable,
+  resolved: view resolve.Resolved,
+  scope: TypeScope,
+  output: ElaborationOutput,
+  written_types: Map[UInt64, types.Type],
+  written_conditions: Map[source.NodeId, List[types.BoundCondition]],
+  cost_operands: Map[source.NodeId, List[interface.ElaboratedCostOperand]],
+)
+
+fn BodyElaborator.elaborate_written_type(
+  mut self,
+  type_expression: syntax.Node[syntax.TypeExpression],
+)
+  uses Panic, RunForever
+{
+  if elaborate_type(
+    self.table,
+    self.declaration_table,
+    self.resolved,
+    self.scope,
+    mut self.output,
+    type_expression,
+  ) is Ok(written_type) {
+    mut self.written_types.insert(type_expression.id.number(), own written_type)
+  }
+}
+
+fn BodyElaborator.elaborate_cost_bound(mut self, bound: syntax.Bound)
+  uses Panic, RunForever
+{
+  match bound {
+    BigO(expression) | AtMost(expression) | Exactly(expression) => {
+      let operands = elaborate_cost_operands(
+        self.table,
+        self.resolved,
+        self.scope,
+        mut self.output.applications,
+        mut self.written_types,
+        expression,
+      )
+      mut self.cost_operands.insert(expression.id, own operands)
+    }
+  }
+}
+
+fn BodyElaborator.enter_clause(
+  mut self,
+  clause_id: source.NodeId,
+  condition: List[syntax.Node[syntax.BoundCondition]],
+) -> Result[Option[List[types.BoundCondition]], Stopped]
+  uses Panic, RunForever
+{
+  let elaborated_condition = elaborate_condition(
+    self.table,
+    self.declaration_table,
+    self.resolved,
+    self.scope,
+    mut self.output,
+    condition,
+  )?
+  mut self.written_conditions.insert(clause_id, elaborated_condition.copy())
+  if elaborated_condition.is_empty() {
+    Ok(None)
+  } else {
+    let previous = self.scope.condition.copy()
+    mut self.scope.add_condition(own elaborated_condition)
+    Ok(Some(own previous))
+  }
+}
+
+impl walk.Visitor for BodyElaborator {
+  capability Uses = Panic, RunForever
+
+  fn visit_clause(mut self, clause: syntax.Node[syntax.Clause])
+    uses Panic, RunForever
+  {
+    let Ok(saved_condition) = mut self.enter_clause(clause.id, clause.syntax.condition()) else {
+      return
+    }
+    if clause.syntax is Cost(cost, ..) {
+      mut self.elaborate_cost_bound(cost.bound)
+    }
+    walk.walk_clause_children(mut self, clause)
+    if own saved_condition is Some(previous) {
+      self.scope.condition = own previous
+    }
+  }
+
+  fn visit_loop_clause(mut self, clause: syntax.Node[syntax.LoopClause])
+    uses Panic, RunForever
+  {
+    let Ok(saved_condition) = mut self.enter_clause(clause.id, clause.syntax.condition()) else {
+      return
+    }
+    if clause.syntax is LoopCost(cost, ..) {
+      mut self.elaborate_cost_bound(cost.bound)
+    }
+    walk.walk_loop_clause_children(mut self, clause)
+    if own saved_condition is Some(previous) {
+      self.scope.condition = own previous
+    }
+  }
+
+  fn visit_statement(mut self, statement: syntax.Node[syntax.Statement])
+    uses Panic, RunForever
+  {
+    match statement.syntax {
+      Let(annotation: Some(type_expression), ..) | For(annotation: Some(type_expression), ..) =>
+        mut self.elaborate_written_type(type_expression)
+      _ => {}
+    }
+    walk.walk_statement_children(mut self, statement)
+  }
+
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression])
+    uses Panic, RunForever
+  {
+    match expression.syntax {
+      Bracket(items, ..) => {
+        let has_type_arguments = self.resolved.find_bracket(expression) is Some(TypeArguments | MethodBracket)
+        for item in items {
+          match item {
+            Item(argument) => if has_type_arguments {
+              if elaborate_associated_expression(
+                self.table,
+                self.resolved,
+                self.scope,
+                mut self.output.diagnostics,
+                mut self.output.applications,
+                argument,
+              ) is Ok(Some(value_type)) {
+                mut self.written_types.insert(argument.id.number(), own value_type)
+              }
+            }
+            ItemConstraint(value: type_expression, ..) | ItemType(type_expression) =>
+              mut self.elaborate_written_type(type_expression)
+          }
+        }
+      }
+      Quantified(binder: BinderType(domain, ..), ..) => mut self.elaborate_written_type(domain)
+      Lambda(parameters, ..) => {
+        for parameter in parameters {
+          if parameter.annotation is Some(annotation) {
+            mut self.elaborate_written_type(annotation.syntax.type)
+          }
+        }
+      }
+      _ => {}
+    }
+    walk.walk_expression_children(mut self, expression)
+  }
+}
+
+fn elaborate_body(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: view resolve.Resolved,
+  definition: syntax.Node[syntax.Definition],
+  definition_id: names.DefinitionId,
+) -> Result[interface.ElaboratedBody, List[interface_diagnostics.InterfaceDiagnostic]]
+  uses Panic, RunForever
+{
+  let scope = type_scope_from_scope(interface.read_scope(table, definition_id))
+  var visitor = BodyElaborator(
+    table,
+    declaration_table,
+    resolved,
+    scope: own scope,
+    output: empty_output(),
+    written_types: Map.with_capacity(0),
+    written_conditions: Map.with_capacity(8),
+    cost_operands: Map.with_capacity(4),
+  )
+  walk.walk_definition_children(mut visitor, definition)
+  if !visitor.output.diagnostics.is_empty() {
+    return Err(own visitor.output.diagnostics)
+  }
+  Ok(
+    interface.ElaboratedBody(
+      written_types: own visitor.written_types,
+      written_conditions: own visitor.written_conditions,
+      cost_operands: own visitor.cost_operands,
+      applications: own visitor.output.applications,
+    ),
+  )
+}

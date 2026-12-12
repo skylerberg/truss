@@ -1,0 +1,242 @@
+use syntax
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+fn find_capability_trait(
+  table: interface.InterfaceTable,
+  applications: mut List[interface.ApplicationEntry],
+  base: types.Type,
+  bounds: List[types.TraitReference],
+  key: syntax.Node[syntax.Name],
+) -> Option[types.TraitReference]
+  uses RunForever
+{
+  mut applications.push(
+    interface.ApplicationEntry(
+      node_id: key.id,
+      application: types.Application.AssociatedApplication(
+        base: base.copy(),
+        bounds: bounds.copy(),
+        name: key.syntax.text.copy(),
+        kind: types.AssociatedKind.AssociatedCapabilitySet,
+      ),
+    ),
+  )
+  for bound in bounds {
+    if find_declaring_trait_in_header(table, bound.trait_definition, name: key.syntax.text, is_capability: true)
+      is Some(_)
+    {
+      return Some(bound.copy())
+    }
+  }
+  None
+}
+
+fn make_capability_projection(
+  base: own types.Type,
+  bound: own types.TraitReference,
+  name: String,
+) -> types.Capability {
+  types.Capability.CapabilityProjection(
+    base: own base,
+    trait: types.TraitReference(
+      trait_definition: bound.trait_definition,
+      trait_arguments: own bound.trait_arguments,
+      associated: [],
+    ),
+    name: name.copy(),
+  )
+}
+
+fn elaborate_capability(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  written: syntax.Node[syntax.CapabilityReference],
+) -> Result[List[types.CapabilityUse], Stopped]
+  uses Panic, RunForever
+{
+  let elaborated = match written.syntax {
+    SelfCapabilities(key) => match interface.find_capability_set(scope.self_capabilities, name: key.syntax.text) {
+      Some(set) => types.list_uses(set).copy()
+      None => {
+        let self_type = elaborate_self(scope.self_type, mut output.diagnostics, origin: written.id)?
+        let Some(self_trait) = scope.self_trait else {
+          return Err(
+            fail(
+              mut output.diagnostics,
+              interface_diagnostics.InterfaceDiagnostic.SelfOutsideTrait(
+                origin: key.id,
+                name: key.syntax.text.copy(),
+                associated: types.AssociatedKind.AssociatedCapabilitySet,
+              ),
+            ),
+          )
+        }
+        let Some(bound) = find_capability_trait(
+          table,
+          mut output.applications,
+          self_type,
+          [self_trait.copy()],
+          key,
+        ) else {
+          return Err(
+            fail(
+              mut output.diagnostics,
+              interface_diagnostics.InterfaceDiagnostic.UndeclaredAssociated(
+                origin: key.id,
+                trait_reference: self_trait.copy(),
+                name: key.syntax.text.copy(),
+                associated: types.AssociatedKind.AssociatedCapabilitySet,
+              ),
+            ),
+          )
+        }
+        let base = make_capability_projection(own self_type, own bound, key.syntax.text)
+        [types.CapabilityUse(base: own base, condition: types.UseCondition.Unconditional)]
+      }
+    }
+    CapabilityPath(path_type) => {
+      let definition = resolve_capability_definition(mut output.diagnostics, resolved, path_type)?
+      [types.CapabilityUse(base: types.make_capability(definition), condition: types.UseCondition.Unconditional)]
+    }
+    GenericCapability(name) => match resolved.find_target(name) {
+      Some(CapabilityParameter(parameter)) => [
+        types.CapabilityUse(
+          base: types.Capability.CapabilityParameter(parameter),
+          condition: types.UseCondition.Unconditional,
+        ),
+      ]
+      _ => Panic.crash("`generic ${name.syntax.text}` is not resolved as a capability parameter")
+    }
+    AssociatedCapabilities(parameter: base, name: key) => {
+      let parameter = resolve_parameter(resolved, name: base)
+      let base_type = types.Type.GenericParameter(parameter)
+      let bounds = list_declared_bounds(scope.bounds, scope.condition, parameter)
+      let Some(bound) = find_capability_trait(
+        table,
+        mut output.applications,
+        base_type,
+        bounds,
+        key,
+      ) else {
+        return Err(
+          fail(
+            mut output.diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.UnboundedAssociated(
+              origin: key.id,
+              parameter: base.syntax.text.copy(),
+              name: key.syntax.text.copy(),
+              associated: types.AssociatedKind.AssociatedCapabilitySet,
+            ),
+          ),
+        )
+      }
+      let capability = make_capability_projection(own base_type, own bound, key.syntax.text)
+      [types.CapabilityUse(base: own capability, condition: types.UseCondition.Unconditional)]
+    }
+  }
+  mut output.written_capabilities.insert(written.id.number(), elaborated.copy())
+  Ok(own elaborated)
+}
+
+fn elaborate_capabilities(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  written: List[syntax.Node[syntax.CapabilityReference]],
+) -> Result[types.CapabilitySet, Stopped]
+  uses Panic, RunForever
+{
+  var collected: List[types.CapabilityUse] = []
+  for item in written {
+    mut collected.append(elaborate_capability(table, resolved, scope, mut output, item)?)
+  }
+  Ok(types.make_capability_set_from_uses(collected))
+}
+
+fn elaborate_capability_uses(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  used_entries: List[syntax.CapabilityUse],
+  is_in_capability: Bool = false,
+) -> Result[List[types.CapabilityUse], Stopped]
+  uses Panic, RunForever
+{
+  var collected: List[types.CapabilityUse] = []
+  for entry in used_entries {
+    let elaborated = elaborate_capability(table, resolved, scope, mut output, entry.capability)?
+    if entry.unless_bounds.is_empty() && entry.unless_values.is_empty() {
+      mut collected.append(own elaborated)
+    } else if entry.unless_values.is_empty() {
+      let condition = elaborate_condition(table, declaration_table, resolved, scope, mut output, entry.unless_bounds)?
+      for item in own elaborated {
+        if types.inherit_condition(item, condition: types.UseCondition.UnlessBounds(condition: condition.copy()))
+          is Some(conditional)
+        {
+          mut collected.push(own conditional)
+        }
+      }
+    } else {
+      let first_origin = entry.unless_values[0].id
+      if is_in_capability {
+        return Err(
+          fail(
+            mut output.diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.MisplacedValueCondition(
+              origin: first_origin,
+              condition: interface_diagnostics.ValueCondition.InCapabilityMethod,
+            ),
+          ),
+        )
+      } else if !entry.unless_bounds.is_empty() {
+        return Err(
+          fail(
+            mut output.diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.MisplacedValueCondition(
+              origin: first_origin,
+              condition: interface_diagnostics.ValueCondition.JoinedWithBound,
+            ),
+          ),
+        )
+      } else {
+        for item in own elaborated {
+          if types.inherit_condition(item, condition: types.UseCondition.UnlessValues) is Some(conditional) {
+            mut collected.push(own conditional)
+          }
+        }
+      }
+    }
+  }
+  Ok(own collected)
+}
+
+fn elaborate_uses(
+  table: interface.InterfaceTable,
+  declaration_table: names.DeclarationTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  output: mut ElaborationOutput,
+  clauses: List[syntax.Node[syntax.Clause]],
+  is_in_capability: Bool = false,
+) -> Result[types.CapabilitySet, Stopped]
+  uses Panic, RunForever
+{
+  var collected: List[types.CapabilityUse] = []
+  for clause in clauses {
+    if clause.syntax is Uses(clause_uses) {
+      mut collected.append(
+        elaborate_capability_uses(table, declaration_table, resolved, scope, mut output, clause_uses, is_in_capability)?,
+      )
+    }
+  }
+  Ok(types.make_capability_set_from_uses(collected))
+}

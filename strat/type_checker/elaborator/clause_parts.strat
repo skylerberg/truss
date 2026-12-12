@@ -1,0 +1,405 @@
+use support.language
+use support.source
+use syntax
+use type_checker.front_diagnostics
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.resolve
+use type_checker.types
+
+type ClauseParameter(
+  name: Option[String],
+  mode: language.Mode,
+  parameter_type: types.Type,
+)
+
+type SplitPart(root: String, fields: List[syntax.Node[syntax.Name]], is_elements: Bool)
+
+type ElaboratedPart(
+  origin: source.NodeId,
+  expression_id: source.NodeId,
+  parameter: String,
+  root_type: types.Type,
+  field_nodes: List[syntax.Node[syntax.Name]],
+  field_names: List[String],
+  position: UInt64,
+  is_elements: Bool,
+  carried_only: Bool,
+)
+
+type ResolvedPart(
+  origin: source.NodeId,
+  position: UInt64,
+  field_path: List[types.FieldIndex],
+  is_elements: Bool,
+  carried_only: Bool,
+)
+
+fn collect_field_path(
+  value: syntax.Node[syntax.Expression],
+  reversed_fields: mut List[syntax.Node[syntax.Name]],
+) -> Option[String] {
+  match value.syntax {
+    ValueName(name) | ItemReference(name, ..) => Some(name.syntax.text.copy())
+    SelfValue => Some("self")
+    Member(base, name: field) => {
+      mut reversed_fields.push(field.copy())
+      collect_field_path(base, mut reversed_fields)
+    }
+    _ => None
+  }
+}
+
+fn split_field_path(value: syntax.Node[syntax.Expression], is_elements: Bool = false) -> Option[SplitPart] {
+  var fields: List[syntax.Node[syntax.Name]] = []
+  match collect_field_path(value, mut fields) {
+    Some(root) => {
+      mut fields.reverse()
+      Some(SplitPart(own root, own fields, is_elements))
+    }
+    None => None
+  }
+}
+
+fn split_part(value: syntax.Node[syntax.Expression]) -> Option[SplitPart] {
+  match value.syntax {
+    Bracket(base, items) if items.length() == 1 => match items[0] {
+      Item(item) if item.syntax is Range(start: None, stop: None, ..) => split_field_path(base, is_elements: true)
+      _ => None
+    }
+    _ => split_field_path(value, is_elements: false)
+  }
+}
+
+fn has_index_expression(value: syntax.Node[syntax.Expression]) -> Bool {
+  match value.syntax {
+    Bracket(..) => true
+    Member(base, ..) | Call(callee: base, ..) | Parenthesized(base) => has_index_expression(base)
+    _ => false
+  }
+}
+
+fn is_part_root_resolved(resolved: resolve.Resolved, value: syntax.Node[syntax.Expression]) -> Bool {
+  match value.syntax {
+    ValueName(name) | TypeName(name) | ItemReference(name, ..) | TypeItemReference(name, ..) =>
+      resolved.find_target(name) is Some(_)
+    Member(base, ..) | TypeMember(base, ..) => is_part_root_resolved(resolved, value: base)
+    _ => true
+  }
+}
+
+fn find_clause_parameter(
+  parameters: List[ClauseParameter],
+  name: String,
+) -> Option[(UInt64, view ClauseParameter)]
+  views parameters
+{
+  for position, parameter in parameters.enumerate() {
+    if parameter.name is Some(parameter_name) && parameter_name == name {
+      return Some((position, parameter))
+    }
+  }
+  None
+}
+
+fn resolve_field_indices(
+  table: interface.InterfaceTable,
+  has_missing_type: mut Bool,
+  root_type: types.Type,
+  field_names: List[String],
+) -> Option[List[types.FieldIndex]]
+  uses Panic
+{
+  if field_names.is_empty() {
+    return Some([])
+  }
+  var current = types.strip_view(root_type).copy()
+  var indices: List[types.FieldIndex] = List.with_capacity(field_names.length())
+  for field_name in field_names {
+    let Declared(definition, arguments) = current else {
+      return None
+    }
+    let Some(type_interface) = interface.find_type_interface(table, definition) else {
+      has_missing_type = true
+      return None
+    }
+    let Record(fields) = type_interface.shape else {
+      return None
+    }
+    if type_interface.type_generics.length() != arguments.length() {
+      return None
+    }
+    var matched: Option[(types.FieldIndex, types.Type)] = None
+    for index, field in fields.enumerate() {
+      if field.field_name == field_name {
+        let substitution = types.make_substitution(type_interface.type_generics, arguments)
+        matched = Some((types.FieldIndex(index), types.substitute(substitution, field.type)))
+        break
+      }
+    }
+    match own matched {
+      Some((field_index, field_type)) => {
+        mut indices.push(field_index)
+        current = types.strip_view(field_type).copy()
+      }
+      None => return None
+    }
+  }
+  Some(own indices)
+}
+
+fn show_part(part: ElaboratedPart, is_views: Bool) -> String {
+  if is_views {
+    front_diagnostics.show_viewed_part(root: part.parameter, fields: part.field_names, carried_only: part.carried_only)
+  } else {
+    front_diagnostics.show_modified_part(root: part.parameter, fields: part.field_names, is_elements: part.is_elements)
+  }
+}
+
+fn find_containing_part(parts: List[ElaboratedPart], index: UInt64, is_views: Bool) -> Option[String]
+  requires index < parts.length()
+{
+  let current = parts[index]
+  for other_index, other in parts.enumerate() {
+    if other_index == index || other.position != current.position || !current.field_names.starts_with(other.field_names) {
+      continue
+    }
+    let contained, is_same = if is_views {
+      (
+        !other.carried_only || current.carried_only,
+        other.field_names == current.field_names && other.carried_only == current.carried_only,
+      )
+    } else {
+      (
+        !other.is_elements || (current.is_elements && other.field_names == current.field_names),
+        other.field_names == current.field_names && other.is_elements == current.is_elements,
+      )
+    }
+    if contained && (!is_same || other_index < index) {
+      return Some(show_part(other, is_views))
+    }
+  }
+  None
+}
+
+fn finalize_clause_parts(
+  table: interface.InterfaceTable,
+  output: mut ElaborationOutput,
+  elaborated_parts: List[ElaboratedPart],
+  is_views: Bool,
+) -> List[ResolvedPart]
+  uses Panic
+{
+  var resolved_parts: List[ResolvedPart] = []
+  for index, current in elaborated_parts.enumerate() {
+    match find_containing_part(elaborated_parts, index, is_views) {
+      Some(container) => mut output.diagnostics.push(
+        if is_views {
+          interface_diagnostics.InterfaceDiagnostic.RepeatedViewedPart(
+            origin: current.origin,
+            shown: show_part(current, is_views: true),
+            container: own container,
+          )
+        } else {
+          interface_diagnostics.InterfaceDiagnostic.RepeatedPart(
+            origin: current.origin,
+            shown: show_part(current, is_views: false),
+            container: own container,
+          )
+        },
+      )
+      None => {
+        if !is_views || !current.field_nodes.is_empty() {
+          let fields = current.field_nodes.map(fn(field_name) {
+            types.ModifiedField(origin: field_name.id, name: field_name.syntax.text.copy())
+          })
+          mut output.applications.push(
+            interface.ApplicationEntry(
+              node_id: current.expression_id,
+              application: types.Application.ModifiedPartApplication(
+                parameter: current.parameter.copy(),
+                root_type: current.root_type.copy(),
+                fields: own fields,
+                is_elements: current.is_elements,
+                is_views,
+              ),
+            ),
+          )
+        }
+        if resolve_field_indices(table, mut output.has_missing_type, current.root_type, current.field_names) is Some(field_path) {
+          mut resolved_parts.push(
+            ResolvedPart(
+              origin: current.origin,
+              position: current.position,
+              own field_path,
+              is_elements: current.is_elements,
+              carried_only: current.carried_only,
+            ),
+          )
+        }
+      }
+    }
+  }
+  resolved_parts
+}
+
+fn elaborate_modifies(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  output: mut ElaborationOutput,
+  parameters: List[ClauseParameter],
+  clauses: List[syntax.Node[syntax.Clause]],
+) -> List[interface.ModifiesEntry]
+  uses Panic
+{
+  var all_entries: List[interface.ModifiesEntry] = []
+  for clause in clauses {
+    if clause.syntax is Modifies(entries) {
+      var elaborated_parts: List[ElaboratedPart] = []
+      var all_ok = true
+      for value in entries {
+        match split_part(value) {
+          None => {
+            mut output.diagnostics.push(
+              if has_index_expression(value) {
+                interface_diagnostics.InterfaceDiagnostic.IndexedModifiedPart(origin: value.id)
+              } else {
+                interface_diagnostics.InterfaceDiagnostic.NotAModifiedPart(origin: value.id)
+              },
+            )
+            all_ok = false
+          }
+          Some(split) => {
+            let field_names = split.fields.map(fn(field_name) { field_name.syntax.text.copy() })
+            match find_clause_parameter(parameters, name: split.root) {
+              None => {
+                if is_part_root_resolved(resolved, value) {
+                  mut output.diagnostics.push(
+                    interface_diagnostics.InterfaceDiagnostic.ModifiedNonParameter(origin: value.id, name: own split.root),
+                  )
+                }
+                all_ok = false
+              }
+              Some((_, info)) if !(info.mode is Mut) => {
+                mut output.diagnostics.push(
+                  interface_diagnostics.InterfaceDiagnostic.ReadOnlyPart(
+                    origin: value.id,
+                    parameter: split.root.copy(),
+                    shown: front_diagnostics.show_modified_part(root: split.root, fields: field_names, is_elements: split.is_elements),
+                  ),
+                )
+                all_ok = false
+              }
+              Some(_) if field_names.is_empty() && !split.is_elements => {
+                mut output.diagnostics.push(
+                  interface_diagnostics.InterfaceDiagnostic.ModifiedWholeParameter(origin: value.id, parameter: own split.root),
+                )
+                all_ok = false
+              }
+              Some((position, info)) => mut elaborated_parts.push(
+                ElaboratedPart(
+                  origin: value.id,
+                  expression_id: value.id,
+                  parameter: own split.root,
+                  root_type: info.parameter_type.copy(),
+                  field_nodes: own split.fields,
+                  field_names: own field_names,
+                  position,
+                  is_elements: split.is_elements,
+                  carried_only: false,
+                ),
+              )
+            }
+          }
+        }
+      }
+      if all_ok {
+        for part in finalize_clause_parts(table, mut output, elaborated_parts, is_views: false) {
+          mut all_entries.push(
+            interface.ModifiesEntry(
+              origin: part.origin,
+              part: types.Modified(position: part.position, field_path: own part.field_path, is_elements: part.is_elements),
+            ),
+          )
+        }
+      }
+    }
+  }
+  all_entries
+}
+
+fn elaborate_views(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  output: mut ElaborationOutput,
+  parameters: List[ClauseParameter],
+  clauses: List[syntax.Node[syntax.Clause]],
+) -> Option[List[types.Viewed]]
+  uses Panic
+{
+  var resolved_views: Option[List[types.Viewed]] = None
+  for clause in clauses {
+    if clause.syntax is Views(targets) {
+      var elaborated_parts: List[ElaboratedPart] = []
+      var all_ok = true
+      for target in targets {
+        let value = target.syntax.path
+        let carried_only = target.syntax.carried_only
+        match split_field_path(value) {
+          None => {
+            mut output.diagnostics.push(
+              if has_index_expression(value) {
+                interface_diagnostics.InterfaceDiagnostic.IndexedViewedPart(origin: target.id)
+              } else {
+                interface_diagnostics.InterfaceDiagnostic.NotAViewedPart(origin: target.id)
+              },
+            )
+            all_ok = false
+          }
+          Some(split) => {
+            let field_names = split.fields.map(fn(field_name) { field_name.syntax.text.copy() })
+            match find_clause_parameter(parameters, name: split.root) {
+              None => {
+                if is_part_root_resolved(resolved, value) {
+                  mut output.diagnostics.push(
+                    interface_diagnostics.InterfaceDiagnostic.ViewedNonParameter(origin: target.id, name: own split.root),
+                  )
+                }
+                all_ok = false
+              }
+              Some((_, info)) if info.mode is Own && !carried_only => {
+                mut output.diagnostics.push(
+                  interface_diagnostics.InterfaceDiagnostic.ViewedOwnParameter(origin: target.id, parameter: own split.root),
+                )
+                all_ok = false
+              }
+              Some((position, info)) => mut elaborated_parts.push(
+                ElaboratedPart(
+                  origin: target.id,
+                  expression_id: value.id,
+                  parameter: own split.root,
+                  root_type: info.parameter_type.copy(),
+                  field_nodes: own split.fields,
+                  field_names: own field_names,
+                  position,
+                  is_elements: false,
+                  carried_only,
+                ),
+              )
+            }
+          }
+        }
+      }
+      var parts: List[types.Viewed] = []
+      if all_ok {
+        for part in finalize_clause_parts(table, mut output, elaborated_parts, is_views: true) {
+          mut parts.push(
+            types.Viewed(position: part.position, field_path: own part.field_path, carried_only: part.carried_only),
+          )
+        }
+      }
+      resolved_views = Some(own parts)
+    }
+  }
+  resolved_views
+}

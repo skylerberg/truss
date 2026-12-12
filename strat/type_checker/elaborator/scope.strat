@@ -1,0 +1,146 @@
+use syntax
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+type Stopped = Stopped
+
+fn fail(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  diagnostic_item: own interface_diagnostics.InterfaceDiagnostic,
+) -> Stopped {
+  mut diagnostics.push(own diagnostic_item)
+  Stopped.Stopped
+}
+
+type TypeScope(
+  bounds: Map[names.GenericParameter, List[types.TraitReference]],
+  condition: List[types.BoundCondition],
+  self_type: Option[types.Type],
+  self_trait: Option[types.TraitReference],
+  self_associated: List[types.AssociatedTypeBinding],
+  self_capabilities: List[types.AssociatedCapabilityBinding],
+)
+
+type ElaborationOutput(
+  diagnostics: List[interface_diagnostics.InterfaceDiagnostic],
+  applications: List[interface.ApplicationEntry],
+  written_capabilities: Map[UInt64, List[types.CapabilityUse]],
+  has_missing_type: Bool,
+)
+
+fn empty_type_scope() -> TypeScope {
+  TypeScope(
+    bounds: Map.with_capacity(0),
+    condition: [],
+    self_type: None,
+    self_trait: None,
+    self_associated: [],
+    self_capabilities: [],
+  )
+}
+
+fn type_scope_from_scope(scope: interface.Scope) -> TypeScope {
+  var bounds: Map[names.GenericParameter, List[types.TraitReference]] = Map.with_capacity(scope.bounds.length())
+  for entry in scope.bounds {
+    mut bounds.insert(entry.parameter, entry.bounds.copy())
+  }
+  TypeScope(
+    bounds: own bounds,
+    condition: [],
+    self_type: scope.self_type.copy(),
+    self_trait: scope.self_trait.copy(),
+    self_associated: scope.self_associated.copy(),
+    self_capabilities: scope.self_capabilities.copy(),
+  )
+}
+
+fn empty_output() -> ElaborationOutput {
+  ElaborationOutput(
+    diagnostics: [],
+    applications: [],
+    written_capabilities: Map.with_capacity(0),
+    has_missing_type: false,
+  )
+}
+
+fn TypeScope.add_condition(mut self, condition: own List[types.BoundCondition]) {
+  var combined = own self.condition
+  mut combined.append(own condition)
+  self.condition = types.make_condition(combined)
+}
+
+fn make_scope(scope: own TypeScope) -> interface.Scope {
+  var bounds: List[interface.ParameterBounds] = List.with_capacity(scope.bounds.length())
+  for entry in own scope.bounds {
+    mut bounds.push(interface.ParameterBounds(parameter: entry.key, bounds: own entry.value))
+  }
+  mut bounds.sort_by_stable(fn(left, right) { left.parameter.compare(right.parameter) })
+  interface.Scope(
+    self_type: own scope.self_type,
+    self_trait: own scope.self_trait,
+    self_associated: own scope.self_associated,
+    self_capabilities: own scope.self_capabilities,
+    bounds: own bounds,
+  )
+}
+
+fn close_scope(
+  table: interface.InterfaceTable,
+  scope: own interface.Scope,
+) -> interface.Scope
+  uses Panic, RunForever
+{
+  let closed_bounds = scope.bounds.map(fn(entry) {
+    let self_type = types.Type.GenericParameter(entry.parameter)
+    interface.ParameterBounds(
+      parameter: entry.parameter,
+      bounds: entry.bounds.flat_map(fn(bound) { interface.list_bound_closure_from_headers(table, self_type, bound) }),
+    )
+  })
+  own scope with (bounds: own closed_bounds)
+}
+
+fn list_declared_bounds_with_condition(
+  bounds: Map[names.GenericParameter, List[types.TraitReference]],
+  condition: List[types.BoundCondition],
+) -> interface.Bounds {
+  var by_parameter = bounds.copy()
+  for bound in condition {
+    if bound.subject is GenericParameter(parameter) {
+      mut by_parameter.get_or_insert(parameter, default: []).push(bound.bound.copy())
+    }
+  }
+  interface.Bounds(by_parameter: own by_parameter)
+}
+
+fn list_declared_bounds(
+  bounds: Map[names.GenericParameter, List[types.TraitReference]],
+  condition: List[types.BoundCondition],
+  parameter: names.GenericParameter,
+) -> List[types.TraitReference] {
+  var declared = match bounds.get(parameter) {
+    Some(listed) => listed.copy()
+    None => []
+  }
+  for bound in condition {
+    if bound.subject is GenericParameter(subject) && subject == parameter {
+      mut declared.push(bound.bound.copy())
+    }
+  }
+  declared
+}
+
+fn resolve_parameter(
+  resolved: resolve.Resolved,
+  name: syntax.Node[syntax.Name],
+) -> names.GenericParameter
+  uses Panic
+{
+  match resolved.find_target(name) {
+    Some(TypeParameter(parameter)) => parameter
+    _ => Panic.crash("`${name.syntax.text}` is not resolved as a generic parameter")
+  }
+}

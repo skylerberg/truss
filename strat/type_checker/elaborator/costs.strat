@@ -1,0 +1,268 @@
+use standard.math
+use support.language
+use syntax
+use syntax.walk
+use type_checker.interface
+use type_checker.interface_diagnostics
+use type_checker.names
+use type_checker.resolve
+use type_checker.types
+
+fn find_literal_bound(bound: syntax.Bound) -> Option[types.CostBound] {
+  match bound {
+    BigO(value) => if value.syntax is Integer(_) { Some(types.CostBound.OrderOf) } else { None }
+    AtMost(value) => match value.syntax {
+      Integer(digits) => match math.BigInteger.parse_radix(digits, 10) {
+        Ok(limit) => Some(types.CostBound.NoMoreThan(own limit))
+        Err(_) => None
+      }
+      _ => None
+    }
+    Exactly(value) => match value.syntax {
+      Integer(digits) => match math.BigInteger.parse_radix(digits, 10) {
+        Ok(limit) => Some(types.CostBound.ExactlyCost(own limit))
+        Err(_) => None
+      }
+      _ => None
+    }
+  }
+}
+
+fn find_capability_method(
+  table: interface.InterfaceTable,
+  capability: names.DefinitionId,
+  method_name: String,
+) -> Option[names.DefinitionId] {
+  if table.find_interface(capability) is Some(TraitInterface(trait_interface)) && trait_interface.is_capability {
+    for method in trait_interface.methods {
+      if method.method_name == method_name {
+        return Some(method.method_definition)
+      }
+    }
+  }
+  None
+}
+
+fn resolve_counted_capability(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  resolved: resolve.Resolved,
+  path_type: syntax.Node[syntax.PathType],
+) -> Result[names.DefinitionId, Stopped] {
+  match resolved.find_target(path_type.syntax.path.last()) {
+    Some(Definition(kind: Capability, definition)) => Ok(definition)
+    _ => Err(
+      fail(
+        mut diagnostics,
+        interface_diagnostics.InterfaceDiagnostic.CallsNotACapability(
+          origin: path_type.id,
+          written: names.cover_path(path_type.syntax.path),
+        ),
+      ),
+    )
+  }
+}
+
+fn elaborate_costs(
+  table: interface.InterfaceTable,
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  resolved: resolve.Resolved,
+  clauses: List[syntax.Node[syntax.Clause]],
+) -> Result[List[types.Cost], Stopped]
+  uses Panic
+{
+  var costs: List[types.Cost] = []
+  var has_error = false
+  for clause in clauses {
+    if clause.syntax is Cost(cost: cost_clause, ..) {
+      let resource_result: Result[types.Resource, Stopped] = match cost_clause.resource {
+        Metric(metric) => Ok(types.Resource.Metric(metric))
+        Calls(CallCapability(path_type)) => match resolve_counted_capability(mut diagnostics, resolved, path_type) {
+          Ok(definition) => Ok(types.Resource.Calls(capability: definition, method: None))
+          Err(stopped) => Err(stopped)
+        }
+        Calls(CallMethod(path_type, name)) => match resolve_counted_capability(mut diagnostics, resolved, path_type) {
+          Ok(definition) => match find_capability_method(table, definition, name.syntax.text) {
+            Some(method) => Ok(types.Resource.Calls(capability: definition, method: Some(method)))
+            None => Err(
+              fail(
+                mut diagnostics,
+                interface_diagnostics.InterfaceDiagnostic.UnknownCapabilityMethod(
+                  origin: name.id,
+                  written: names.cover_path(path_type.syntax.path),
+                  method_name: name.syntax.text.copy(),
+                ),
+              ),
+            )
+          }
+          Err(stopped) => Err(stopped)
+        }
+        Calls(CallParameter(name)) => Err(
+          fail(
+            mut diagnostics,
+            interface_diagnostics.InterfaceDiagnostic.CallsThroughParameter(
+              origin: name.id,
+              name: name.syntax.text.copy(),
+            ),
+          ),
+        )
+      }
+      let bound = find_literal_bound(cost_clause.bound).expect("a function type's cost bound is not an integer literal")
+      match resource_result {
+        Ok(resource) => mut costs.push(types.Cost(resource, bound: own bound))
+        Err(_) => has_error = true
+      }
+    }
+  }
+  if has_error {
+    Err(Stopped.Stopped)
+  } else {
+    Ok(own costs)
+  }
+}
+
+fn list_constant_costs(clauses: List[syntax.Node[syntax.Clause]]) -> List[types.Cost] {
+  var costs: List[types.Cost] = []
+  for clause in clauses {
+    if !clause.syntax.condition().is_empty() {
+      continue
+    }
+    if clause.syntax is Cost(cost: cost_clause, ..) && cost_clause.resource is Metric(metric) {
+      if find_literal_bound(cost_clause.bound) is Some(bound) {
+        mut costs.push(types.Cost(resource: types.Resource.Metric(metric), bound: own bound))
+      }
+    }
+  }
+  costs
+}
+
+fn report_time_of_run_forever(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  used_capabilities: types.CapabilitySet,
+  clauses: List[syntax.Node[syntax.Clause]],
+) {
+  let runs_forever = types.list_uses(used_capabilities).any(fn(item) {
+    item.base is BuiltIn(RunForever) && !(item.condition is UnlessBounds(_))
+  })
+  if !runs_forever {
+    return
+  }
+  for clause in clauses {
+    if clause.syntax is Cost(cost: cost_clause, ..) && cost_clause.resource is Metric(Time) {
+      mut diagnostics.push(interface_diagnostics.InterfaceDiagnostic.TimeOfRunForever(origin: clause.id))
+    }
+  }
+}
+
+type OperandCallee =
+  | FunctionParameter(name: syntax.Node[syntax.Name])
+  | BoundMethod(type_expression: syntax.Node[syntax.Expression], method_name: syntax.Node[syntax.Name])
+  | NotACallee
+
+type WrittenCostOperand(
+  written: syntax.Node[syntax.Expression],
+  metric: language.Metric,
+  callee: OperandCallee,
+)
+
+type CostOperandCollector(
+  resolved: view resolve.Resolved,
+  operands: List[WrittenCostOperand],
+)
+
+impl walk.Visitor for CostOperandCollector {
+  fn visit_expression(mut self, expression: syntax.Node[syntax.Expression]) {
+    if expression.syntax is Call(callee, arguments) {
+      if callee.syntax is ValueName(cost_function) | ItemReference(name: cost_function, ..) {
+        if self.resolved.find_target(cost_function) is Some(SpecificationFunction(CallCost(metric))) {
+          let operand_callee = if arguments.length() == 1 {
+            match arguments[0].value.syntax {
+              ValueName(last) | TypeName(last) | ItemReference(name: last, ..) | TypeItemReference(name: last, ..) =>
+                OperandCallee.FunctionParameter(name: last.copy())
+              Member(base, name) | TypeMember(base, name) =>
+                OperandCallee.BoundMethod(type_expression: base.copy(), method_name: name.copy())
+              _ => OperandCallee.NotACallee
+            }
+          } else {
+            OperandCallee.NotACallee
+          }
+          mut self.operands.push(
+            WrittenCostOperand(written: expression.copy(), metric, callee: own operand_callee),
+          )
+        }
+      }
+    }
+  }
+}
+
+fn list_cost_operands(resolved: resolve.Resolved, bound: syntax.Node[syntax.Expression]) -> List[WrittenCostOperand] {
+  var collector = CostOperandCollector(resolved, operands: [])
+  walk.walk_expression(mut collector, bound)
+  collector.operands
+}
+
+fn report_time_of_parameters_that_run_forever(
+  diagnostics: mut List[interface_diagnostics.InterfaceDiagnostic],
+  resolved: resolve.Resolved,
+  parameters: List[types.ParameterInfo],
+  clauses: List[syntax.Node[syntax.Clause]],
+) {
+  for clause in clauses {
+    if clause.syntax is Cost(cost: cost_clause, ..) && cost_clause.resource is Metric(Time) {
+      let bound_value: view syntax.Node[syntax.Expression] = match cost_clause.bound {
+        BigO(value) | AtMost(value) | Exactly(value) => value
+      }
+      for operand in list_cost_operands(resolved, bound_value) {
+        if operand.metric is Time && operand.callee is FunctionParameter(name) {
+          for parameter in parameters {
+            if parameter.name == name.syntax.text {
+              if parameter.type is Function(function_type) && !types.terminates(function_type.uses) {
+                mut diagnostics.push(
+                  interface_diagnostics.InterfaceDiagnostic.TimeOfUnboundedParameter(
+                    origin: operand.written.id,
+                    name: name.syntax.text.copy(),
+                  ),
+                )
+              }
+              break
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn elaborate_cost_operands(
+  table: interface.InterfaceTable,
+  resolved: resolve.Resolved,
+  scope: TypeScope,
+  applications: mut List[interface.ApplicationEntry],
+  written_types: mut Map[UInt64, types.Type],
+  bound: syntax.Node[syntax.Expression],
+) -> List[interface.ElaboratedCostOperand]
+  uses Panic, RunForever
+{
+  let declared_bounds = list_declared_bounds_with_condition(scope.bounds, scope.condition)
+  var operands: List[interface.ElaboratedCostOperand] = []
+  for written in list_cost_operands(resolved, bound) {
+    let callee: Option[types.CostCallee] = match written.callee {
+      FunctionParameter(name) => Some(types.CostCallee.FunctionParameter(name: name.syntax.text.copy()))
+      BoundMethod(type_expression, method_name) =>
+        match find_bounded_type(table, resolved, scope.self_type, declared_bounds, mut applications, type_expression) {
+          Some(self_type) => {
+            mut written_types.insert(type_expression.id.number(), self_type.copy())
+            Some(types.CostCallee.BoundMethod(self_type: own self_type, method_name: method_name.syntax.text.copy()))
+          }
+          None => None
+        }
+      NotACallee => None
+    }
+    mut operands.push(
+      interface.ElaboratedCostOperand(
+        origin: written.written.id,
+        operand: types.CostOperand(cost_function: written.metric, callee: own callee),
+      ),
+    )
+  }
+  operands
+}
